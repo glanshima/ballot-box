@@ -41,6 +41,7 @@ export const optionSchema = z
     label: z.string().trim().min(1, 'Name / label is required.').max(200),
     description: optText(1000),
     position: optText(100),
+    candidateEmail: z.preprocess((v) => (v === '' || v == null ? undefined : v), z.string().trim().toLowerCase().email().max(254).optional()),
     imageUrl: z.string().url().max(1000).optional(),
     imagePath: z.string().max(500).optional(),
   })
@@ -48,8 +49,13 @@ export const optionSchema = z
   .refine((v) => !!v.imageUrl === !!v.imagePath, { message: 'Invalid image.' });
 
 export const voterSchema = z
-  .object({ email: z.string().trim().toLowerCase().email('Enter a valid email.').max(254), name: optText(200) })
-  .strict();
+  .object({
+    email: z.preprocess((v) => (v === '' || v == null ? undefined : v), z.string().trim().toLowerCase().email('Enter a valid email.').max(254).optional()),
+    phone: optText(32),
+    name: optText(200),
+  })
+  .strict()
+  .refine((v) => !!v.email || !!v.phone, { message: 'Enter an email or a phone number.' });
 
 export const adminCreateSchema = z
   .object({
@@ -128,3 +134,21 @@ export const consentDecisionSchema = z.discriminatedUnion('action', [
 ]);
 
 export type Choice = z.infer<typeof choiceSchema>;
+
+// ---------- v3 shared claim link ----------
+const token43 = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+export const claimStartSchema = z
+  .object({
+    token: token43,
+    identifier: z.string().trim().min(3).max(254),
+    action: z.enum(['options', 'send_otp']),
+    channel: z.enum(['email', 'sms', 'whatsapp']).optional(),
+  })
+  .strict();
+export const claimVerifySchema = z
+  .object({ token: token43, identifier: z.string().trim().min(3).max(254), method: z.enum(['otp', 'code']), code: z.string().trim().min(4).max(32) })
+  .strict();
+export const claimCastSchema = z.object({ choices: voteSchema.shape.choices }).strict();
+export const presenceSchema = z
+  .object({ electionId: z.string().uuid(), lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180), accuracy: z.number().min(0).max(100000) })
+  .strict();

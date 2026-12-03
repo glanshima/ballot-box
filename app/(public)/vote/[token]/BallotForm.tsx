@@ -1,4 +1,5 @@
-'use client';
+
+'use client';
 
 import { useEffect, useRef, useState } from 'react';
 import { OptionAvatar } from '@/components/OptionAvatar';
@@ -15,16 +16,21 @@ const ERRORS: Record<string, string> = {
   closed: 'Voting has closed.',
   not_open: 'Voting has not opened yet.',
   invalid: 'This voting link is not valid.',
+  session: 'Your session has ended. Please verify again.',
+  presence_required: 'Scan the code currently on the screen at the venue, then try again.',
   invalid_choice: 'Your selection could not be accepted. Please review it and try again.',
 };
 
 export function BallotForm({
   token,
+  claim = false,
   title,
   description,
   groups,
 }: {
-  token: string;
+  /** Personal one-time token. Omit for the shared-link path (claim session cookie authenticates instead). */
+  token?: string;
+  claim?: boolean;
   title: string;
   description: string | null;
   groups: Group[];
@@ -69,12 +75,12 @@ export function BallotForm({
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch('/api/vote', {
+      const res = await fetch(claim ? '/api/vote/claim' : '/api/vote', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         cache: 'no-store',
         body: JSON.stringify({
-          token,
+          ...(claim ? {} : { token }),
           choices: groups.map((g) => ({
             position: g.position,
             optionId: picked[keyOf(g)] === ABSTAIN ? null : picked[keyOf(g)],

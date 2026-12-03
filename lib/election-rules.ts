@@ -72,3 +72,14 @@ export function memberSuggestionsOpen(e: E, now: Date): boolean {
 export function memberFlowOpen(e: E, now: Date): boolean {
   return memberNominationsOpen(e, now) || memberSuggestionsOpen(e, now);
 }
+
+export type EffectiveStatus = 'draft' | 'open' | 'closed' | 'published';
+
+/**
+ * Status as of the DATABASE clock, computed on every request. An `open` election whose closes_at has
+ * passed is already `closed`, whether or not the daily cron has persisted that transition yet.
+ * (A not-yet-opened election stays `open` in the DB; castVote enforces opens_at itself.)
+ */
+export function effectiveStatus(e: { status: EffectiveStatus; closesAt: Date }, dbNow: Date): EffectiveStatus {
+  return e.status === 'open' && dbNow >= e.closesAt ? 'closed' : e.status;
+}

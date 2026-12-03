@@ -75,7 +75,7 @@ async function makeElection(opts: { type?: 'candidate' | 'poll'; mode?: 'self' |
 async function makeVoter(electionId: string) {
   const email = `${crypto.randomUUID()}@test.invalid`;
   const [v] = await x.db.insert(x.s.voters).values({ electionId, email }).returning();
-  return v!;
+  return { ...v!, email: v!.email! };
 }
 
 async function makeNominee(

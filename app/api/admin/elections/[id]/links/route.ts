@@ -30,7 +30,7 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
   const all = form?.get('all') === 'on';
   const db = getDb();
   const list = await db
-    .select({ id: voters.id, email: voters.email, name: voters.name })
+    .select({ id: voters.id, email: voters.email, phone: voters.phone, name: voters.name })
     .from(voters)
     .where(
       all
@@ -39,10 +39,10 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
     )
     .orderBy(asc(voters.email));
 
-  const rows: string[][] = [['email', 'name', 'link']];
+  const rows: string[][] = [['email', 'phone', 'name', 'link']];
   for (const v of list) {
     const { link } = await issueToken(v.id, election.closesAt, 'exported');
-    rows.push([v.email, v.name ?? '', link]);
+    rows.push([v.email ?? '', v.phone ?? '', v.name ?? '', link]);
   }
   await logAudit({ actor: user.email, action: 'invitations.export_links', electionId: id, meta: { count: list.length, all } });
 

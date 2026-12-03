@@ -1,0 +1,63 @@
+import type { Channel } from './types';
+
+/** Fixed templates only: managers can never send free-text bodies. */
+export type TemplateKey = 'invitation' | 'reminder' | 'otp' | 'access_code_notice' | 'blind_code';
+export const TEMPLATE_KEYS: TemplateKey[] = ['invitation', 'reminder', 'otp', 'access_code_notice', 'blind_code'];
+
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+export type Vars = { name?: string; electionTitle: string; link?: string; code?: string; closes?: string; minutes?: string };
+
+export type Rendered = { subject?: string; text: string; html?: string; whatsappVars: Record<string, string> };
+
+export function renderTemplate(key: TemplateKey, channel: Channel, v: Vars): Rendered {
+  const hello = v.name ? `Hello ${v.name},` : 'Hello,';
+  const t = v.electionTitle;
+  let subject = '';
+  let lines: string[] = [];
+  let sms = '';
+  let wa: Record<string, string> = {};
+
+  switch (key) {
+    case 'invitation':
+    case 'reminder': {
+      const remind = key === 'reminder';
+      subject = `${remind ? 'Reminder: ' : ''}Your voting link: ${t}`;
+      lines = [
+        remind ? `A reminder to vote in "${t}".` : `You are invited to vote in "${t}".`,
+        `Your personal link (works once, do not share it):\n${v.link}`,
+        v.closes ? `Voting closes: ${v.closes}` : '',
+      ];
+      sms = `${t}: your one-time voting link ${v.link}`;
+      wa = { name: v.name ?? 'Voter', title: t, link: v.link ?? '' };
+      break;
+    }
+    case 'otp':
+      subject = `Your voting code: ${t}`;
+      lines = [`Your code to vote in "${t}" is:\n\n${v.code}\n\nIt expires in ${v.minutes ?? '10'} minutes and works once. If you did not request it, ignore this message.`];
+      sms = `${t} code: ${v.code} (expires in ${v.minutes ?? '10'} min)`;
+      wa = { code: v.code ?? '' };
+      break;
+    case 'access_code_notice':
+      subject = `Access code notice: ${t}`;
+      lines = [`Your access code for "${t}" has been issued. Collect it from your election officer.`];
+      sms = `${t}: your access code has been issued by your election officer.`;
+      wa = { name: v.name ?? 'Voter', title: t, link: '' };
+      break;
+    case 'blind_code':
+      subject = `Your access code: ${t}`;
+      lines = [
+        `Your personal access code for "${t}" is:\n\n${v.code}\n\nThis code replaces any earlier one. Keep it private; use it with the shared voting link.`,
+      ];
+      sms = `${t} access code: ${v.code}. Replaces any earlier code. Keep private.`;
+      wa = { title: t, code: v.code ?? '' };
+      break;
+  }
+
+  const text = channel === 'email' ? [hello, ...lines.filter(Boolean)].join('\n\n') + '\n' : sms;
+  const html =
+    channel === 'email'
+      ? `<p>${esc(hello)}</p>` + lines.filter(Boolean).map((l) => `<p>${esc(l).replace(/\n/g, '<br>')}</p>`).join('')
+      : undefined;
+  return { subject: channel === 'email' ? subject : undefined, text, html, whatsappVars: wa };
+}

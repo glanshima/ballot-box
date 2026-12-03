@@ -1,4 +1,5 @@
-import { ActionForm } from '@/components/ActionForm';
+
+import { ActionForm } from '@/components/ActionForm';
 import { ImageUploader } from '@/components/ImageUploader';
 import { OptionAvatar } from '@/components/OptionAvatar';
 import { deleteOption, moveOption, saveOption } from '@/lib/actions/options';
@@ -44,6 +45,13 @@ function OptionFields({ election, option }: { election: Election; option?: Optio
             ))}
           </datalist>
           <p className="hint">Candidates with the same position are shown together; voters pick one per position.</p>
+        </div>
+      )}
+      {candidate && (
+        <div>
+          <label className="label">Candidate email (admin only, optional)</label>
+          <input name="candidateEmail" type="email" className="input" maxLength={254} defaultValue={option?.candidateEmail ?? ''} />
+          <p className="hint">Never shown to voters. Used to stop a candidate from managing or distributing codes for their own election.</p>
         </div>
       )}
       <div>

@@ -9,18 +9,25 @@ export type VoterState =
   | { status: 'invalid' | 'expired' | 'not_open' | 'closed' | 'voted' }
   | {
       status: 'ok';
+      voterId: string;
       election: { id: string; title: string; description: string | null; type: 'candidate' | 'poll'; closesAt: Date };
       options: Option[];
     };
+
+/** A voter is addressed either by personal token hash (personal path) or by id (claim session path). */
+export type VoterRef = { tokenHash: string } | { voterId: string };
 
 /**
  * Resolve a token hash to a voter state. All time comparisons use the DATABASE
  * clock (`now()`), never the app server's.
  */
-export async function lookupByHash(hash: string): Promise<VoterState> {
+export const lookupByHash = (hash: string) => lookupByRef({ tokenHash: hash });
+
+export async function lookupByRef(ref: VoterRef): Promise<VoterState> {
   const db = getDb();
   const [row] = await db
     .select({
+      voterId: voters.id,
       hasVoted: voters.hasVoted,
       expiresAt: voters.tokenExpiresAt,
       electionId: elections.id,
@@ -34,19 +41,21 @@ export async function lookupByHash(hash: string): Promise<VoterState> {
     })
     .from(voters)
     .innerJoin(elections, eq(elections.id, voters.electionId))
-    .where(eq(voters.tokenHash, hash))
+    .where('tokenHash' in ref ? eq(voters.tokenHash, ref.tokenHash) : eq(voters.id, ref.voterId))
     .limit(1);
 
   // Unknown token -> generic "invalid". Never reveals whether an email exists.
   if (!row) return { status: 'invalid' };
   const now = new Date(row.now);
   if (row.hasVoted) return { status: 'voted' };
-  if (!row.expiresAt || row.expiresAt <= now) return { status: 'expired' };
+  // The personal-token expiry only applies to the personal path; a claim session has its own TTL.
+  if ('tokenHash' in ref && (!row.expiresAt || row.expiresAt <= now)) return { status: 'expired' };
   if (row.status === 'closed' || row.status === 'published' || now >= row.closesAt) return { status: 'closed' };
   if (row.status !== 'open' || now < row.opensAt) return { status: 'not_open' };
 
   return {
     status: 'ok',
+    voterId: row.voterId,
     election: {
       id: row.electionId,
       title: row.title,
@@ -121,11 +130,19 @@ export type CastResult =
  */
 export async function castVote(rawToken: string, choices: Choice[]): Promise<CastResult> {
   if (!TOKEN_REGEX.test(rawToken)) return { ok: false, code: 'invalid' };
-  const hash = hashToken(rawToken);
+  return castVoteFor({ tokenHash: hashToken(rawToken) }, choices);
+}
 
-  const state = await lookupByHash(hash);
+/** Claim-session path: same atomic statement, same `has_voted` guard, so no double voting across paths. */
+export const castVoteForVoter = (voterId: string, choices: Choice[]) => castVoteFor({ voterId }, choices);
+
+export async function castVoteFor(ref: VoterRef, choices: Choice[]): Promise<CastResult> {
+  const state = await lookupByRef(ref);
   if (state.status !== 'ok') return { ok: false, code: state.status };
   if (validateChoices(state.options, choices) !== null) return { ok: false, code: 'invalid_choice' };
+  const byToken = 'tokenHash' in ref;
+  const match = byToken ? sql`v.token_hash = ${ref.tokenHash}` : sql`v.id = ${ref.voterId}`;
+  const notExpired = byToken ? sql`AND v.token_expires_at > now()` : sql``;
 
   const payload = JSON.stringify(choices.map((c) => ({ position: c.position ?? '', option_id: c.optionId })));
   const db = getDb();
@@ -138,9 +155,9 @@ export async function castVote(rawToken: string, choices: Choice[]): Promise<Cas
       UPDATE voters v
       SET has_voted = true, voted_at = date_trunc('day', now())
       FROM elections e
-      WHERE v.token_hash = ${hash}
+      WHERE ${match}
         AND v.has_voted = false
-        AND v.token_expires_at > now()
+        ${notExpired}
         AND e.id = v.election_id
         AND e.status = 'open'
         AND now() >= e.opens_at
@@ -164,7 +181,7 @@ export async function castVote(rawToken: string, choices: Choice[]): Promise<Cas
   const updated = Number(rowsOf<{ updated: number }>(res)[0]?.updated ?? 0);
   if (updated === 0) {
     // Lost a race or state changed between lookup and write: report the real reason.
-    const again = await lookupByHash(hash);
+    const again = await lookupByRef(ref);
     return { ok: false, code: again.status === 'ok' ? 'voted' : again.status };
   }
   return { ok: true };

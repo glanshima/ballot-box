@@ -2,6 +2,10 @@ import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { checkLimit, getClientIp } from '@/lib/ratelimit';
 import { groupOptions, lookupVoter } from '@/lib/voting';
+import { cookies } from 'next/headers';
+import { GeofenceGate } from '@/components/GeofenceGate';
+import { getElection } from '@/lib/db/queries';
+import { presenceState, PRESENCE_COOKIE } from '@/lib/vote-claim';
 import { BallotForm } from './BallotForm';
 
 export const dynamic = 'force-dynamic'; // never cached: the URL contains a secret
@@ -14,6 +18,7 @@ const MESSAGES = {
   not_open: ['Voting has not opened yet', 'Please come back when voting opens.'],
   closed: ['Voting has closed', 'This election is no longer accepting votes.'],
   voted: ['Already voted', 'A vote has already been recorded with this link. Each link can be used once.'],
+  scan: ['Scan the venue code', 'This election is voting at the venue only. Scan the code currently shown on the screen, then open your voting link again.'],
   limited: ['Please wait', 'Too many requests. Try again in a minute.'],
 } as const;
 
@@ -36,6 +41,13 @@ export default async function VotePage({ params }: { params: Promise<{ token: st
 
   const state = await lookupVoter(token);
   if (state.status !== 'ok') return <Notice kind={state.status} />;
+
+  const election = await getElection(state.election.id);
+  if (election?.votingLocation === 'venue_only') {
+    const gate = await presenceState(election, (await cookies()).get(PRESENCE_COOKIE)?.value, state.voterId);
+    if (gate === 'scan') return <Notice kind="scan" />;
+    if (gate === 'geo') return <GeofenceGate electionId={election.id} venueName={election.venueName} />;
+  }
 
   const groups = groupOptions(state.options).map((g) => ({
     position: g.position,

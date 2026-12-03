@@ -1,6 +1,6 @@
 import { getTableConfig } from 'drizzle-orm/pg-core';
 import { describe, expect, it } from 'vitest';
-import { ballots, voters } from '@/lib/db/schema';
+import { ballots, messageOutbox, voteClaimOtps, voters } from '@/lib/db/schema';
 
 describe('ballot secrecy (schema)', () => {
   it('ballots has no reference to voters and no voter-like column', () => {
@@ -23,5 +23,13 @@ describe('ballot secrecy (schema)', () => {
     const id = getTableConfig(ballots).columns.find((c) => c.name === 'id')!;
     expect(id.columnType).toBe('PgUUID');
     expect(id.hasDefault).toBe(true);
+  });
+
+  it('v3: OTP rows carry no voter reference and the outbox never stores secrets', () => {
+    expect(getTableConfig(voteClaimOtps).foreignKeys.map((fk) => getTableConfig(fk.reference().foreignTable).name)).toEqual(['elections']);
+    const otpCols = getTableConfig(voteClaimOtps).columns.map((c) => c.name);
+    expect(otpCols.filter((c) => /voter|email|phone/i.test(c))).toEqual([]);
+    const outboxCols = getTableConfig(messageOutbox).columns.map((c) => c.name);
+    expect(outboxCols.filter((c) => /token|code|otp|secret/i.test(c))).toEqual([]);
   });
 });

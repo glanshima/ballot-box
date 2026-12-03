@@ -11,6 +11,7 @@ import { getDb } from '@/lib/db/client';
 import { getOptions, isUuid } from '@/lib/db/queries';
 import { admins, electionAdmins, elections, nominations, options, voters } from '@/lib/db/schema';
 import { assertDraft, launchProblems } from '@/lib/election-rules';
+import { candidateEmails, revokeCodeGrants } from '@/lib/grants';
 import { dateSchema, electionSchema } from '@/lib/validators';
 
 function electionInput(fd: FormData) {
@@ -192,6 +193,7 @@ export async function closeElection(electionId: string, _p: ActionState, _fd: Fo
       .where(and(eq(elections.id, electionId), eq(elections.status, 'open')))
       .returning({ id: elections.id });
     if (res.length === 0) throw new AppError('Only an open election can be closed.');
+    await revokeCodeGrants(electionId); // 4.1: auto-revoked when the election closes
     await logAudit({ actor: user.email, action: 'election.close', electionId });
     refresh(electionId);
     return 'Election closed.';
@@ -209,6 +211,7 @@ export async function publishElection(electionId: string, _p: ActionState, fd: F
       .where(and(eq(elections.id, electionId), eq(elections.status, 'closed')))
       .returning({ id: elections.id });
     if (res.length === 0) throw new AppError('Only a closed election can be published.');
+    await revokeCodeGrants(electionId);
     await logAudit({ actor: user.email, action: 'election.publish', electionId, meta: { resultsPublic } });
     revalidatePath(`/results/${electionId}`); // drop any cached "not available" page
     refresh(electionId);
@@ -244,15 +247,17 @@ export async function setElectionAdmins(electionId: string, _p: ActionState, fd:
     const { election } = await requireElectionAction(electionId);
     const ids = fd.getAll('adminIds').filter((x): x is string => typeof x === 'string' && isUuid(x));
     const db = getDb();
-    const valid = ids.length > 0 ? await db.select({ id: admins.id }).from(admins).where(inArray(admins.id, ids)) : [];
-    if (valid.length > 0) {
-      await db.batch([
-        db.delete(electionAdmins).where(eq(electionAdmins.electionId, election.id)),
-        db.insert(electionAdmins).values(valid.map((a) => ({ electionId: election.id, adminId: a.id }))),
-      ]);
-    } else {
-      await db.delete(electionAdmins).where(eq(electionAdmins.electionId, election.id));
-    }
+    const valid = ids.length > 0 ? await db.select({ id: admins.id, email: admins.email }).from(admins).where(inArray(admins.id, ids)) : [];
+    // Conflict of interest (4.2): a candidate cannot manage their own election.
+    const candidates = await candidateEmails(election.id);
+    const clash = valid.find((a) => candidates.has(a.email.toLowerCase()));
+    if (clash) throw new AppError('A candidate in this election cannot be assigned as its manager.');
+    // Keep existing rows (and their code-distribution grants); add new ones; remove the rest.
+    const keep = new Set(valid.map((a) => a.id));
+    const current = await db.select({ a: electionAdmins.adminId }).from(electionAdmins).where(eq(electionAdmins.electionId, election.id));
+    const drop = current.map((c) => c.a).filter((id) => !keep.has(id));
+    if (drop.length) await db.delete(electionAdmins).where(and(eq(electionAdmins.electionId, election.id), inArray(electionAdmins.adminId, drop)));
+    if (valid.length) await db.insert(electionAdmins).values(valid.map((a) => ({ electionId: election.id, adminId: a.id }))).onConflictDoNothing();
     await logAudit({ actor: user.email, action: 'election.set_admins', electionId, meta: { count: valid.length } });
     refresh(electionId);
     return 'Admin assignments saved.';

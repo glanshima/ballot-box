@@ -13,6 +13,26 @@ const schema = z.object({
   UPSTASH_REDIS_REST_TOKEN: z.string().optional(),
   BLOB_READ_WRITE_TOKEN: z.string().optional(),
   CRON_SECRET: z.string().optional(),
+  // ---- v3 (validated at use by lib/crypto requireSecret / providers; optional so legacy deployments boot) ----
+  HASH_PEPPER: z.string().min(16).optional(),
+  APP_ENCRYPTION_KEY: z.string().optional(),
+  CLAIM_SESSION_SECRET: z.string().min(16).optional(),
+  VENUE_PASS_SECRET: z.string().min(16).optional(),
+  DEFAULT_COUNTRY_CALLING_CODE: z.string().optional(),
+  EMAIL_PROVIDER: z.enum(['resend', 'brevo', 'console']).optional(),
+  BREVO_API_KEY: z.string().optional(),
+  SMS_PROVIDER: z.string().optional(),
+  SMS_API_KEY: z.string().optional(),
+  SMS_SENDER_ID: z.string().optional(),
+  WHATSAPP_PROVIDER: z.string().optional(),
+  WHATSAPP_API_KEY: z.string().optional(),
+  WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
+  WHATSAPP_OTP_TEMPLATE: z.string().optional(),
+  WHATSAPP_INVITE_TEMPLATE: z.string().optional(),
+  EMAIL_DAILY_BUDGET: z.string().optional(),
+  SMS_DAILY_BUDGET: z.string().optional(),
+  WHATSAPP_DAILY_BUDGET: z.string().optional(),
+  OTP_RESERVE_PCT: z.string().optional(),
 });
 
 export type Env = z.infer<typeof schema>;

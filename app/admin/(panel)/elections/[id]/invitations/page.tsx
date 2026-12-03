@@ -1,10 +1,13 @@
-import { asc, eq } from 'drizzle-orm';
+
+import { asc, eq } from 'drizzle-orm';
 import { ActionForm } from '@/components/ActionForm';
 import { StatusBadge } from '@/components/StatusBadge';
 import { resendInvitation, sendInvitations } from '@/lib/actions/invitations';
+import { SendingPanel } from '@/components/SendingPanel';
 import { requireElectionPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
 import { voters } from '@/lib/db/schema';
+import { outboxStats } from '@/lib/messaging/outbox';
 
 export const metadata = { title: 'Invitations' };
 export const maxDuration = 60; // a batch of emails is sent sequentially (provider rate limit)
@@ -17,8 +20,11 @@ export default async function InvitationsTab({ params }: { params: Promise<{ id:
   const count = (s: string) => list.filter((v) => v.inviteStatus === s && !v.hasVoted).length;
   const waiting = count('pending') + count('failed');
 
+  const queued = (await outboxStats(id)).filter((r) => r.status === 'queued').reduce((n, r) => n + r.n, 0);
+
   return (
     <div className="space-y-6">
+      {can && <SendingPanel electionId={id} queued={queued} />}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {(['pending', 'sent', 'failed', 'exported'] as const).map((s) => (
           <div key={s} className="card !p-4">

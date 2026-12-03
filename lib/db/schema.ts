@@ -1,6 +1,9 @@
 import { sql } from 'drizzle-orm';
 import {
   boolean,
+  check,
+  date,
+  doublePrecision,
   index,
   integer,
   jsonb,
@@ -74,6 +77,25 @@ export const elections = pgTable('elections', {
   maxNominators: integer('max_nominators').notNull().default(3),
   consentHours: integer('consent_hours').notNull().default(72),
   maxOptionSuggestions: integer('max_option_suggestions').notNull().default(10),
+  // ---- v3: shared claim link, delivery channels, venue-only voting ----
+  sharedVotingEnabled: boolean('shared_voting_enabled').notNull().default(false),
+  /** false = shared-link voters use access codes only (recommended for larger elections). */
+  allowOtp: boolean('allow_otp').notNull().default(true),
+  /** Ordered priority list, subset of email|sms|whatsapp. Only configured channels may be selected. */
+  deliveryChannels: text('delivery_channels').array().notNull().default(sql`'{email}'::text[]`),
+  blindCodeDelivery: boolean('blind_code_delivery').notNull().default(false),
+  votingLocation: text('voting_location', { enum: ['anywhere', 'venue_only'] }).notNull().default('anywhere'),
+  venueName: text('venue_name'),
+  venueLat: doublePrecision('venue_lat'),
+  venueLng: doublePrecision('venue_lng'),
+  venueRadiusM: integer('venue_radius_m').default(150),
+  requireGeofence: boolean('require_geofence').notNull().default(false),
+  /** AES-256-GCM encrypted per-election secret that signs rotating QR passes. */
+  venueSecretEnc: text('venue_secret_enc'),
+  /** SHA-256 of the shared token (lookup) + AES-GCM encrypted raw token (re-display to super admin). */
+  publicVoteTokenHash: text('public_vote_token_hash').unique(),
+  publicVoteTokenEnc: text('public_vote_token_enc'),
+  publicTokenVersion: integer('public_token_version').notNull().default(1),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -87,6 +109,9 @@ export const electionAdmins = pgTable(
     adminId: uuid('admin_id')
       .notNull()
       .references(() => admins.id, { onDelete: 'cascade' }),
+    /** v3 section 4.1: lets this manager generate/export access codes. Default off; auto-revoked at close/publish. */
+    canDistributeAccessCodes: boolean('can_distribute_access_codes').notNull().default(false),
+    grantedBy: uuid('granted_by'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.electionId, t.adminId] }), index('election_admins_admin_idx').on(t.adminId)],
@@ -104,6 +129,8 @@ export const options = pgTable(
     imageUrl: text('image_url'),
     imagePath: text('image_path'), // Blob pathname; used to detect shared/orphaned blobs
     position: text('position'),
+    /** Admin-only (never shown to voters): used for the conflict-of-interest guard (4.2). */
+    candidateEmail: text('candidate_email'),
     sortOrder: integer('sort_order').notNull().default(0),
   },
   (t) => [index('options_election_idx').on(t.electionId)],
@@ -147,7 +174,10 @@ export const voters = pgTable(
     electionId: uuid('election_id')
       .notNull()
       .references(() => elections.id, { onDelete: 'cascade' }),
-    email: text('email').notNull(),
+    /** v3: email OR phone (CHECK below). Lower-cased. */
+    email: text('email'),
+    /** Normalised E.164. Two voters in one election cannot share a number. */
+    phone: text('phone'),
     name: text('name'),
     // SHA-256 hex of the raw token. The raw token is NEVER stored. Null until invited.
     tokenHash: text('token_hash').unique(),
@@ -157,10 +187,21 @@ export const voters = pgTable(
       .default('pending'),
     hasVoted: boolean('has_voted').notNull().default(false),
     votedAt: timestamp('voted_at', { withTimezone: true }), // rounded to the day (ballot secrecy)
+    /** `salt:scrypt-hash`. The raw code is shown once at generation and never stored. */
+    accessCodeHash: text('access_code_hash'),
+    accessCodeSetAt: timestamp('access_code_set_at', { withTimezone: true }),
+    codeFailedAttempts: integer('code_failed_attempts').notNull().default(0),
+    codeLockedUntil: timestamp('code_locked_until', { withTimezone: true }),
+    codeLockouts: integer('code_lockouts').notNull().default(0),
+    deliveryStatus: text('delivery_status', { enum: ['none', 'queued', 'sent', 'failed', 'bounced'] })
+      .notNull()
+      .default('none'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    unique('voters_election_email_uq').on(t.electionId, t.email),
+    uniqueIndex('voters_election_email_uq').on(t.electionId, t.email).where(sql`${t.email} is not null`),
+    uniqueIndex('voters_election_phone_uq').on(t.electionId, t.phone).where(sql`${t.phone} is not null`),
+    check('voters_email_or_phone', sql`${t.email} is not null or ${t.phone} is not null`),
     index('voters_election_idx').on(t.electionId),
   ],
 );
@@ -326,6 +367,91 @@ export const optionSuggestions = pgTable(
   ],
 );
 
+// ---------- v3: shared claim link, outbox, venue ----------
+
+/**
+ * One-time codes for the shared claim link. BALLOT/VOTER SECRECY: deliberately NO voter reference;
+ * the identifier is an HMAC. Rows are deleted on consume or expiry and purged within the hour.
+ */
+export const voteClaimOtps = pgTable(
+  'vote_claim_otps',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    electionId: uuid('election_id')
+      .notNull()
+      .references(() => elections.id, { onDelete: 'cascade' }),
+    identifierHash: text('identifier_hash').notNull(),
+    channel: text('channel', { enum: ['email', 'sms', 'whatsapp'] }).notNull(),
+    codeHash: text('code_hash').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    consumedAt: timestamp('consumed_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('vote_claim_otps_election_identifier_idx').on(t.electionId, t.identifierHash)],
+);
+
+export const OUTBOX_TYPES = ['invitation', 'reminder', 'otp', 'access_code_notice', 'blind_code'] as const;
+export const OUTBOX_STATUSES = ['queued', 'sending', 'sent', 'failed', 'paused', 'expired'] as const;
+
+/** Raw tokens, OTPs and access codes are generated at send time and never persisted here. */
+export const messageOutbox = pgTable(
+  'message_outbox',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    electionId: uuid('election_id')
+      .notNull()
+      .references(() => elections.id, { onDelete: 'cascade' }),
+    /** Null for OTP rows (they carry no voter reference). */
+    voterId: uuid('voter_id').references(() => voters.id, { onDelete: 'cascade' }),
+    channelsTried: text('channels_tried').array().notNull().default(sql`'{}'::text[]`),
+    type: text('type', { enum: OUTBOX_TYPES }).notNull(),
+    channel: text('channel', { enum: ['email', 'sms', 'whatsapp'] }).notNull(),
+    toAddress: text('to_address').notNull(),
+    subject: text('subject'),
+    templateKey: text('template_key').notNull(),
+    payload: jsonb('payload').notNull().default({}),
+    status: text('status', { enum: OUTBOX_STATUSES }).notNull().default('queued'),
+    attempts: integer('attempts').notNull().default(0),
+    lastError: text('last_error'),
+    providerId: text('provider_id'),
+    scheduledFor: timestamp('scheduled_for', { withTimezone: true }).notNull().defaultNow(),
+    sentAt: timestamp('sent_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    idempotencyKey: text('idempotency_key').notNull().unique(),
+  },
+  (t) => [index('message_outbox_status_scheduled_idx').on(t.status, t.scheduledFor), index('message_outbox_election_idx').on(t.electionId)],
+);
+
+/** Daily counters by DB date; the only record that OTPs were sent. */
+export const messageDailyStats = pgTable(
+  'message_daily_stats',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    day: date('day').notNull(),
+    channel: text('channel', { enum: ['email', 'sms', 'whatsapp'] }).notNull(),
+    sentCount: integer('sent_count').notNull().default(0),
+    otpSentCount: integer('otp_sent_count').notNull().default(0),
+  },
+  (t) => [unique('message_daily_stats_day_channel_uq').on(t.day, t.channel)],
+);
+
+/** Manager-approved presence exception for one voter (venue_only elections). Ballots never reference it. */
+export const presenceOverrides = pgTable('presence_overrides', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  electionId: uuid('election_id')
+    .notNull()
+    .references(() => elections.id, { onDelete: 'cascade' }),
+  voterId: uuid('voter_id')
+    .notNull()
+    .references(() => voters.id, { onDelete: 'cascade' }),
+  grantedBy: uuid('granted_by').notNull(),
+  reason: text('reason').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  usedAt: timestamp('used_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 export type Admin = typeof admins.$inferSelect;
 export type Election = typeof elections.$inferSelect;
 export type Option = typeof options.$inferSelect;
@@ -337,3 +463,6 @@ export type NomineeStatus = (typeof NOMINEE_STATUSES)[number];
 export type Nominator = typeof nominators.$inferSelect;
 export type NominationAttachment = typeof nominationAttachments.$inferSelect;
 export type OptionSuggestion = typeof optionSuggestions.$inferSelect;
+
+export type OutboxRow = typeof messageOutbox.$inferSelect;
+export type VoteClaimOtp = typeof voteClaimOtps.$inferSelect;

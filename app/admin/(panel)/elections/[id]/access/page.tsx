@@ -1,0 +1,173 @@
+import { eq } from 'drizzle-orm';
+import { ActionForm } from '@/components/ActionForm';
+import { CopyButton } from '@/components/CopyButton';
+import {
+  grantPresenceOverride,
+  rotateSharedLink,
+  saveChannels,
+  saveVenue,
+  sendAccessCodes,
+  setBlindMode,
+  setCodeGrant,
+  setSharedVoting,
+} from '@/lib/actions/sharing';
+import { isSuper, requireElectionPage } from '@/lib/authz';
+import { decrypt } from '@/lib/crypto';
+import { getDb } from '@/lib/db/client';
+import { admins, electionAdmins, voters } from '@/lib/db/schema';
+import { canDistributeCodes } from '@/lib/grants';
+import { availableChannels, CHANNEL_LABEL, DEFAULT_MULTICHANNEL_ORDER, planDelivery, presetOf } from '@/lib/messaging/channels';
+import type { Channel } from '@/lib/messaging/types';
+
+export const metadata = { title: 'Access' };
+
+export default async function AccessTab({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const { user, election } = await requireElectionPage(id);
+  const db = getDb();
+  const superUser = isSuper(user);
+  const draft = election.status === 'draft';
+  const avail = availableChannels();
+  const chosen = election.deliveryChannels as Channel[];
+  const preset = presetOf(chosen);
+  const list = await db.select({ email: voters.email, phone: voters.phone, hasCode: voters.accessCodeHash }).from(voters).where(eq(voters.electionId, id));
+  const plan = planDelivery(list, chosen);
+  const withCode = list.filter((v) => v.hasCode).length;
+  const canCodes = await canDistributeCodes(user, election);
+  const sharedUrl = election.sharedVotingEnabled && election.publicVoteTokenEnc ? `${(process.env.APP_URL ?? '').replace(/\/+$/, '')}/vote/s/${decrypt(election.publicVoteTokenEnc)}` : null;
+  const managers = superUser
+    ? await db
+        .select({ id: admins.id, name: admins.name, email: admins.email, grant: electionAdmins.canDistributeAccessCodes })
+        .from(electionAdmins)
+        .innerJoin(admins, eq(admins.id, electionAdmins.adminId))
+        .where(eq(electionAdmins.electionId, id))
+    : [];
+  const voterList = election.votingLocation === 'venue_only' ? await db.select({ id: voters.id, email: voters.email, phone: voters.phone, name: voters.name }).from(voters).where(eq(voters.electionId, id)) : [];
+
+  return (
+    <div className="space-y-6">
+      <section className="card">
+        <h2 className="mb-1 font-bold text-slate-900">Delivery channels</h2>
+        <p className="mb-3 text-sm text-slate-700">Each voter gets exactly one message, on the first channel (in priority order) they have an address for. {plan.unreachable} voter(s) currently unreachable; worst case {plan.worstCaseMessages} message(s) if every channel fails.</p>
+        {avail.length === 0 && <p className="mb-3 rounded bg-amber-50 p-3 text-sm text-amber-900">No provider is configured. Set the provider environment variables first.</p>}
+        {draft ? (
+          <ActionForm action={saveChannels.bind(null, id)} submitLabel="Save channels" className="space-y-3">
+            <input type="hidden" name="order" value={DEFAULT_MULTICHANNEL_ORDER.join(',')} />
+            {(['email', 'sms', 'whatsapp', 'multichannel'] as const).map((p) => (
+              <label key={p} className="flex items-center gap-2 text-sm">
+                <input type="radio" name="preset" value={p} defaultChecked={preset === p} disabled={p === 'multichannel' ? avail.length < 2 : !avail.includes(p as Channel)} />
+                {p === 'multichannel' ? 'Multichannel (priority: Email, WhatsApp, SMS)' : `${CHANNEL_LABEL[p as Channel]} only`}
+              </label>
+            ))}
+            <fieldset className="ml-6 flex gap-4 text-sm">
+              {DEFAULT_MULTICHANNEL_ORDER.map((c) => (
+                <label key={c} className="flex items-center gap-1"><input type="checkbox" name="channels" value={c} defaultChecked={chosen.includes(c)} disabled={!avail.includes(c)} /> {CHANNEL_LABEL[c]}</label>
+              ))}
+            </fieldset>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="allowOtp" defaultChecked={election.allowOtp} /> Allow one-time codes on the shared link (turn off for access-code-only)</label>
+          </ActionForm>
+        ) : (
+          <p className="text-sm text-slate-700">Channels: {chosen.map((c) => CHANNEL_LABEL[c]).join(' → ')}. Locked after launch.</p>
+        )}
+      </section>
+
+      <section className="card">
+        <h2 className="mb-1 font-bold text-slate-900">Shared voting link</h2>
+        {!superUser ? (
+          <p className="text-sm text-slate-700">{election.sharedVotingEnabled ? 'Shared voting is enabled for this election. The link is managed by a super admin.' : 'Shared voting is off.'}</p>
+        ) : sharedUrl ? (
+          <div className="space-y-3">
+            <p className="break-all rounded bg-slate-100 p-2 font-mono text-xs">{sharedUrl}</p>
+            <div className="flex flex-wrap gap-2">
+              <CopyButton value={sharedUrl} label="Copy link" />
+              <a className="btn btn-secondary btn-sm" href={`https://wa.me/?text=${encodeURIComponent(sharedUrl)}`} target="_blank" rel="noopener noreferrer">Share on WhatsApp</a>
+              <a className="btn btn-secondary btn-sm" href={`sms:?body=${encodeURIComponent(sharedUrl)}`}>SMS</a>
+              <a className="btn btn-secondary btn-sm" href={`mailto:?body=${encodeURIComponent(sharedUrl)}`}>Email</a>
+            </div>
+            <div className="flex flex-wrap gap-3">
+              <ActionForm action={rotateSharedLink.bind(null, id)} submitLabel="Rotate link" submitClass="btn btn-secondary" confirm="Rotate the shared link? The old link and every active voter session stop working immediately." />
+              <ActionForm action={setSharedVoting.bind(null, id, false)} submitLabel="Disable" submitClass="btn btn-danger" confirm="Disable shared voting? Active sessions end now." />
+            </div>
+          </div>
+        ) : draft ? (
+          <ActionForm action={setSharedVoting.bind(null, id, true)} submitLabel="Enable shared voting" />
+        ) : (
+          <p className="text-sm text-slate-700">Shared voting can only be enabled while the election is a draft.</p>
+        )}
+      </section>
+
+      <section className="card">
+        <h2 className="mb-1 font-bold text-slate-900">Access codes</h2>
+        <p className="mb-3 text-sm text-slate-700">{withCode} of {list.length} voter(s) have a code. Codes are hashed; they are shown once and can never be exported again.</p>
+        {election.blindCodeDelivery ? (
+          <p className="mb-3 rounded bg-indigo-50 p-3 text-sm text-indigo-950">Blind distribution is on: codes are generated and sent directly to voters. Nobody can see or export them.</p>
+        ) : null}
+        {!canCodes ? (
+          <p className="text-sm text-slate-700">You do not have permission to distribute access codes for this election.</p>
+        ) : election.blindCodeDelivery ? (
+          <ActionForm action={sendAccessCodes.bind(null, id)} submitLabel="Send access codes" confirm="Generate a fresh code for every voter who has not voted and send it? Earlier codes stop working." />
+        ) : (
+          <div className="space-y-3">
+            <form method="post" action={`/api/admin/elections/${id}/access-codes`} className="flex flex-wrap items-end gap-3">
+              <input type="hidden" name="mode" value="missing" />
+              <button className="btn btn-primary">Generate missing codes &amp; download CSV</button>
+            </form>
+            <form method="post" action={`/api/admin/elections/${id}/access-codes`} className="flex flex-wrap items-end gap-3">
+              <input type="hidden" name="mode" value="all" />
+              <div>
+                <label className="label" htmlFor="confirm">Type REGENERATE to replace every code</label>
+                <input id="confirm" name="confirm" className="input" autoComplete="off" />
+              </div>
+              <button className="btn btn-danger">Regenerate all</button>
+            </form>
+          </div>
+        )}
+        {superUser && draft && (
+          <div className="mt-4 border-t pt-3">
+            <ActionForm action={setBlindMode.bind(null, id, !election.blindCodeDelivery)} submitLabel={election.blindCodeDelivery ? 'Turn blind mode off' : 'Turn blind mode on'} submitClass="btn btn-secondary" />
+          </div>
+        )}
+        {superUser && (
+          <div className="mt-4 border-t pt-3">
+            <h3 className="mb-2 text-sm font-semibold">Who may distribute codes</h3>
+            {managers.length === 0 ? <p className="text-sm text-slate-600">Assign managers on the Admins tab first.</p> : managers.map((m) => (
+              <div key={m.id} className="flex items-center justify-between gap-3 py-1 text-sm">
+                <span>{m.name} <span className="text-slate-600">({m.email})</span></span>
+                <ActionForm action={setCodeGrant.bind(null, id, m.id, !m.grant)} submitLabel={m.grant ? 'Revoke' : 'Grant'} submitClass="btn btn-secondary btn-sm" />
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="card">
+        <h2 className="mb-1 font-bold text-slate-900">Voting location</h2>
+        {draft ? (
+          <ActionForm action={saveVenue.bind(null, id)} submitLabel="Save venue settings" className="space-y-3">
+            <label className="flex items-center gap-2 text-sm"><input type="radio" name="votingLocation" value="anywhere" defaultChecked={election.votingLocation === 'anywhere'} /> Anywhere</label>
+            <label className="flex items-center gap-2 text-sm"><input type="radio" name="votingLocation" value="venue_only" defaultChecked={election.votingLocation === 'venue_only'} /> At the venue only (rotating QR on a screen)</label>
+            <div><label className="label">Venue name</label><input name="venueName" className="input" defaultValue={election.venueName ?? ''} /></div>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="requireGeofence" defaultChecked={election.requireGeofence} /> Also check the voter&apos;s location (never stored)</label>
+            <div className="grid grid-cols-3 gap-2">
+              <div><label className="label">Latitude</label><input name="venueLat" className="input" defaultValue={election.venueLat ?? ''} inputMode="decimal" /></div>
+              <div><label className="label">Longitude</label><input name="venueLng" className="input" defaultValue={election.venueLng ?? ''} inputMode="decimal" /></div>
+              <div><label className="label">Radius (m)</label><input name="venueRadiusM" className="input" defaultValue={election.venueRadiusM ?? 150} inputMode="numeric" /></div>
+            </div>
+          </ActionForm>
+        ) : (
+          <p className="text-sm text-slate-700">{election.votingLocation === 'venue_only' ? `Venue only${election.venueName ? `: ${election.venueName}` : ''}.` : 'Anywhere.'} Locked after launch.</p>
+        )}
+        {election.votingLocation === 'venue_only' && election.status === 'open' && (
+          <ActionForm action={grantPresenceOverride.bind(null, id)} submitLabel="Grant 15-minute override" className="mt-4 space-y-3 border-t pt-3">
+            <h3 className="text-sm font-semibold">Presence exception for one voter</h3>
+            <select name="voterId" className="input" required>
+              <option value="">Choose a voter…</option>
+              {voterList.map((v) => <option key={v.id} value={v.id}>{v.name ?? v.email ?? v.phone}</option>)}
+            </select>
+            <input name="reason" className="input" placeholder="Reason (recorded in the audit log)" required />
+          </ActionForm>
+        )}
+      </section>
+    </div>
+  );
+}

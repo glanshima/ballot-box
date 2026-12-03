@@ -1,0 +1,53 @@
+import type { Metadata } from 'next';
+import { cookies, headers } from 'next/headers';
+import { GeofenceGate } from '@/components/GeofenceGate';
+import { CLAIM_COOKIE, validateClaimSession } from '@/lib/claim-session';
+import { checkLimitProd, getClientIp } from '@/lib/ratelimit';
+import { groupOptions, lookupByRef } from '@/lib/voting';
+import { presenceState, PRESENCE_COOKIE, resolveSharedElection } from '@/lib/vote-claim';
+import { BallotForm } from '../../[token]/BallotForm';
+import { ClaimFlow } from './ClaimFlow';
+
+export const dynamic = 'force-dynamic'; // never cached: the URL is a capability
+export const metadata: Metadata = { title: 'Vote', robots: { index: false, follow: false } };
+
+function Notice({ title, body }: { title: string; body: string }) {
+  return (
+    <main className="mx-auto max-w-md px-4 py-16">
+      <div className="card text-center" role="alert">
+        <h1 className="text-xl font-bold">{title}</h1>
+        <p className="mt-2 text-slate-700">{body}</p>
+      </div>
+    </main>
+  );
+}
+
+export default async function SharedVotePage({ params }: { params: Promise<{ token: string }> }) {
+  const { token } = await params;
+  if (!(await checkLimitProd('tokenPage', getClientIp(await headers())))) return <Notice title="Please wait" body="Too many requests. Try again in a minute." />;
+
+  // Generic notice for invalid / disabled / not open / rotated: never says which.
+  const election = await resolveSharedElection(token);
+  if (!election) return <Notice title="Link not available" body="This voting link is not available. Check you copied the whole link, or ask your election officer." />;
+
+  const jar = await cookies();
+  const session = await validateClaimSession(jar.get(CLAIM_COOKIE)?.value);
+  if (session && session.electionId === election.id) {
+    const gate = await presenceState(election, jar.get(PRESENCE_COOKIE)?.value, session.voterId);
+    if (gate === 'geo') return <GeofenceGate electionId={election.id} venueName={election.venueName} />;
+    if (gate === 'scan') return <Notice title="Scan the venue code" body="Scan the code currently shown on the screen, then continue." />;
+    const state = await lookupByRef({ voterId: session.voterId });
+    if (state.status === 'ok') {
+      const groups = groupOptions(state.options).map((g) => ({
+        position: g.position,
+        options: g.options.map((o) => ({ id: o.id, label: o.label, description: o.description, imageUrl: o.imageUrl })),
+      }));
+      return <BallotForm claim title={state.election.title} description={state.election.description} groups={groups} />;
+    }
+    if (state.status === 'voted') return <Notice title="Already voted" body="Your vote has been recorded. Thank you." />;
+  }
+
+  const gate = await presenceState(election, jar.get(PRESENCE_COOKIE)?.value);
+  if (gate === 'geo') return <GeofenceGate electionId={election.id} venueName={election.venueName} />;
+  return <ClaimFlow token={token} title={election.title} venueNotice={gate === 'scan'} />;
+}

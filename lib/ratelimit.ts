@@ -21,6 +21,17 @@ const PRESETS = {
   passwordReset: { n: 3, w: '1 h' as Window }, // per IP
   passwordResetEmail: { n: 3, w: '1 h' as Window }, // per account
   passwordSubmit: { n: 10, w: '1 h' as Window }, // per IP, valid reset-token submissions
+  // ---- v3 shared claim link / venue ----
+  claimIdentifyIp: { n: 20, w: '10 m' as Window },
+  claimOtpIp: { n: 8, w: '15 m' as Window },
+  claimOtpIdentifier: { n: 3, w: '1 h' as Window }, // per election + identifier hash (spec 6.3: 3 sends/hour)
+  claimVerifyIp: { n: 15, w: '15 m' as Window },
+  claimVerifyIdentifier: { n: 10, w: '15 m' as Window },
+  claimCastIp: { n: 10, w: '1 m' as Window },
+  claimElection: { n: 600, w: '10 m' as Window }, // per election, all claim endpoints
+  presenceIp: { n: 20, w: '5 m' as Window },
+  presenceElection: { n: 600, w: '5 m' as Window },
+  passRedeemIp: { n: 20, w: '5 m' as Window },
 } as const;
 
 export type LimitName = keyof typeof PRESETS;
@@ -89,4 +100,33 @@ export function getClientIp(headers: Headers): string {
   const fwd = headers.get('x-forwarded-for');
   if (fwd) return fwd.split(',')[0]!.trim();
   return headers.get('x-real-ip') ?? 'unknown';
+}
+
+/**
+ * Claim / OTP / access-code / vote endpoints: FAIL CLOSED in production (missing or unreachable
+ * Upstash refuses the request); outside production a missing limiter is a no-op for local dev.
+ */
+export async function checkLimitProd(name: LimitName, key: string): Promise<boolean> {
+  const prod = process.env.NODE_ENV === 'production';
+  const limiter = getLimiter(name);
+  if (!limiter) return !prod;
+  try {
+    return (await limiter.limit(key)).success;
+  } catch {
+    console.error('[ratelimit] backend error');
+    return !prod;
+  }
+}
+
+/** Fixed-window counter (e.g. per-election daily OTP cap). Returns the new count, or null if Redis is unavailable. */
+export async function bumpCounter(key: string, ttlSeconds: number): Promise<number | null> {
+  getLimiter('api'); // ensures the Redis client is initialised
+  if (!redis) return null;
+  try {
+    const n = await redis.incr(`cap:${key}`);
+    if (n === 1) await redis.expire(`cap:${key}`, ttlSeconds);
+    return n;
+  } catch {
+    return null;
+  }
 }

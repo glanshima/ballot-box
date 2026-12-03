@@ -1,4 +1,5 @@
-import { asc, eq } from 'drizzle-orm';
+
+import { asc, eq } from 'drizzle-orm';
 import { ActionForm } from '@/components/ActionForm';
 import { StatusBadge } from '@/components/StatusBadge';
 import { VoterImport } from '@/components/VoterImport';
@@ -45,8 +46,12 @@ export default async function VotersTab({ params }: { params: Promise<{ id: stri
             <h2 className="mb-3 font-bold text-slate-900">Add a single voter</h2>
             <ActionForm action={addVoter.bind(null, id)} className="space-y-3.5" submitLabel="Add voter" resetOnSuccess>
               <div>
-                <label className="label">Email *</label>
-                <input name="email" type="email" className="input" required />
+                <label className="label">Email</label>
+                <input name="email" type="email" className="input" />
+              </div>
+              <div>
+                <label className="label">Phone (email or phone required)</label>
+                <input name="phone" type="tel" className="input" placeholder="0803… or +234…" />
               </div>
               <div>
                 <label className="label">Name</label>
@@ -79,7 +84,7 @@ export default async function VotersTab({ params }: { params: Promise<{ id: stri
             <tbody className="divide-y divide-slate-100">
               {list.map((v) => (
                 <tr key={v.id} className="hover:bg-slate-50/70">
-                  <td className="py-2.5 pr-3 break-all font-medium text-slate-900">{v.email}</td>
+                  <td className="py-2.5 pr-3 break-all font-medium text-slate-900">{v.email ?? v.phone}</td>
                   <td className="py-2.5 pr-3 text-slate-600">{v.name ?? '—'}</td>
                   <td className="py-2.5 pr-3"><StatusBadge value={v.inviteStatus} /></td>
                   <td className="py-2.5 pr-3">

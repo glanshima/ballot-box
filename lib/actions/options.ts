@@ -8,7 +8,7 @@ import { requireElectionAction } from '@/lib/authz';
 import { deleteIfUnreferenced } from '@/lib/blob';
 import { getDb } from '@/lib/db/client';
 import { getOptions, isUuid } from '@/lib/db/queries';
-import { nominations, options } from '@/lib/db/schema';
+import { admins, electionAdmins, nominations, options } from '@/lib/db/schema';
 import { assertDraft } from '@/lib/election-rules';
 import { isOwnUpload } from '@/lib/upload-policy';
 import { optionSchema } from '@/lib/validators';
@@ -24,6 +24,7 @@ export async function saveOption(electionId: string, optionId: string | null, _p
       label: getStr(fd, 'label'),
       description: getStr(fd, 'description'),
       position: election.type === 'candidate' ? getStr(fd, 'position') : undefined,
+      candidateEmail: election.type === 'candidate' ? getStr(fd, 'candidateEmail') : undefined,
       imageUrl: getStr(fd, 'imageUrl'),
       imagePath: getStr(fd, 'imagePath'),
     });
@@ -31,6 +32,11 @@ export async function saveOption(electionId: string, optionId: string | null, _p
       throw new AppError('Invalid image upload. Please upload it again.');
     }
     const db = getDb();
+    // Conflict of interest (4.2): a candidate cannot also be a manager of this election.
+    if (v.candidateEmail) {
+      const mgrs = await db.select({ e: admins.email }).from(electionAdmins).innerJoin(admins, eq(admins.id, electionAdmins.adminId)).where(eq(electionAdmins.electionId, electionId));
+      if (mgrs.some((m) => m.e.toLowerCase() === v.candidateEmail)) throw new AppError('This candidate is a manager of this election. Remove them as a manager first.');
+    }
 
     if (optionId === null) {
       const [m] = await db.select({ n: max(options.sortOrder) }).from(options).where(eq(options.electionId, electionId));
@@ -39,6 +45,7 @@ export async function saveOption(electionId: string, optionId: string | null, _p
         label: v.label,
         description: v.description ?? null,
         position: v.position ?? null,
+        candidateEmail: v.candidateEmail ?? null,
         imageUrl: v.imageUrl ?? null,
         imagePath: v.imagePath ?? null,
         sortOrder: (m?.n ?? -1) + 1,
@@ -57,6 +64,7 @@ export async function saveOption(electionId: string, optionId: string | null, _p
         label: v.label,
         description: v.description ?? null,
         position: v.position ?? null,
+        candidateEmail: v.candidateEmail ?? null,
         imageUrl: v.imageUrl ?? null,
         imagePath: v.imagePath ?? null,
       })

@@ -78,3 +78,46 @@ Where the brief was ambiguous or something had to change, the simplest consisten
 - **Contact actions** are fixed: `https://wa.me/2348032105862` (new tab), `tel:+2348032105862`, `mailto:info@sidgakstech.me`.
 - **The hero artwork is decorative.** `/branding/ballotbox-hero-bg.png` is rendered with `next/image` (`fill`, `priority`, `sizes="100vw"`); every heading, control and button is real HTML. A pale gradient wash keeps copy legible where the illustration sits behind it, and the two-column hero stacks below the `xl` breakpoint.
 - **Password visibility** is a client-side `type` toggle; it never clears or edits the input, is keyboard accessible, and exposes "Show password"/"Hide password" with `aria-pressed`.
+
+---
+
+# v3 implementation notes (shared claim link, channels, venue)
+
+Built on top of the existing app rather than as a rewrite: nominations, member mode, PDF/CSV exports and the
+existing admin/role model are untouched.
+
+## Deviations from the v3 prompt (and why)
+- **Tables kept as `admins` / `election_admins`**, not renamed to `users` / `election_managers`. Renaming would touch auth, every
+  query and the earlier migrations for no behavioural gain. The new `can_distribute_access_codes` / `granted_by` columns live on
+  `election_admins`. Roles remain `super_admin` / `admin` (admin = "manager").
+- **`voters.invite_status` kept** (legacy UI) alongside the new `delivery_status`; the outbox updates both.
+- **Claim cookie**: one cookie can have one `Path`, so the same signed value is set for `/vote/s` and `/api/vote/claim`.
+- **Venue pass format** is `<electionId-no-dashes>.<window>.<hmac>` (the prompt says "signed over electionId + window"; the
+  server needs the id in the clear to find the per-election secret; it is also inside the MAC).
+- **No `HASH_PEPPER`-less fallback**: OTP/identifier hashing and the claim cookie throw if their secret is missing.
+- **Phone is not E.164-validated by library** (no new dependency): `lib/phone.ts` is a small internal normaliser.
+- **QR codes**: no library was added; `lib/qr.ts` is a small spec-based encoder (byte mode, ECC L, versions 1-10),
+  checked by decoding its output with OpenCV for 3 payload sizes (incl. multi-block versions).
+- **Providers**: Email = Resend or Brevo. SMS = Termii adapter (Nigeria). WhatsApp = Meta Cloud API templates.
+  Extra env `WHATSAPP_PHONE_NUMBER_ID` (needed by Meta) was added. SMS and WhatsApp adapters are **not verified against
+  live accounts**; sender-ID / template approval is an operational prerequisite.
+- **Cron**: `vercel.json` now calls `/api/cron/daily` (closes elections, revokes grants, purges, backup drain). The old
+  `/api/cron/close-elections` re-exports it. Real-time correctness never depends on it (DB-clock checks + `effectiveStatus`).
+- **Timing equalisation on the claim link**: OTP rows are created for known *and* unknown identifiers; delivery happens in
+  `after()` so response time is the same. Unknown identifiers and locked voters run a dummy scrypt.
+
+## Security properties (where to look)
+- Secrets at rest: access codes = scrypt (salted); OTPs = HMAC(pepper, election|identifier|code); shared link = SHA-256 for lookup
+  + AES-256-GCM ciphertext (super admin re-display only); venue secret AES-GCM. Raw tokens/codes/OTPs are never written to the outbox.
+- Ballot secrecy: `vote_claim_otps` and `message_outbox` OTP rows carry no voter reference; ballots still have no voter link (schema test).
+- One atomic SQL statement for casting is shared by the personal-token and claim paths (`castVoteFor`), so no double voting across paths.
+- Exactly one message per voter per logical send: idempotency key `{election}:{voter}:{type}:{round}` + fallback mutates the same row.
+- Quota exhaustion never falls back to another (paid) channel; the row stays queued.
+
+## Known gaps / not done
+- Channel **drag-to-reorder** UI (priority is fixed Email > WhatsApp > SMS; stored order is honoured by the backend).
+- Launch-time checklist items for v3 (e.g. venue coordinates when geofence is on) are enforced when saving venue settings, not again at launch.
+- Delivery-status webhooks (bounce handling) are not implemented; `bounced` exists in the schema only.
+- Integration tests (`tests/integration/claim.test.ts`) were written but **not run** (no Postgres in the build sandbox).
+- `next build` and vitest could not run in the build sandbox (node_modules were installed for Windows); `tsc --noEmit` is clean
+  and the new unit tests were run through a small shim. Run `npm test` and `npm run build` locally before deploying.

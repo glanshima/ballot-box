@@ -139,3 +139,13 @@ The hash is the SHA-256 of `drizzle/0000_curvy_stingray.sql`; `created_at` is th
 5. Deploy. Verify: `/` loads the landing page and admin sign-in works; create an election; upload an image; send or export a link; vote; close and publish. For member mode, follow the smoke test in [`docs/NOMINATIONS.md`](docs/NOMINATIONS.md#deploy-checklist-live-system) on a throwaway election before switching real elections.
 6. Cron: Vercel → Project → Settings → Cron Jobs shows `/api/cron/close-elections`. Test with `curl -H "Authorization: Bearer $CRON_SECRET" https://<app>/api/cron/close-elections` (expect `{"closed":0}` or a count).
 7. After confirming the super admin can sign in, `ADMIN_PASSWORD_HASH` is no longer needed at runtime. Keep or remove it deliberately: `db:bootstrap` is the only reader. If you are ever locked out, generate a new hash, set `ADMIN_EMAIL` / `ADMIN_PASSWORD_HASH`, and run `DATABASE_URL=<prod pooled url> npm run db:bootstrap -- --reset-password`. That is the break-glass path: it sets the password, makes the account an active super admin, and signs out its existing sessions.
+
+
+## v3: shared link, access codes, channels, venue
+
+- Apply the migration: `npm run db:migrate` (adds 0005). Add the new secrets from `.env.example` (HASH_PEPPER, APP_ENCRYPTION_KEY,
+  CLAIM_SESSION_SECRET, VENUE_PASS_SECRET) before using shared voting.
+- Admin > election > **Access** tab: delivery channels, shared link (super admin), access codes (export-once or blind), venue settings.
+- Voters on the shared link visit `/vote/s/<token>`, give an email/phone, then verify with a one-time code or an access code.
+- Venue-only elections: open the **Venue screen** tab on a projector; voters scan the rotating QR (`/vote/p/<pass>`).
+- Design notes and deviations: see DECISIONS.md (v3 section).

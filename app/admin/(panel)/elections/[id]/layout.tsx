@@ -1,4 +1,5 @@
-import Link from 'next/link';
+
+import Link from 'next/link';
 import { and, count, eq, inArray } from 'drizzle-orm';
 import { StatusBadge } from '@/components/StatusBadge';
 import { TabNav } from '@/components/TabNav';
@@ -46,6 +47,8 @@ export default async function ElectionLayout({
         : []),
     { href: '/voters', label: 'Voters' },
     { href: '/invitations', label: 'Invitations' },
+    { href: '/access', label: 'Access' },
+    ...(election.votingLocation === 'venue_only' ? [{ href: '/venue-screen', label: 'Venue screen' }] : []),
     { href: '/results', label: 'Results' },
     ...(isSuper(user) ? [{ href: '/admins', label: 'Admins' }] : []),
   ];

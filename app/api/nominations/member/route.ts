@@ -73,6 +73,8 @@ export async function POST(request: Request) {
   const voter = await sessionVoter(electionId, session.voterId);
   if (!voter) return fail('Please verify your email address again.', 401);
 
+  // Member nominations are verified by email OTP, so a nominator always has an email.
+  if (!voter.email) return fail('Please verify your email address again.', 401);
   if (isSelfNomination(voter.email, v.email)) return fail('You cannot nominate yourself.', 400);
 
   const position = v.position ?? null;

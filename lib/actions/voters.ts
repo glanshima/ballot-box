@@ -10,14 +10,15 @@ import { getDb } from '@/lib/db/client';
 import { isUuid } from '@/lib/db/queries';
 import { voters } from '@/lib/db/schema';
 import { assertDraft } from '@/lib/election-rules';
+import { normalisePhone } from '@/lib/phone';
 import { voterSchema } from '@/lib/validators';
 
 const refresh = (id: string) => revalidatePath(`/admin/elections/${id}`, 'layout');
 const MAX_CSV_CHARS = 500_000;
 
 async function existingEmails(electionId: string) {
-  const rows = await getDb().select({ e: voters.email }).from(voters).where(eq(voters.electionId, electionId));
-  return new Set(rows.map((r) => r.e));
+  const rows = await getDb().select({ e: voters.email, p: voters.phone }).from(voters).where(eq(voters.electionId, electionId));
+  return new Set(rows.flatMap((r) => [r.e, r.p]).filter((x): x is string => !!x));
 }
 
 export type PreviewResult =
@@ -51,7 +52,7 @@ export async function importVoters(electionId: string, csv: string): Promise<{ o
     for (let i = 0; i < valid.length; i += 500) {
       await db
         .insert(voters)
-        .values(valid.slice(i, i + 500).map((r) => ({ electionId, email: r.email, name: r.name })))
+        .values(valid.slice(i, i + 500).map((r) => ({ electionId, email: r.email, phone: r.phone, name: r.name })))
         .onConflictDoNothing();
     }
     await logAudit({ actor: user.email, action: 'voters.import', electionId, meta: { count: valid.length } });
@@ -65,13 +66,15 @@ export async function addVoter(electionId: string, _p: ActionState, fd: FormData
   return run(async () => {
     const { user, election } = await requireElectionAction(electionId);
     assertDraft(election);
-    const v = voterSchema.parse({ email: getStr(fd, 'email'), name: getStr(fd, 'name') });
+    const v = voterSchema.parse({ email: getStr(fd, 'email'), phone: getStr(fd, 'phone'), name: getStr(fd, 'name') });
+    const phone = v.phone ? normalisePhone(v.phone) : null;
+    if (phone && !phone.ok) throw new AppError(phone.error);
     const res = await getDb()
       .insert(voters)
-      .values({ electionId, email: v.email, name: v.name ?? null })
+      .values({ electionId, email: v.email ?? null, phone: phone?.ok ? phone.e164 : null, name: v.name ?? null })
       .onConflictDoNothing()
       .returning({ id: voters.id });
-    if (res.length === 0) throw new AppError('That email is already on the voter list.');
+    if (res.length === 0) throw new AppError('That email or phone is already on the voter list.');
     await logAudit({ actor: user.email, action: 'voters.add', electionId });
     refresh(electionId);
     return 'Voter added.';

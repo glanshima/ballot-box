@@ -35,7 +35,7 @@ export function VoterImport({ electionId }: { electionId: string }) {
 
   return (
     <div>
-      <label htmlFor="voter-csv" className="label">Upload CSV (columns: email, optional name)</label>
+      <label htmlFor="voter-csv" className="label">Upload CSV (columns: email, optional phone, optional name)</label>
       <input id="voter-csv" type="file" accept=".csv,text/csv" disabled={busy} onChange={(e) => onFile(e.target.files?.[0])}
         className="block w-full text-sm file:mr-3 file:min-h-11 file:rounded-lg file:border-0 file:bg-slate-200 file:px-4 file:py-2 file:text-sm file:font-semibold" />
       {preview && (
@@ -52,7 +52,7 @@ export function VoterImport({ electionId }: { electionId: string }) {
                 {preview.rows.slice(0, 300).map((r) => (
                   <tr key={r.line} className="border-t border-slate-100">
                     <td className="px-3 py-1.5">{r.line}</td>
-                    <td className="px-3 py-1.5 break-all">{r.email || '(empty)'}</td>
+                    <td className="px-3 py-1.5 break-all">{r.email || r.phone || '(empty)'}{r.email && r.phone ? ` · ${r.phone}` : ''}</td>
                     <td className="px-3 py-1.5">{r.name}</td>
                     <td className={`px-3 py-1.5 ${r.status === 'valid' ? 'text-green-800' : 'text-red-800'}`}>{r.status === 'valid' ? 'OK' : r.reason}</td>
                   </tr>

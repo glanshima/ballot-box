@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { count, eq, sql } from 'drizzle-orm';
 import { toCsv } from './csv';
-import { getDb } from './db/client';
+import { getDb, rowsOf } from './db/client';
+import { effectiveStatus } from './election-rules';
 import { getElection, getOptions } from './db/queries';
 import { ballots, voters, type Election } from './db/schema';
 import { groupOptions } from './voting';
@@ -108,8 +109,10 @@ export type LoadedResults =
 export async function loadResultsForViewer(electionId: string, viewer: Viewer): Promise<LoadedResults> {
   const election = await getElection(electionId);
   if (!election) return { ok: false, status: 404 };
-  if (resultsAccess(election, viewer) === 'deny') return { ok: false, status: 403 };
-  return { ok: true, election, results: await computeResults(electionId) };
+  const [{ now }] = rowsOf<{ now: string }>(await getDb().execute(sql`SELECT now() AS now`)) as [{ now: string }];
+  const status = effectiveStatus(election, new Date(now));
+  if (resultsAccess({ ...election, status }, viewer) === 'deny') return { ok: false, status: 403 };
+  return { ok: true, election: { ...election, status }, results: await computeResults(electionId) };
 }
 
 export const sha256Hex = (s: string) => createHash('sha256').update(s, 'utf8').digest('hex');

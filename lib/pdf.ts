@@ -576,9 +576,9 @@ export type InvitationPdfRow = {
  * and token hashes are deliberately not part of this shape.
  */
 export function invitationPdfRows(
-  voters: { name: string | null; email: string; inviteStatus: string; hasVoted: boolean }[],
+  voters: { name: string | null; email: string | null; phone?: string | null; inviteStatus: string; hasVoted: boolean }[],
 ): InvitationPdfRow[] {
-  return voters.map((v) => ({ name: v.name, email: v.email, inviteStatus: v.inviteStatus, hasVoted: v.hasVoted }));
+  return voters.map((v) => ({ name: v.name, email: v.email ?? v.phone ?? '', inviteStatus: v.inviteStatus, hasVoted: v.hasVoted }));
 }
 
 export type InvitationsPdfInput = {

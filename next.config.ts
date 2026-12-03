@@ -26,7 +26,7 @@ const securityHeaders = [
   // Applied site-wide (a superset of the "/vote/*" requirement): voter links
   // carry the secret token in the URL, and nothing here needs a Referer.
   { key: 'Referrer-Policy', value: 'no-referrer' },
-  { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
+  { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(self)' },
 ];
 
 const nextConfig: NextConfig = {

@@ -1,7 +1,10 @@
 import { NextResponse } from 'next/server';
 import { checkLimit, getClientIp } from '@/lib/ratelimit';
 import { hashToken } from '@/lib/tokens';
-import { castVote, type CastResult } from '@/lib/voting';
+import { castVote, lookupVoter, type CastResult } from '@/lib/voting';
+import { cookieFrom } from '@/lib/claim-http';
+import { getElection } from '@/lib/db/queries';
+import { consumeOverride, presenceOk, PRESENCE_COOKIE } from '@/lib/vote-claim';
 import { voteSchema } from '@/lib/validators';
 
 export const dynamic = 'force-dynamic';
@@ -36,7 +39,24 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Too many requests. Please wait a moment.' }, { status: 429, headers: noStore });
     }
 
+    // Venue-only: both voting paths need presence (rotating-QR cookie) or a live manager override.
+    const state = await lookupVoter(parsed.data.token);
+    let usedOverride: { electionId: string; voterId: string } | null = null;
+    if (state.status === 'ok') {
+      const election = await getElection(state.election.id);
+      if (election?.votingLocation === 'venue_only') {
+        const cookie = cookieFrom(request, PRESENCE_COOKIE);
+        if (!(await presenceOk(election, cookie))) {
+          if (!(await presenceOk(election, cookie, state.voterId))) {
+            return NextResponse.json({ ok: false, code: 'presence_required' }, { status: 403, headers: noStore });
+          }
+          usedOverride = { electionId: election.id, voterId: state.voterId };
+        }
+      }
+    }
+
     const result = await castVote(parsed.data.token, parsed.data.choices);
+    if (result.ok && usedOverride) await consumeOverride(usedOverride.electionId, usedOverride.voterId);
     if (result.ok) return NextResponse.json({ ok: true }, { headers: noStore });
     return NextResponse.json({ ok: false, code: result.code }, { status: STATUS[result.code], headers: noStore });
   } catch {

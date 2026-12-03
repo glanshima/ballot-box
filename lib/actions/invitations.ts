@@ -1,93 +1,114 @@
 'use server';
 
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
-import { AppError, getStr, run, type ActionState } from '@/lib/action-utils';
+import { AppError, run, type ActionState } from '@/lib/action-utils';
 import { logAudit } from '@/lib/audit';
 import { requireElectionAction } from '@/lib/authz';
-import { getDb } from '@/lib/db/client';
+import { getDb, rowsOf } from '@/lib/db/client';
 import { isUuid } from '@/lib/db/queries';
 import { voters, type Election } from '@/lib/db/schema';
-import { sendInvitationEmail } from '@/lib/email';
-import { issueToken, sleep } from '@/lib/invitations';
+import { availableChannels } from '@/lib/messaging/channels';
+import { drainOutbox, pauseOutbox, queueMessages, resumeOutbox, retryFailed } from '@/lib/messaging/outbox';
 import { checkLimitClosed } from '@/lib/ratelimit';
 
 // NOTE: a 'use server' file may only export async functions, so `maxDuration`
-// is exported from the invitations page instead (app/admin/.../invitations/page.tsx).
+// is exported from the invitations page instead.
 const refresh = (id: string) => revalidatePath(`/admin/elections/${id}`, 'layout');
 
 function assertInvitable(e: Election) {
   if (e.status !== 'draft' && e.status !== 'open') throw new AppError('Invitations can only be sent before voting closes.');
 }
 
-async function inviteOne(election: Election, v: { id: string; email: string; name: string | null }) {
-  // Rotate first so the emailed token is the only valid one; mark failed if sending fails.
-  const { link } = await issueToken(v.id, election.closesAt, 'pending');
-  try {
-    await sendInvitationEmail({ to: v.email, name: v.name, electionTitle: election.title, link, closesAt: election.closesAt });
-    await getDb().update(voters).set({ inviteStatus: 'sent' }).where(eq(voters.id, v.id));
-    return true;
-  } catch {
-    // Do not log the address or link.
-    await getDb().update(voters).set({ inviteStatus: 'failed' }).where(eq(voters.id, v.id));
-    return false;
-  }
+/** Next idempotency round for a voter+type, so a deliberate re-send is a new logical message but a double-click is not. */
+async function nextRound(electionId: string, voterIds: string[], type: string): Promise<number> {
+  if (voterIds.length === 0) return 1;
+  const r = rowsOf<{ n: number }>(
+    await getDb().execute(sql`SELECT COALESCE(MAX(split_part(idempotency_key, ':', 4)::int), 0) AS n FROM message_outbox
+      WHERE election_id = ${electionId} AND type = ${type} AND status IN ('sent','failed','expired')`),
+  );
+  return Number(r[0]?.n ?? 0) + 1;
 }
 
 /**
- * Send a BATCH of invitations (default 20, max 50) to voters who are pending/failed and haven't voted.
- * Batching + per-voter status keeps us inside free-tier email limits and function timeouts;
- * run it again for the next batch.
+ * Queue invitations for every voter who has not voted and is pending/failed, on the election's
+ * channels (exactly one per voter), then kick a first batch inline (Hobby-safe: no frequent cron).
  */
-export async function sendInvitations(electionId: string, _p: ActionState, fd: FormData) {
+export async function sendInvitations(electionId: string, _p: ActionState, _fd: FormData) {
   return run(async () => {
     const { user, election } = await requireElectionAction(electionId);
     assertInvitable(election);
-    if (!(await checkLimitClosed('emailSend', user.email))) {
-      throw new AppError('Too many email batches. Please wait a few minutes and try again.');
+    if (!(await checkLimitClosed('emailSend', user.email))) throw new AppError('Too many send requests. Please wait a few minutes.');
+    const avail = availableChannels();
+    if (!(election.deliveryChannels as string[]).every((c) => avail.includes(c as never))) {
+      throw new AppError('A selected delivery channel is no longer configured. Review the Channels tab.');
     }
-    const size = Math.min(50, Math.max(1, Number.parseInt(getStr(fd, 'batchSize') ?? '20', 10) || 20));
-    const db = getDb();
-    const waiting = await db
-      .select({ id: voters.id, email: voters.email, name: voters.name })
+    const list = await getDb()
+      .select({ id: voters.id, email: voters.email, phone: voters.phone, name: voters.name, hasVoted: voters.hasVoted })
       .from(voters)
-      .where(and(eq(voters.electionId, electionId), eq(voters.hasVoted, false), inArray(voters.inviteStatus, ['pending', 'failed'])))
-      .orderBy(asc(voters.createdAt));
-    if (waiting.length === 0) throw new AppError('Nobody is waiting for an invitation.');
-
-    let sent = 0;
-    let failed = 0;
-    for (const v of waiting.slice(0, size)) {
-      (await inviteOne(election, v)) ? sent++ : failed++;
-      await sleep(550); // Resend free tier allows ~2 requests/second
-    }
-    await logAudit({ actor: user.email, action: 'invitations.send', electionId, meta: { sent, failed } });
+      .where(and(eq(voters.electionId, electionId), eq(voters.hasVoted, false), inArray(voters.inviteStatus, ['pending', 'failed'])));
+    if (list.length === 0) throw new AppError('Nobody is waiting for an invitation.');
+    const round = await nextRound(electionId, list.map((v) => v.id), 'invitation');
+    const q = await queueMessages(election, list, 'invitation', round);
+    const d = await drainOutbox({ electionId, batch: 20 });
+    await logAudit({ actor: user.email, action: 'invitations.queue', electionId, meta: { queued: q.queued, unreachable: q.unreachable.length } });
     refresh(electionId);
-    const remaining = Math.max(0, waiting.length - size);
-    return `Sent ${sent}, failed ${failed}${remaining ? `, ${remaining} still waiting: send another batch` : ''}.${failed ? ' Failed voters can be retried or exported as links.' : ''}`;
+    return `Queued ${q.queued}; sent ${d.sent} so far.${q.unreachable.length ? ` ${q.unreachable.length} not reachable.` : ''} Keep the Sending panel open to continue.`;
   });
 }
 
-/** Re-send to one voter. This rotates their token: the previous link stops working. */
+/** Re-send to one voter. A new logical message: rotates the token, so the previous link stops working. */
 export async function resendInvitation(electionId: string, voterId: string, _p: ActionState, _fd: FormData) {
   return run(async () => {
     const { user, election } = await requireElectionAction(electionId);
     assertInvitable(election);
-    if (!(await checkLimitClosed('emailSend', user.email))) {
-      throw new AppError('Too many emails. Please wait a few minutes and try again.');
-    }
+    if (!(await checkLimitClosed('emailSend', user.email))) throw new AppError('Too many send requests. Please wait a few minutes.');
     if (!isUuid(voterId)) throw new AppError('Voter not found.');
     const [v] = await getDb()
-      .select({ id: voters.id, email: voters.email, name: voters.name, hasVoted: voters.hasVoted })
+      .select({ id: voters.id, email: voters.email, phone: voters.phone, name: voters.name, hasVoted: voters.hasVoted })
       .from(voters)
       .where(and(eq(voters.id, voterId), eq(voters.electionId, electionId)))
       .limit(1);
     if (!v) throw new AppError('Voter not found.');
     if (v.hasVoted) throw new AppError('This voter has already voted.');
-    const ok = await inviteOne(election, v);
-    await logAudit({ actor: user.email, action: 'invitations.resend', electionId, meta: { ok } });
+    const round = await nextRound(electionId, [v.id], 'invitation');
+    const q = await queueMessages(election, [v], 'invitation', round);
+    if (q.unreachable[0]) throw new AppError(`Not reachable: ${q.unreachable[0].reason}.`);
+    await drainOutbox({ electionId, batch: 5 });
+    await logAudit({ actor: user.email, action: 'invitations.resend', electionId });
     refresh(electionId);
-    if (!ok) throw new AppError('Sending failed. Check email settings or export the link instead.');
-    return 'Invitation re-sent (previous link no longer works).';
+    return 'Invitation queued (previous link stops working once the new one is sent).';
+  });
+}
+
+/** Drain the next batch (also called by the Sending panel every ~60s while open). */
+export async function sendNextBatch(electionId: string, _p: ActionState, _fd: FormData) {
+  return run(async () => {
+    const { election } = await requireElectionAction(electionId);
+    assertInvitable(election);
+    const d = await drainOutbox({ electionId, batch: 20 });
+    refresh(electionId);
+    const hit = d.quotaHit.length ? ` Daily limit reached on ${d.quotaHit.join(', ')}; resumes tomorrow.` : '';
+    return `Sent ${d.sent}, retrying ${d.retried}, fell back ${d.fellBack}, failed ${d.failed}.${hit}`;
+  });
+}
+
+export async function setSendingPaused(electionId: string, paused: boolean, _p: ActionState, _fd: FormData) {
+  return run(async () => {
+    const { user } = await requireElectionAction(electionId);
+    await (paused ? pauseOutbox(electionId) : resumeOutbox(electionId));
+    await logAudit({ actor: user.email, action: paused ? 'outbox.pause' : 'outbox.resume', electionId });
+    refresh(electionId);
+    return paused ? 'Sending paused.' : 'Sending resumed.';
+  });
+}
+
+export async function retryFailedMessages(electionId: string, _p: ActionState, _fd: FormData) {
+  return run(async () => {
+    const { user } = await requireElectionAction(electionId);
+    await retryFailed(electionId);
+    await logAudit({ actor: user.email, action: 'outbox.retry_failed', electionId });
+    refresh(electionId);
+    return 'Failed messages re-queued.';
   });
 }
