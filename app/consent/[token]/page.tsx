@@ -7,6 +7,11 @@ import { elections, nominees } from '@/lib/db/schema';
 import { checkLimit, getClientIp } from '@/lib/ratelimit';
 import { hashToken, TOKEN_REGEX } from '@/lib/tokens';
 import { ConsentForm } from './ConsentForm';
+import { MembershipVerification } from '@/components/MembershipVerification';
+import { readMembershipSession } from '@/lib/membership/session';
+import { sessionMember } from '@/lib/nominations/member';
+import { eligibilityRules } from '@/lib/db/schema';
+import { asc } from 'drizzle-orm';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Nomination consent', robots: { index: false, follow: false } };
@@ -29,8 +34,9 @@ function Notice({ title, body, tone = 'neutral' }: { title: string; body: string
   );
 }
 
-export default async function ConsentPage({ params }: { params: Promise<{ token: string }> }) {
+export default async function ConsentPage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ candidate?: string }> }) {
   const { token } = await params;
+  const { candidate } = await searchParams;
   if (!TOKEN_REGEX.test(token)) {
     return <Notice title="Link not valid" body="This consent link is not valid. Please check that you copied the whole link." />;
   }
@@ -51,6 +57,11 @@ export default async function ConsentPage({ params }: { params: Promise<{ token:
       electionTitle: elections.title,
       electionStatus: elections.status,
       nominationMode: elections.nominationMode,
+      contestantEligibility: elections.contestantEligibility,
+      contestantVerificationMethod: elections.contestantVerificationMethod,
+      membershipPhoneCheck: elections.membershipPhoneCheck,
+      membershipNumberFormat: elections.membershipNumberFormat,
+      membershipNumberMaxLength: elections.membershipNumberMaxLength,
     })
     .from(nominees)
     .innerJoin(elections, eq(nominees.electionId, elections.id))
@@ -89,6 +100,19 @@ export default async function ConsentPage({ params }: { params: Promise<{ token:
     return <Notice title="Consent closed" body="This consent request is no longer active." />;
   }
 
+  const rules = await db.select({ label: eligibilityRules.label }).from(eligibilityRules)
+    .where(eq(eligibilityRules.electionId, row.electionId)).orderBy(asc(eligibilityRules.sortOrder));
+  const eligibility = row.contestantEligibility;
+  const candidateType = eligibility === 'legacy' ? 'legacy' : eligibility === 'members_only' ? 'member' : candidate;
+  if (eligibility === 'members_or_external' && candidateType !== 'member' && candidateType !== 'external') {
+    return <main className="mx-auto max-w-xl px-4 py-8"><h1 className="text-2xl font-bold">Choose how you are standing</h1><p className="mt-2">{row.electionTitle}</p><div className="mt-5 grid gap-3 sm:grid-cols-2"><a className="card" href={`/consent/${token}?candidate=member`}>Registered member</a><a className="card" href={`/consent/${token}?candidate=external`}>External candidate</a></div></main>;
+  }
+  let verifiedMember = false;
+  if (candidateType === 'member') {
+    const session = await readMembershipSession(row.electionId, 'contestant');
+    if (session) verifiedMember = !!(await sessionMember(row.electionId, session.membershipRecordId));
+  }
+
   return (
     <main className="mx-auto max-w-xl px-4 py-8">
       <h1 className="text-2xl font-bold">Consent to nomination</h1>
@@ -101,7 +125,7 @@ export default async function ConsentPage({ params }: { params: Promise<{ token:
         To appear on the ballot, add a photo and confirm you agree to stand. Your email address and the nominators&rsquo;
         details are never shown on the ballot.
       </p>
-      <ConsentForm token={token} electionId={row.electionId} />
+      {candidateType === 'member' && !verifiedMember ? <MembershipVerification electionId={row.electionId} participant="contestant" method={row.contestantVerificationMethod as 'email' | 'phone' | 'membership_number'} phoneCheck={row.membershipPhoneCheck} numberFormat={row.membershipNumberFormat} maxLength={row.membershipNumberMaxLength} /> : <ConsentForm token={token} electionId={row.electionId} candidateType={candidateType as 'legacy' | 'member' | 'external'} eligibilityCriteria={rules.map((rule) => rule.label)} />}
     </main>
   );
 }

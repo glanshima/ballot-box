@@ -26,6 +26,7 @@ export async function POST(request: Request) {
 
     const election = await resolveSharedElection(token);
     if (!election) return json({ error: 'This link is not available.' }, 404);
+    if (election.voterVerificationMethod !== 'legacy') return json(GENERIC_FAIL, 401);
     const id = parseIdentifier(identifier);
     if (!id) return json(GENERIC_FAIL, 401);
     const ih = identifierHash(election.id, id.value);

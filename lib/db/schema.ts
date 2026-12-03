@@ -75,8 +75,16 @@ export const elections = pgTable('elections', {
     .default('self'),
   minNominators: integer('min_nominators').notNull().default(2),
   maxNominators: integer('max_nominators').notNull().default(3),
+  maxCandidatesPerNominator: integer('max_candidates_per_nominator'),
   consentHours: integer('consent_hours').notNull().default(72),
   maxOptionSuggestions: integer('max_option_suggestions').notNull().default(10),
+  voterVerificationMethod: text('voter_verification_method', { enum: ['legacy', 'email', 'phone', 'membership_number'] }).notNull().default('legacy'),
+  nominatorVerificationMethod: text('nominator_verification_method', { enum: ['legacy', 'email', 'phone', 'membership_number'] }).notNull().default('legacy'),
+  contestantVerificationMethod: text('contestant_verification_method', { enum: ['legacy', 'email', 'phone', 'membership_number'] }).notNull().default('legacy'),
+  membershipPhoneCheck: text('membership_phone_check', { enum: ['otp', 'match'] }).notNull().default('otp'),
+  membershipNumberFormat: text('membership_number_format', { enum: ['numeric', 'alphanumeric'] }).notNull().default('alphanumeric'),
+  membershipNumberMaxLength: integer('membership_number_max_length').notNull().default(32),
+  contestantEligibility: text('contestant_eligibility', { enum: ['legacy', 'members_only', 'members_or_external'] }).notNull().default('legacy'),
   // ---- v3: shared claim link, delivery channels, venue-only voting ----
   sharedVotingEnabled: boolean('shared_voting_enabled').notNull().default(false),
   /** false = shared-link voters use access codes only (recommended for larger elections). */
@@ -97,7 +105,10 @@ export const elections = pgTable('elections', {
   publicVoteTokenEnc: text('public_vote_token_enc'),
   publicTokenVersion: integer('public_token_version').notNull().default(1),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-});
+}, (t) => [
+  check('elections_member_number_length_check', sql`${t.membershipNumberMaxLength} BETWEEN 1 AND 64`),
+  check('elections_nomination_cap_check', sql`${t.maxCandidatesPerNominator} IS NULL OR ${t.maxCandidatesPerNominator} BETWEEN 1 AND 100`),
+]);
 
 /** Which delegated admins may manage which elections. */
 export const electionAdmins = pgTable(
@@ -131,6 +142,8 @@ export const options = pgTable(
     position: text('position'),
     /** Admin-only (never shown to voters): used for the conflict-of-interest guard (4.2). */
     candidateEmail: text('candidate_email'),
+    membershipRecordId: uuid('membership_record_id').references(() => membershipRecords.id, { onDelete: 'set null' }),
+    candidateType: text('candidate_type', { enum: ['legacy', 'member', 'external'] }).notNull().default('legacy'),
     sortOrder: integer('sort_order').notNull().default(0),
   },
   (t) => [index('options_election_idx').on(t.electionId)],
@@ -145,6 +158,9 @@ export const nominations = pgTable(
       .references(() => elections.id, { onDelete: 'cascade' }),
     fullName: text('full_name').notNull(),
     email: text('email').notNull(),
+    membershipRecordId: uuid('membership_record_id').references(() => membershipRecords.id, { onDelete: 'set null' }),
+    candidateType: text('candidate_type', { enum: ['legacy', 'member', 'external'] }).notNull().default('legacy'),
+    eligibilityAccepted: boolean('eligibility_accepted').notNull().default(false),
     phone: text('phone'),
     position: text('position'),
     manifesto: text('manifesto'),
@@ -179,6 +195,7 @@ export const voters = pgTable(
     /** Normalised E.164. Two voters in one election cannot share a number. */
     phone: text('phone'),
     name: text('name'),
+    membershipRecordId: uuid('membership_record_id').references(() => membershipRecords.id, { onDelete: 'set null' }),
     // SHA-256 hex of the raw token. The raw token is NEVER stored. Null until invited.
     tokenHash: text('token_hash').unique(),
     tokenExpiresAt: timestamp('token_expires_at', { withTimezone: true }),
@@ -201,6 +218,7 @@ export const voters = pgTable(
   (t) => [
     uniqueIndex('voters_election_email_uq').on(t.electionId, t.email).where(sql`${t.email} is not null`),
     uniqueIndex('voters_election_phone_uq').on(t.electionId, t.phone).where(sql`${t.phone} is not null`),
+    uniqueIndex('voters_membership_record_uq').on(t.membershipRecordId).where(sql`${t.membershipRecordId} is not null`),
     check('voters_email_or_phone', sql`${t.email} is not null or ${t.phone} is not null`),
     index('voters_election_idx').on(t.electionId),
   ],
@@ -276,6 +294,9 @@ export const nominees = pgTable(
     position: text('position'),
     fullName: text('full_name').notNull(),
     email: text('email').notNull(),
+    membershipRecordId: uuid('membership_record_id').references(() => membershipRecords.id, { onDelete: 'set null' }),
+    candidateType: text('candidate_type', { enum: ['legacy', 'member', 'external'] }).notNull().default('legacy'),
+    eligibilityAccepted: boolean('eligibility_accepted').notNull().default(false),
     phone: text('phone'),
     status: text('status', { enum: NOMINEE_STATUSES }).notNull().default('collecting'),
     consentTokenHash: text('consent_token_hash').unique(),
@@ -310,16 +331,17 @@ export const nominators = pgTable(
     electionId: uuid('election_id')
       .notNull()
       .references(() => elections.id, { onDelete: 'cascade' }),
-    voterId: uuid('voter_id')
-      .notNull()
-      .references(() => voters.id, { onDelete: 'cascade' }),
+    voterId: uuid('voter_id').references(() => voters.id, { onDelete: 'cascade' }),
+    membershipRecordId: uuid('membership_record_id').references(() => membershipRecords.id, { onDelete: 'set null' }),
     nominatorName: text('nominator_name'),
-    nominatorEmail: text('nominator_email').notNull(),
+    nominatorEmail: text('nominator_email'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     unique('nominators_nominee_voter_uq').on(t.nomineeId, t.voterId),
+    uniqueIndex('nominators_nominee_member_uq').on(t.nomineeId, t.membershipRecordId).where(sql`${t.membershipRecordId} is not null`),
     index('nominators_election_idx').on(t.electionId),
+    check('nominators_identity_required', sql`${t.voterId} IS NOT NULL OR ${t.membershipRecordId} IS NOT NULL`),
   ],
 );
 
@@ -349,6 +371,7 @@ export const optionSuggestions = pgTable(
       .notNull()
       .references(() => elections.id, { onDelete: 'cascade' }),
     suggestedByVoterId: uuid('suggested_by_voter_id').references(() => voters.id, { onDelete: 'set null' }),
+    suggestedByMembershipRecordId: uuid('suggested_by_membership_record_id').references(() => membershipRecords.id, { onDelete: 'set null' }),
     title: text('title').notNull(),
     /** Lower-cased, whitespace-collapsed title used for duplicate detection. */
     normalizedTitle: text('normalized_title').notNull(),
@@ -365,6 +388,103 @@ export const optionSuggestions = pgTable(
     unique('option_suggestions_election_title_uq').on(t.electionId, t.normalizedTitle),
     index('option_suggestions_election_status_idx').on(t.electionId, t.status),
   ],
+);
+
+/** Per-election register. Membership numbers are encrypted; a keyed digest supports lookup/uniqueness. */
+export const membershipRecords = pgTable(
+  'membership_records',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    electionId: uuid('election_id').notNull().references(() => elections.id, { onDelete: 'cascade' }),
+    membershipNumberEnc: text('membership_number_enc').notNull(),
+    membershipNumberHash: text('membership_number_hash').notNull(),
+    fullName: text('full_name').notNull(),
+    email: text('email'),
+    phone: text('phone'),
+    status: text('status', { enum: ['active', 'inactive', 'suspended'] }).notNull().default('active'),
+    importSource: text('import_source', { enum: ['manual', 'csv'] }).notNull().default('manual'),
+    createdBy: uuid('created_by').references(() => admins.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('membership_records_election_number_uq').on(t.electionId, t.membershipNumberHash),
+    index('membership_records_election_name_idx').on(t.electionId, t.fullName),
+    check('membership_records_name_check', sql`length(trim(${t.fullName})) > 0`),
+  ],
+);
+
+/** Immutable register change history. Snapshot membership numbers are ciphertext, not plaintext. */
+export const membershipRecordRevisions = pgTable(
+  'membership_record_revisions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    electionId: uuid('election_id').notNull().references(() => elections.id, { onDelete: 'cascade' }),
+    membershipRecordId: uuid('membership_record_id').notNull().references(() => membershipRecords.id, { onDelete: 'cascade' }),
+    actorId: uuid('actor_id').references(() => admins.id, { onDelete: 'set null' }),
+    action: text('action', { enum: ['created', 'updated', 'status_changed', 'corrected'] }).notNull(),
+    reason: text('reason'),
+    beforeData: jsonb('before_data'),
+    afterData: jsonb('after_data').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('membership_revisions_record_idx').on(t.membershipRecordId, t.createdAt)],
+);
+
+export const ELECTION_MEMBERSHIP_ROLES = [
+  'register_viewer',
+  'register_manager',
+  'register_exporter',
+  'eligibility_manager',
+  'correction_officer',
+] as const;
+
+/** Granular election-scoped roles, assigned by a super admin. */
+export const electionMembershipRoles = pgTable(
+  'election_membership_roles',
+  {
+    electionId: uuid('election_id').notNull().references(() => elections.id, { onDelete: 'cascade' }),
+    adminId: uuid('admin_id').notNull().references(() => admins.id, { onDelete: 'cascade' }),
+    role: text('role', { enum: ELECTION_MEMBERSHIP_ROLES }).notNull(),
+    assignedBy: uuid('assigned_by').references(() => admins.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.electionId, t.adminId, t.role] }), index('election_membership_roles_admin_idx').on(t.adminId),
+    check('election_membership_roles_role_check', sql`${t.role} IN ('register_viewer','register_manager','register_exporter','eligibility_manager','correction_officer')`)],
+);
+
+/** Plain-language contestant criteria, reviewed by the assigned eligibility manager. */
+export const eligibilityRules = pgTable(
+  'eligibility_rules',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    electionId: uuid('election_id').notNull().references(() => elections.id, { onDelete: 'cascade' }),
+    label: text('label').notNull(),
+    appliesTo: text('applies_to', { enum: ['all', 'members', 'external'] }).notNull().default('all'),
+    required: boolean('required').notNull().default(true),
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('eligibility_rules_election_idx').on(t.electionId, t.sortOrder)],
+);
+
+/** Hash-only code challenges for the optional phone OTP step. No voter/ballot relationship. */
+export const membershipOtps = pgTable(
+  'membership_otps',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    electionId: uuid('election_id').notNull().references(() => elections.id, { onDelete: 'cascade' }),
+    membershipRecordId: uuid('membership_record_id').notNull().references(() => membershipRecords.id, { onDelete: 'cascade' }),
+    participant: text('participant', { enum: ['voter', 'nominator', 'contestant'] }).notNull(),
+    identifierHash: text('identifier_hash').notNull(),
+    codeHash: text('code_hash').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    consumedAt: timestamp('consumed_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('membership_otps_scope_idx').on(t.electionId, t.membershipRecordId, t.participant),
+    check('membership_otps_participant_check', sql`${t.participant} IN ('voter','nominator','contestant')`)],
 );
 
 // ---------- v3: shared claim link, outbox, venue ----------
@@ -463,6 +583,8 @@ export type NomineeStatus = (typeof NOMINEE_STATUSES)[number];
 export type Nominator = typeof nominators.$inferSelect;
 export type NominationAttachment = typeof nominationAttachments.$inferSelect;
 export type OptionSuggestion = typeof optionSuggestions.$inferSelect;
+export type MembershipRecord = typeof membershipRecords.$inferSelect;
+export type ElectionMembershipRole = (typeof ELECTION_MEMBERSHIP_ROLES)[number];
 
 export type OutboxRow = typeof messageOutbox.$inferSelect;
 export type VoteClaimOtp = typeof voteClaimOtps.$inferSelect;

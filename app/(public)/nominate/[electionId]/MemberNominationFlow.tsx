@@ -35,6 +35,7 @@ export function MemberNominationFlow({
   maxNominators,
   closesAt,
   initialEmail,
+  alreadyVerified = false,
 }: {
   electionId: string;
   positions: string[];
@@ -42,8 +43,9 @@ export function MemberNominationFlow({
   maxNominators: number;
   closesAt: string | null;
   initialEmail: string | null;
+  alreadyVerified?: boolean;
 }) {
-  const [step, setStep] = useState<Step>(initialEmail ? 'form' : 'email');
+  const [step, setStep] = useState<Step>(initialEmail || alreadyVerified ? 'form' : 'email');
   const [email, setEmail] = useState(initialEmail ?? '');
   const [memberEmail, setMemberEmail] = useState(initialEmail);
   const [code, setCode] = useState('');
@@ -296,7 +298,7 @@ export function MemberNominationFlow({
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-slate-600">Verified member: <span className="font-semibold text-slate-900">{memberEmail}</span></p>
+        <p className="text-sm text-slate-600">Verified member: <span className="font-semibold text-slate-900">{memberEmail ?? 'membership record'}</span></p>
         <button
           type="button"
           className="text-sm text-slate-700 underline"

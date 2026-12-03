@@ -8,6 +8,24 @@ const UNSAFE = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const SUPER_ONLY = ['/admin/admins', '/admin/elections/new'];
 const PUBLIC_AUTH_PAGES = new Set(['/admin/login', '/admin/forgot', '/admin/reset']);
 
+function isSameOrigin(req: Parameters<Parameters<typeof auth>[0]>[0]) {
+  const rawOrigin = req.headers.get('origin');
+  if (!rawOrigin) return false;
+  let origin: string;
+  try { origin = new URL(rawOrigin).origin; } catch { return false; }
+
+  const allowed = new Set([req.nextUrl.origin]);
+  // Behind a reverse proxy, nextUrl may contain the internal origin while
+  // browsers send the public origin. Accept the proxy-provided public origin
+  // only when both forwarded host and protocol are present.
+  const forwardedHost = req.headers.get('x-forwarded-host')?.split(',')[0]?.trim();
+  const forwardedProto = req.headers.get('x-forwarded-proto')?.split(',')[0]?.trim();
+  if (forwardedHost && forwardedProto && /^[a-z][a-z0-9+.-]*$/i.test(forwardedProto)) {
+    allowed.add(`${forwardedProto.toLowerCase()}://${forwardedHost.toLowerCase()}`);
+  }
+  return allowed.has(origin);
+}
+
 /**
  * First line of defence for /admin and /api/admin. Every server action and
  * route handler ALSO re-checks the session and the caller's rights (lib/authz.ts).
@@ -18,8 +36,7 @@ export default auth((req) => {
 
   // CSRF: state-changing requests must be same-origin (cookies are also SameSite=Lax).
   if (UNSAFE.has(req.method)) {
-    const origin = req.headers.get('origin');
-    if (!origin || origin !== req.nextUrl.origin) {
+    if (!isSameOrigin(req)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
   }

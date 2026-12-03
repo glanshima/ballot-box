@@ -6,8 +6,9 @@ import { getElection, isUuid } from '@/lib/db/queries';
 import { optionSuggestions, options } from '@/lib/db/schema';
 import { memberSuggestionsOpen } from '@/lib/election-rules';
 import { normalizeTitle } from '@/lib/nominations/rules';
-import { sessionVoter } from '@/lib/nominations/member';
+import { sessionMember, sessionVoter } from '@/lib/nominations/member';
 import { readMemberSession } from '@/lib/nominations/session';
+import { readMembershipSession } from '@/lib/membership/session';
 import { checkLimitClosed, getClientIp } from '@/lib/ratelimit';
 import { countsTowardCap, duplicateTitleError, type SuggestionStatus } from '@/lib/suggestions';
 import { isOwnUpload } from '@/lib/upload-policy';
@@ -31,16 +32,24 @@ export async function POST(request: Request) {
   const v = parsed.data;
   if (!isUuid(v.electionId)) return fail('Invalid election.', 400);
 
-  const session = await readMemberSession(v.electionId);
-  if (!session) return fail('Please verify your email address again.', 401);
-
   const election = await getElection(v.electionId);
   if (!election || !memberSuggestionsOpen(election, new Date())) {
     return fail('Suggestions are closed.', 403);
   }
 
-  const voter = await sessionVoter(election.id, session.voterId);
-  if (!voter) return fail('Please verify your email address again.', 401);
+  let voterId: string | null = null;
+  let membershipRecordId: string | null = null;
+  if (election.nominatorVerificationMethod === 'legacy') {
+    const session = await readMemberSession(v.electionId);
+    if (!session) return fail('Please verify your email address again.', 401);
+    const voter = await sessionVoter(election.id, session.voterId);
+    if (!voter) return fail('Please verify your email address again.', 401);
+    voterId = voter.id;
+  } else {
+    const session = await readMembershipSession(election.id, 'nominator');
+    if (!session || !(await sessionMember(election.id, session.membershipRecordId))) return fail('Please verify your membership again.', 401);
+    membershipRecordId = session.membershipRecordId;
+  }
 
   if (v.imageUrl && v.imagePath && !isOwnUpload('suggestion', election.id, v.imageUrl, v.imagePath)) {
     return fail('Invalid image upload. Please upload it again.', 400);
@@ -70,7 +79,8 @@ export async function POST(request: Request) {
     .insert(optionSuggestions)
     .values({
       electionId: election.id,
-      suggestedByVoterId: voter.id,
+      suggestedByVoterId: voterId,
+      suggestedByMembershipRecordId: membershipRecordId,
       title: v.title,
       normalizedTitle: normalizeTitle(v.title),
       description: v.description ?? null,

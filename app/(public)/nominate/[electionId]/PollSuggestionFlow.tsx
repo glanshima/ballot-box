@@ -10,12 +10,14 @@ export function PollSuggestionFlow({
   electionId,
   closesAt,
   initialEmail,
+  alreadyVerified = false,
 }: {
   electionId: string;
   closesAt: string | null;
   initialEmail: string | null;
+  alreadyVerified?: boolean;
 }) {
-  const [step, setStep] = useState<Step>(initialEmail ? 'form' : 'email');
+  const [step, setStep] = useState<Step>(initialEmail || alreadyVerified ? 'form' : 'email');
   const [email, setEmail] = useState(initialEmail ?? '');
   const [memberEmail, setMemberEmail] = useState(initialEmail);
   const [code, setCode] = useState('');

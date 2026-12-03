@@ -7,12 +7,19 @@ import { readMemberSession } from '@/lib/nominations/session';
 import { MemberNominationFlow } from './MemberNominationFlow';
 import { NominationForm } from './NominationForm';
 import { PollSuggestionFlow } from './PollSuggestionFlow';
+import { MembershipVerification } from '@/components/MembershipVerification';
+import { readMembershipSession } from '@/lib/membership/session';
+import { sessionMember } from '@/lib/nominations/member';
+import { eligibilityRules } from '@/lib/db/schema';
+import { getDb } from '@/lib/db/client';
+import { eq } from 'drizzle-orm';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Nomination form' };
 
-export default async function NominatePage({ params }: { params: Promise<{ electionId: string }> }) {
+export default async function NominatePage({ params, searchParams }: { params: Promise<{ electionId: string }>; searchParams: Promise<{ candidate?: string }> }) {
   const { electionId } = await params;
+  const { candidate } = await searchParams;
   if (!isUuid(electionId)) notFound();
   const e = await getElection(electionId);
   if (!e || !e.nominationsEnabled) notFound();
@@ -37,9 +44,25 @@ export default async function NominatePage({ params }: { params: Promise<{ elect
   }
 
   let verifiedEmail: string | null = null;
+  let membershipVerified = false;
+  let verifiedMemberId: string | null = null;
   if (memberMode) {
-    const session = await readMemberSession(e.id);
-    if (session) verifiedEmail = (await sessionVoter(e.id, session.voterId))?.email ?? null;
+    if (e.nominatorVerificationMethod === 'legacy') {
+      const session = await readMemberSession(e.id);
+      if (session) verifiedEmail = (await sessionVoter(e.id, session.voterId))?.email ?? null;
+    } else {
+      const session = await readMembershipSession(e.id, 'nominator');
+      if (session) {
+        const member = await sessionMember(e.id, session.membershipRecordId);
+        if (member) { verifiedEmail = member.email; membershipVerified = true; verifiedMemberId = member.id; }
+      }
+    }
+  } else if (e.contestantVerificationMethod !== 'legacy' && candidate !== 'external') {
+    const session = await readMembershipSession(e.id, 'contestant');
+    if (session) {
+      const member = await sessionMember(e.id, session.membershipRecordId);
+      if (member) { verifiedEmail = member.email; membershipVerified = true; verifiedMemberId = member.id; }
+    }
   }
 
   return (
@@ -62,28 +85,46 @@ export default async function NominatePage({ params }: { params: Promise<{ elect
         <p className="mt-4 whitespace-pre-line rounded-lg bg-indigo-50 p-3 text-sm text-indigo-950">{e.nominationInstructions}</p>
       )}
       {poll ? (
-        <PollSuggestionFlow
+        membershipVerified || e.nominatorVerificationMethod === 'legacy' ? <PollSuggestionFlow
           electionId={e.id}
           closesAt={e.nominationsCloseAt ? e.nominationsCloseAt.toISOString() : null}
           initialEmail={verifiedEmail}
-        />
+          alreadyVerified={membershipVerified}
+        /> : <MembershipVerification electionId={e.id} participant="nominator" method={e.nominatorVerificationMethod as 'email' | 'phone' | 'membership_number'} phoneCheck={e.membershipPhoneCheck} numberFormat={e.membershipNumberFormat} maxLength={e.membershipNumberMaxLength} />
       ) : memberMode ? (
-        <MemberNominationFlow
+        membershipVerified || e.nominatorVerificationMethod === 'legacy' ? <MemberNominationFlow
           electionId={e.id}
           positions={e.nominationPositions}
           minNominators={e.minNominators}
           maxNominators={e.maxNominators}
           closesAt={e.nominationsCloseAt ? e.nominationsCloseAt.toISOString() : null}
           initialEmail={verifiedEmail}
-        />
+          alreadyVerified={membershipVerified}
+        /> : <MembershipVerification electionId={e.id} participant="nominator" method={e.nominatorVerificationMethod as 'email' | 'phone' | 'membership_number'} phoneCheck={e.membershipPhoneCheck} numberFormat={e.membershipNumberFormat} maxLength={e.membershipNumberMaxLength} />
       ) : (
-        <NominationForm
-          electionId={e.id}
-          positions={e.nominationPositions}
-          requireEvidence={e.requirePurchaseEvidence}
-          closesAt={e.nominationsCloseAt ? e.nominationsCloseAt.toISOString() : null}
-        />
+        <CandidateNominationContent election={e} candidateChoice={candidate} memberVerified={membershipVerified} memberId={verifiedMemberId} />
       )}
     </main>
   );
+}
+
+async function CandidateNominationContent({ election, candidateChoice, memberVerified, memberId }: {
+  election: NonNullable<Awaited<ReturnType<typeof getElection>>>; candidateChoice?: string; memberVerified: boolean; memberId: string | null;
+}) {
+  const criteria = await getDb().select({ label: eligibilityRules.label }).from(eligibilityRules).where(eq(eligibilityRules.electionId, election.id)).orderBy(eligibilityRules.sortOrder);
+  const requirements = criteria.map((r) => r.label);
+  if (election.contestantEligibility === 'legacy') return <NominationForm electionId={election.id} positions={election.nominationPositions} requireEvidence={election.requirePurchaseEvidence} closesAt={election.nominationsCloseAt?.toISOString() ?? null} eligibilityCriteria={requirements} />;
+
+  const memberOnly = election.contestantEligibility === 'members_only';
+  if (!memberOnly && !['member', 'external'].includes(candidateChoice ?? '')) return <div className="mt-6 grid gap-4 sm:grid-cols-2">
+    <a className="card border-indigo-300 text-left hover:border-indigo-600" href={`/nominate/${election.id}?candidate=member`}><strong>Registered member</strong><p className="hint mt-1">Verify your membership before applying.</p></a>
+    <a className="card text-left hover:border-indigo-600" href={`/nominate/${election.id}?candidate=external`}><strong>External candidate</strong><p className="hint mt-1">Apply without a membership number. Your contact will be confirmed through the nominee consent process.</p></a>
+  </div>;
+
+  const candidateType = memberOnly || candidateChoice === 'member' ? 'member' : 'external';
+  if (candidateType === 'member' && !memberVerified) return <div>
+    {!memberOnly && <p className="mt-4 text-sm">Applying as a registered member. <a className="text-indigo-700 underline" href={`/nominate/${election.id}?candidate=external`}>Apply as an external candidate</a>.</p>}
+    <MembershipVerification electionId={election.id} participant="contestant" method={election.contestantVerificationMethod as 'email' | 'phone' | 'membership_number'} phoneCheck={election.membershipPhoneCheck} numberFormat={election.membershipNumberFormat} maxLength={election.membershipNumberMaxLength} />
+  </div>;
+  return <NominationForm electionId={election.id} positions={election.nominationPositions} requireEvidence={election.requirePurchaseEvidence} closesAt={election.nominationsCloseAt?.toISOString() ?? null} candidateType={candidateType} eligibilityCriteria={requirements} />;
 }

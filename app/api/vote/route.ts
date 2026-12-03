@@ -6,6 +6,10 @@ import { cookieFrom } from '@/lib/claim-http';
 import { getElection } from '@/lib/db/queries';
 import { consumeOverride, presenceOk, PRESENCE_COOKIE } from '@/lib/vote-claim';
 import { voteSchema } from '@/lib/validators';
+import { voters } from '@/lib/db/schema';
+import { getDb } from '@/lib/db/client';
+import { eq } from 'drizzle-orm';
+import { MEMBERSHIP_SESSION_COOKIE, validateMembershipSessionToken } from '@/lib/membership/session';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,6 +48,13 @@ export async function POST(request: Request) {
     let usedOverride: { electionId: string; voterId: string } | null = null;
     if (state.status === 'ok') {
       const election = await getElection(state.election.id);
+      if (election && election.voterVerificationMethod !== 'legacy') {
+        const memberSession = await validateMembershipSessionToken(cookieFrom(request, MEMBERSHIP_SESSION_COOKIE), election.id, 'voter');
+        const [voter] = await getDb().select({ membershipRecordId: voters.membershipRecordId }).from(voters).where(eq(voters.id, state.voterId)).limit(1);
+        if (!memberSession || !voter?.membershipRecordId || memberSession.membershipRecordId !== voter.membershipRecordId) {
+          return NextResponse.json({ ok: false, code: 'session' }, { status: 401, headers: noStore });
+        }
+      }
       if (election?.votingLocation === 'venue_only') {
         const cookie = cookieFrom(request, PRESENCE_COOKIE);
         if (!(await presenceOk(election, cookie))) {

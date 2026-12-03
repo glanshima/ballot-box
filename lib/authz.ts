@@ -6,7 +6,7 @@ import type { Role } from '@/types/next-auth';
 import { AppError } from './action-utils';
 import { getDb } from './db/client';
 import { getElection, isUuid } from './db/queries';
-import { admins, electionAdmins, type Election } from './db/schema';
+import { admins, electionAdmins, electionMembershipRoles, type Election, type ElectionMembershipRole } from './db/schema';
 
 export type AdminUser = { id: string; email: string; name: string; role: Role };
 
@@ -77,4 +77,24 @@ export async function requireElectionAction(electionId: string) {
   const election = await electionFor(user, electionId);
   if (!election) throw new AppError('Election not found.');
   return { user, election };
+}
+
+export async function electionMembershipRoleList(user: AdminUser, electionId: string): Promise<ElectionMembershipRole[]> {
+  if (isSuper(user)) return ['register_viewer', 'register_manager', 'register_exporter', 'eligibility_manager', 'correction_officer'];
+  const rows = await getDb()
+    .select({ role: electionMembershipRoles.role })
+    .from(electionMembershipRoles)
+    .where(and(eq(electionMembershipRoles.electionId, electionId), eq(electionMembershipRoles.adminId, user.id)));
+  return rows.map((r) => r.role);
+}
+
+/** Election-scoped membership data is inaccessible until an explicit role is granted. */
+export async function requireElectionMembershipRoleAction(
+  electionId: string,
+  accepted: readonly ElectionMembershipRole[],
+) {
+  const { user, election } = await requireElectionAction(electionId);
+  const roles = await electionMembershipRoleList(user, electionId);
+  if (!accepted.some((role) => roles.includes(role))) throw new AppError('You do not have permission for the membership register.');
+  return { user, election, roles };
 }

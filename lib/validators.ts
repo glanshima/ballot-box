@@ -75,6 +75,8 @@ export const voteSchema = z
 export const nominationSchema = z
   .object({
     electionId: z.string().uuid(),
+    candidateType: z.enum(['legacy', 'member', 'external']).optional(),
+    eligibilityAccepted: z.boolean().optional(),
     fullName: z.string().trim().min(2, 'Full name is required.').max(200),
     email: z.string().trim().toLowerCase().email('Enter a valid email.').max(254),
     phone: optText(40),
@@ -129,9 +131,23 @@ export const consentDecisionSchema = z.discriminatedUnion('action', [
       photoUrl: z.string().url().max(1000),
       photoPath: z.string().max(500),
       bio: optText(1500),
+      candidateType: z.enum(['legacy', 'member', 'external']).optional(),
+      eligibilityAccepted: z.boolean().optional(),
     })
     .strict(),
 ]);
+
+export const membershipVerificationStartSchema = z.object({
+  electionId: z.string().uuid(),
+  participant: z.enum(['voter', 'nominator', 'contestant']),
+  method: z.enum(['email', 'phone', 'membership_number']),
+  credential: z.string().trim().min(1).max(254),
+}).strict();
+
+export const membershipVerificationCompleteSchema = membershipVerificationStartSchema.extend({
+  phone: z.string().trim().max(40).optional(),
+  code: z.string().trim().regex(/^\d{6}$/).optional(),
+}).strict();
 
 export type Choice = z.infer<typeof choiceSchema>;
 

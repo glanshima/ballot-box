@@ -3,11 +3,14 @@ import { NextResponse } from 'next/server';
 import { logAudit } from '@/lib/audit';
 import { getDb } from '@/lib/db/client';
 import { getElection } from '@/lib/db/queries';
-import { nominees } from '@/lib/db/schema';
+import { eligibilityRules, nominees } from '@/lib/db/schema';
 import { checkLimitClosed, getClientIp } from '@/lib/ratelimit';
 import { hashToken, TOKEN_REGEX } from '@/lib/tokens';
 import { isOwnUpload } from '@/lib/upload-policy';
 import { consentDecisionSchema } from '@/lib/validators';
+import { cookieFrom } from '@/lib/claim-http';
+import { MEMBERSHIP_SESSION_COOKIE, validateMembershipSessionToken } from '@/lib/membership/session';
+import { sessionMember } from '@/lib/nominations/member';
 
 export const dynamic = 'force-dynamic';
 
@@ -59,6 +62,21 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
   }
 
   if (decision.action === 'accept') {
+    const candidateType = decision.candidateType ?? 'legacy';
+    let membershipRecordId: string | null = null;
+    if (election.contestantEligibility === 'members_only' && candidateType !== 'member') return fail('Only registered members may stand in this election.', 403);
+    if (election.contestantEligibility === 'members_or_external' && !['member', 'external'].includes(candidateType)) return fail('Choose a candidate type.', 400);
+    if (election.contestantEligibility === 'legacy' && candidateType !== 'legacy') return fail('Invalid candidate type.', 400);
+    if (candidateType === 'member') {
+      const session = await validateMembershipSessionToken(cookieFrom(request, MEMBERSHIP_SESSION_COOKIE), election.id, 'contestant');
+      if (!session) return fail('Verify your membership before accepting.', 401);
+      const member = await sessionMember(election.id, session.membershipRecordId);
+      if (!member) return fail('Verify your membership before accepting.', 401);
+      membershipRecordId = member.id;
+    }
+    const requiredRules = await db.select({ id: eligibilityRules.id }).from(eligibilityRules)
+      .where(and(eq(eligibilityRules.electionId, election.id), eq(eligibilityRules.required, true)));
+    if (requiredRules.length && !decision.eligibilityAccepted) return fail('Confirm the eligibility requirements before accepting.', 400);
     if (!isOwnUpload('nomination-photo', election.id, decision.photoUrl, decision.photoPath)) {
       return fail('Invalid photo upload.', 400);
     }
@@ -66,6 +84,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
       .update(nominees)
       .set({
         status: 'accepted',
+        membershipRecordId,
+        candidateType,
+        eligibilityAccepted: decision.eligibilityAccepted ?? false,
         photoUrl: decision.photoUrl,
         photoPath: decision.photoPath,
         bio: decision.bio ?? null,

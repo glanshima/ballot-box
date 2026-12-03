@@ -32,6 +32,10 @@ const PRESETS = {
   presenceIp: { n: 20, w: '5 m' as Window },
   presenceElection: { n: 600, w: '5 m' as Window },
   passRedeemIp: { n: 20, w: '5 m' as Window },
+  membershipStartIp: { n: 10, w: '10 m' as Window },
+  membershipStartId: { n: 5, w: '1 h' as Window },
+  membershipVerifyIp: { n: 15, w: '15 m' as Window },
+  membershipVerifyId: { n: 10, w: '15 m' as Window },
 } as const;
 
 export type LimitName = keyof typeof PRESETS;

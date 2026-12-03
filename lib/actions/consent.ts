@@ -4,10 +4,10 @@ import { and, asc, count, eq, max } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { AppError, getStr, run, type ActionState } from '@/lib/action-utils';
 import { logAudit } from '@/lib/audit';
-import { requireElectionAction } from '@/lib/authz';
+import { electionMembershipRoleList, isSuper, requireElectionAction } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
 import { isUuid } from '@/lib/db/queries';
-import { nominees, nominators, options, type Election, type Nominee } from '@/lib/db/schema';
+import { eligibilityRules, membershipRecords, nominees, nominators, options, type Election, type Nominee } from '@/lib/db/schema';
 import { assertDraft } from '@/lib/election-rules';
 import { sendConsentEmail } from '@/lib/email';
 import { appUrl } from '@/lib/env';
@@ -151,6 +151,23 @@ export async function approveNominee(electionId: string, nomineeId: string, _p: 
     if (!canApproveConsent(n.status)) throw new AppError('The nominee must accept the consent request first.');
     if (n.optionId) throw new AppError('This nominee is already a candidate.');
     if (!n.photoUrl || !n.photoPath) throw new AppError('The nominee has not added a photo yet.');
+    if (election.contestantEligibility !== 'legacy' && !isSuper(user) && !(await electionMembershipRoleList(user, electionId)).includes('eligibility_manager')) {
+      throw new AppError('An eligibility manager must approve contestants under this election’s eligibility settings.');
+    }
+    const [requiredRule] = await getDb().select({ id: eligibilityRules.id }).from(eligibilityRules)
+      .where(and(eq(eligibilityRules.electionId, electionId), eq(eligibilityRules.required, true))).limit(1);
+    if (requiredRule && !n.eligibilityAccepted) throw new AppError('This contestant has not confirmed the election eligibility requirements.');
+    if (election.contestantEligibility === 'members_only' && (!n.membershipRecordId || n.candidateType !== 'member')) {
+      throw new AppError('This election accepts registered members only; verify the contestant’s membership before approval.');
+    }
+    if (election.contestantEligibility === 'members_or_external' && !['member', 'external'].includes(n.candidateType)) {
+      throw new AppError('The contestant must confirm whether they are applying as a member or external candidate.');
+    }
+    if (n.membershipRecordId) {
+      const [member] = await getDb().select({ id: membershipRecords.id, status: membershipRecords.status }).from(membershipRecords)
+        .where(and(eq(membershipRecords.id, n.membershipRecordId), eq(membershipRecords.electionId, electionId))).limit(1);
+      if (!member || member.status !== 'active') throw new AppError('The contestant’s membership record is not active.');
+    }
 
     const db = getDb();
     const [m] = await db.select({ n: max(options.sortOrder) }).from(options).where(eq(options.electionId, electionId));
@@ -164,6 +181,9 @@ export async function approveNominee(electionId: string, nomineeId: string, _p: 
         position: n.position,
         imageUrl: n.photoUrl,
         imagePath: n.photoPath,
+        candidateEmail: n.email,
+        membershipRecordId: n.membershipRecordId,
+        candidateType: n.candidateType,
         sortOrder: (m?.n ?? -1) + 1,
       }),
       db

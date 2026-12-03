@@ -6,6 +6,10 @@ import { checkLimitProd, getClientIp } from '@/lib/ratelimit';
 import { claimCastSchema } from '@/lib/validators';
 import { castVoteForVoter } from '@/lib/voting';
 import { consumeOverride, presenceOk, PRESENCE_COOKIE } from '@/lib/vote-claim';
+import { MEMBERSHIP_SESSION_COOKIE, validateMembershipSessionToken } from '@/lib/membership/session';
+import { voters } from '@/lib/db/schema';
+import { eq } from 'drizzle-orm';
+import { getDb } from '@/lib/db/client';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,6 +28,11 @@ export async function POST(request: Request) {
 
     const election = await getElection(session.electionId);
     if (!election) return json({ error: 'Not found.' }, 404);
+    if (election.voterVerificationMethod !== 'legacy') {
+      const memberSession = await validateMembershipSessionToken(cookieFrom(request, MEMBERSHIP_SESSION_COOKIE), election.id, 'voter');
+      const [voter] = await getDb().select({ membershipRecordId: voters.membershipRecordId }).from(voters).where(eq(voters.id, session.voterId)).limit(1);
+      if (!memberSession || !voter?.membershipRecordId || memberSession.membershipRecordId !== voter.membershipRecordId) return json({ ok: false, code: 'session' }, 401);
+    }
     const cookie = cookieFrom(request, PRESENCE_COOKIE);
     const viaCookie = await presenceOk(election, cookie);
     if (!viaCookie && !(await presenceOk(election, cookie, session.voterId))) {

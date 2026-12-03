@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { and, count, eq, inArray } from 'drizzle-orm';
 import { StatusBadge } from '@/components/StatusBadge';
 import { TabNav } from '@/components/TabNav';
-import { isSuper, requireElectionPage } from '@/lib/authz';
+import { electionMembershipRoleList, isSuper, requireElectionPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
 import { nominations, nominees, optionSuggestions } from '@/lib/db/schema';
 
@@ -16,6 +16,7 @@ export default async function ElectionLayout({
 }) {
   const { id } = await params;
   const { user, election } = await requireElectionPage(id);
+  const membershipRoles = await electionMembershipRoleList(user, id);
   let pendingCount = 0;
   if (election.type === 'poll' && election.nominationMode === 'member') {
     const [row] = await getDb()
@@ -46,6 +47,7 @@ export default async function ElectionLayout({
         ? [{ href: '/suggestions', label: 'Suggestions', badge: pendingCount }]
         : []),
     { href: '/voters', label: 'Voters' },
+    ...(isSuper(user) || membershipRoles.length > 0 ? [{ href: '/members', label: 'Members' }] : []),
     { href: '/invitations', label: 'Invitations' },
     { href: '/access', label: 'Access' },
     ...(election.votingLocation === 'venue_only' ? [{ href: '/venue-screen', label: 'Venue screen' }] : []),
