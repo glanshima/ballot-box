@@ -89,10 +89,20 @@ const roles = (await api(apiKey, 'GET', `/projects/${project.id}/branches/${pare
 const role = roles.find((r) => r.name.endsWith('_owner')) ?? roles[0];
 if (!role) throw new Error('No role found on the default branch.');
 
+// Existing branches may have been created without a compute endpoint. Ensure
+// the test branch can accept connections before requesting its URI.
+const endpoints = (await api(apiKey, 'GET', `/projects/${project.id}/branches/${testBranch.id}/endpoints`)).endpoints ?? [];
+if (!endpoints.some((endpoint) => endpoint.type === 'read_write')) {
+  await api(apiKey, 'POST', `/projects/${project.id}/endpoints`, {
+    endpoint: { branch_id: testBranch.id, type: 'read_write' },
+  });
+  console.log(`Created a read-write endpoint for ${BRANCH_NAME}.`);
+}
+
 const databases = (await api(apiKey, 'GET', `/projects/${project.id}/branches/${testBranch.id}/databases`)).databases ?? [];
 if (!databases.some((d) => d.name === DATABASE_NAME)) {
-  await api(apiKey, 'POST', `/projects/${project.id}/databases`, {
-    database: { name: DATABASE_NAME, owner_name: role.name, branch_id: testBranch.id },
+  await api(apiKey, 'POST', `/projects/${project.id}/branches/${testBranch.id}/databases`, {
+    database: { name: DATABASE_NAME, owner_name: role.name },
   });
   console.log(`Created empty database ${DATABASE_NAME} owned by ${role.name}.`);
 } else {

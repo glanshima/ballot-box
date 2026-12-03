@@ -22,6 +22,7 @@ export async function POST(request: Request) {
 
     const election = await resolveSharedElection(token);
     if (!election) return json(NOT_AVAILABLE, 404);
+    if (election.voterVerificationMethod !== 'legacy') return json({ error: 'Use this election’s membership verification flow.' }, 403);
     if (!(await checkLimitProd('claimElection', election.id))) return tooMany();
 
     const id = parseIdentifier(identifier);

@@ -107,7 +107,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       const list = nominatorsByNominee.get(n.nomineeId) ?? [];
       list.push({
         name: n.nominatorName,
-        email: n.nominatorEmail,
+        email: n.nominatorEmail ?? '',
         createdAt: n.createdAt,
         attachments: attachmentsByNominator.get(n.id) ?? [],
       });

@@ -1,6 +1,6 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { getDb, rowsOf } from '@/lib/db/client';
-import { nominees, nominationAttachments, nominators, voters, type NomineeStatus } from '@/lib/db/schema';
+import { nominees, nominationAttachments, nominators, voters, membershipRecords, type NomineeStatus } from '@/lib/db/schema';
 import { nomineeAcceptsNominators } from './rules';
 
 export type AttachmentInput = {
@@ -12,7 +12,7 @@ export type AttachmentInput = {
 
 export type AddNominatorResult =
   | { ok: true; nomineeId: string; nominatorId: string; count: number; status: NomineeStatus }
-  | { ok: false; reason: 'duplicate' | 'full' | 'closed' };
+  | { ok: false; reason: 'duplicate' | 'full' | 'closed' | 'member_limit' };
 
 /** The verified member behind the session cookie, or null if the roll entry disappeared. */
 export async function sessionVoter(electionId: string, voterId: string) {
@@ -21,6 +21,12 @@ export async function sessionVoter(electionId: string, voterId: string) {
     .from(voters)
     .where(and(eq(voters.id, voterId), eq(voters.electionId, electionId)))
     .limit(1);
+  return row ?? null;
+}
+
+export async function sessionMember(electionId: string, membershipRecordId: string) {
+  const [row] = await getDb().select({ id: membershipRecords.id, email: membershipRecords.email, phone: membershipRecords.phone, name: membershipRecords.fullName, status: membershipRecords.status })
+    .from(membershipRecords).where(and(eq(membershipRecords.id, membershipRecordId), eq(membershipRecords.electionId, electionId), eq(membershipRecords.status, 'active'))).limit(1);
   return row ?? null;
 }
 
@@ -63,6 +69,7 @@ type AddRow = {
   nominee_id: string | null;
   prior_status: string | null;
   prior_count: number | string | null;
+  member_count: number | string | null;
   nominator_id: string | null;
   bumped_id: string | null;
 };
@@ -75,28 +82,42 @@ type AddRow = {
 async function insertNominator(args: {
   nomineeId: string;
   electionId: string;
-  voterId: string;
+  voterId: string | null;
+  membershipRecordId: string | null;
   voterName: string | null;
-  voterEmail: string;
+  voterEmail: string | null;
   min: number;
   max: number;
+  maxCandidates: number | null;
 }): Promise<AddRow> {
+  const lockKey = `${args.electionId}:${args.membershipRecordId ?? args.voterId ?? ''}`;
   const res = await getDb().execute(sql`
-    WITH target AS (
+    WITH member_lock AS MATERIALIZED (
+      SELECT pg_advisory_xact_lock(hashtext(${lockKey}))
+    ),
+    target AS (
       SELECT n.id, n.status
       FROM nominees n
+      CROSS JOIN member_lock
       WHERE n.id = ${args.nomineeId}::uuid
       FOR UPDATE
     ),
     cnt AS (
       SELECT count(*)::int AS n FROM nominators WHERE nominee_id = (SELECT id FROM target)
     ),
+    member_cnt AS (
+      SELECT count(DISTINCT n.nominee_id)::int AS n
+      FROM nominators n LEFT JOIN voters v ON v.id = n.voter_id
+      WHERE (${args.voterId}::uuid IS NOT NULL AND n.voter_id = ${args.voterId}::uuid)
+         OR (${args.membershipRecordId}::uuid IS NOT NULL AND (n.membership_record_id = ${args.membershipRecordId}::uuid OR v.membership_record_id = ${args.membershipRecordId}::uuid))
+    ),
     ins AS (
-      INSERT INTO nominators (nominee_id, election_id, voter_id, nominator_name, nominator_email)
-      SELECT t.id, ${args.electionId}::uuid, ${args.voterId}::uuid, ${args.voterName}::text, ${args.voterEmail}::text
-      FROM target t, cnt
+      INSERT INTO nominators (nominee_id, election_id, voter_id, membership_record_id, nominator_name, nominator_email)
+      SELECT t.id, ${args.electionId}::uuid, ${args.voterId}::uuid, ${args.membershipRecordId}::uuid, ${args.voterName}::text, ${args.voterEmail}::text
+      FROM target t, cnt, member_cnt
       WHERE t.status IN ('collecting', 'ready') AND cnt.n < ${args.max}::int
-      ON CONFLICT (nominee_id, voter_id) DO NOTHING
+        AND (${args.maxCandidates}::int IS NULL OR member_cnt.n < ${args.maxCandidates}::int)
+      ON CONFLICT DO NOTHING
       RETURNING id
     ),
     bumped AS (
@@ -110,6 +131,7 @@ async function insertNominator(args: {
     SELECT (SELECT id FROM target) AS nominee_id,
            (SELECT status FROM target) AS prior_status,
            (SELECT n FROM cnt) AS prior_count,
+           (SELECT n FROM member_cnt) AS member_count,
            (SELECT id FROM ins) AS nominator_id,
            (SELECT id FROM bumped) AS bumped_id
   `);
@@ -118,6 +140,7 @@ async function insertNominator(args: {
       nominee_id: null,
       prior_status: null,
       prior_count: null,
+      member_count: null,
       nominator_id: null,
       bumped_id: null,
     }
@@ -132,15 +155,17 @@ async function insertNominator(args: {
 export async function addMemberNomination(
   args: {
     electionId: string;
-    voterId: string;
+    voterId: string | null;
+    membershipRecordId?: string | null;
     voterName: string | null;
-    voterEmail: string;
+    voterEmail: string | null;
     position: string | null;
     fullName: string;
     email: string;
     phone: string | null;
     min: number;
     max: number;
+    maxCandidates?: number | null;
   },
   attachments: AttachmentInput[],
 ): Promise<AddNominatorResult> {
@@ -156,16 +181,19 @@ export async function addMemberNomination(
     nomineeId,
     electionId: args.electionId,
     voterId: args.voterId,
+    membershipRecordId: args.membershipRecordId ?? null,
     voterName: args.voterName,
     voterEmail: args.voterEmail,
     min: args.min,
     max: args.max,
+    maxCandidates: args.maxCandidates ?? null,
   });
 
   const priorStatus = row.prior_status as NomineeStatus | null;
   if (!row.nominator_id) {
     if (!priorStatus || !nomineeAcceptsNominators(priorStatus)) return { ok: false, reason: 'closed' };
     if (Number(row.prior_count ?? 0) >= args.max) return { ok: false, reason: 'full' };
+    if (args.maxCandidates != null && Number(row.member_count ?? 0) >= args.maxCandidates) return { ok: false, reason: 'member_limit' };
     return { ok: false, reason: 'duplicate' };
   }
 

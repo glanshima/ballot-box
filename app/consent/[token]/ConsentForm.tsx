@@ -5,13 +5,14 @@ import { ImageUploader } from '@/components/ImageUploader';
 
 type Up = { url: string; path: string } | null;
 
-export function ConsentForm({ token, electionId }: { token: string; electionId: string }) {
+export function ConsentForm({ token, electionId, candidateType, eligibilityCriteria = [] }: { token: string; electionId: string; candidateType?: 'legacy' | 'member' | 'external'; eligibilityCriteria?: string[] }) {
   const [photo, setPhoto] = useState<Up>(null);
   const [bio, setBio] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<'accepted' | 'declined' | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [eligibilityAccepted, setEligibilityAccepted] = useState(false);
 
   async function respond(action: 'accept' | 'decline') {
     setError(null);
@@ -26,7 +27,7 @@ export function ConsentForm({ token, electionId }: { token: string; electionId: 
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(
           action === 'accept'
-            ? { action, photoUrl: photo!.url, photoPath: photo!.path, bio: bio.trim() || undefined }
+            ? { action, photoUrl: photo!.url, photoPath: photo!.path, bio: bio.trim() || undefined, candidateType, eligibilityAccepted }
             : { action },
         ),
       });
@@ -90,6 +91,12 @@ export function ConsentForm({ token, electionId }: { token: string; electionId: 
         pathName="photoPath"
         onChange={setPhoto}
       />
+
+      {eligibilityCriteria.length > 0 && <fieldset className="space-y-2 rounded-lg border p-3">
+        <legend className="px-1 text-sm font-semibold">Eligibility requirements</legend>
+        <ul className="list-disc space-y-1 pl-5 text-sm">{eligibilityCriteria.map((item) => <li key={item}>{item}</li>)}</ul>
+        <label className="flex items-start gap-2 text-sm"><input type="checkbox" required checked={eligibilityAccepted} onChange={(e) => setEligibilityAccepted(e.target.checked)} /><span>I confirm that I meet these requirements.</span></label>
+      </fieldset>}
 
       <div>
         <div className="flex items-center justify-between">

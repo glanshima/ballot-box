@@ -5,6 +5,11 @@ import { groupOptions, lookupVoter } from '@/lib/voting';
 import { cookies } from 'next/headers';
 import { GeofenceGate } from '@/components/GeofenceGate';
 import { getElection } from '@/lib/db/queries';
+import { voters } from '@/lib/db/schema';
+import { eq } from 'drizzle-orm';
+import { getDb } from '@/lib/db/client';
+import { MembershipVerification } from '@/components/MembershipVerification';
+import { readMembershipSession } from '@/lib/membership/session';
 import { presenceState, PRESENCE_COOKIE } from '@/lib/vote-claim';
 import { BallotForm } from './BallotForm';
 
@@ -43,6 +48,13 @@ export default async function VotePage({ params }: { params: Promise<{ token: st
   if (state.status !== 'ok') return <Notice kind={state.status} />;
 
   const election = await getElection(state.election.id);
+  if (election && election.voterVerificationMethod !== 'legacy') {
+    const session = await readMembershipSession(election.id, 'voter');
+    const [voter] = await getDb().select({ membershipRecordId: voters.membershipRecordId }).from(voters).where(eq(voters.id, state.voterId)).limit(1);
+    if (!session || !voter?.membershipRecordId || session.membershipRecordId !== voter.membershipRecordId) {
+      return <main className="mx-auto max-w-md px-4 py-10"><h1 className="text-xl font-bold">Verify your eligibility</h1><p className="mt-1 text-slate-700">{state.election.title}</p><MembershipVerification electionId={state.election.id} participant="voter" method={election.voterVerificationMethod} phoneCheck={election.membershipPhoneCheck} numberFormat={election.membershipNumberFormat} maxLength={election.membershipNumberMaxLength} /></main>;
+    }
+  }
   if (election?.votingLocation === 'venue_only') {
     const gate = await presenceState(election, (await cookies()).get(PRESENCE_COOKIE)?.value, state.voterId);
     if (gate === 'scan') return <Notice kind="scan" />;

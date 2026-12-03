@@ -3,9 +3,10 @@ import { logAudit } from '@/lib/audit';
 import { getElection, isUuid } from '@/lib/db/queries';
 import { memberNominationsOpen } from '@/lib/election-rules';
 import { ATTACHMENT_MAX_BYTES, validateAttachmentBytes, type AttachmentKind } from '@/lib/nominations/attachments';
-import { addMemberNomination, sessionVoter, type AttachmentInput } from '@/lib/nominations/member';
+import { addMemberNomination, sessionMember, sessionVoter, type AttachmentInput } from '@/lib/nominations/member';
 import { isSelfNomination, normalizeEmail, positionError } from '@/lib/nominations/rules';
 import { readMemberSession } from '@/lib/nominations/session';
+import { readMembershipSession } from '@/lib/membership/session';
 import { checkLimitClosed, getClientIp } from '@/lib/ratelimit';
 import { memberNominationSchema } from '@/lib/validators';
 
@@ -54,8 +55,6 @@ export async function POST(request: Request) {
 
   const electionId = str(fd.get('electionId'));
   if (!isUuid(electionId)) return fail('Invalid election.', 400);
-  const session = await readMemberSession(electionId);
-  if (!session) return fail('Please verify your email address again.', 401);
 
   const parsed = memberNominationSchema.safeParse({
     electionId,
@@ -69,13 +68,27 @@ export async function POST(request: Request) {
 
   const election = await getElection(electionId);
   if (!election || !memberNominationsOpen(election, new Date())) return fail('Nominations are closed.', 403);
-
-  const voter = await sessionVoter(electionId, session.voterId);
-  if (!voter) return fail('Please verify your email address again.', 401);
-
-  // Member nominations are verified by email OTP, so a nominator always has an email.
-  if (!voter.email) return fail('Please verify your email address again.', 401);
-  if (isSelfNomination(voter.email, v.email)) return fail('You cannot nominate yourself.', 400);
+  let voterId: string | null = null;
+  let membershipRecordId: string | null = null;
+  let nominatorName: string | null = null;
+  let nominatorEmail: string | null = null;
+  let nominatorPhone: string | null = null;
+  if (election.nominatorVerificationMethod === 'legacy') {
+    const session = await readMemberSession(electionId);
+    if (!session) return fail('Please verify your email address again.', 401);
+    const voter = await sessionVoter(electionId, session.voterId);
+    if (!voter?.email) return fail('Please verify your email address again.', 401);
+    voterId = voter.id; nominatorName = voter.name; nominatorEmail = normalizeEmail(voter.email);
+  } else {
+    const session = await readMembershipSession(electionId, 'nominator');
+    if (!session) return fail('Please verify your membership again.', 401);
+    const member = await sessionMember(electionId, session.membershipRecordId);
+    if (!member) return fail('Please verify your membership again.', 401);
+    membershipRecordId = member.id; nominatorName = member.name; nominatorEmail = member.email ? normalizeEmail(member.email) : null; nominatorPhone = member.phone;
+  }
+  if ((nominatorEmail && isSelfNomination(nominatorEmail, v.email)) || (nominatorPhone && v.phone && nominatorPhone === v.phone.replace(/[\s().-]/g, ''))) {
+    return fail('You cannot nominate yourself.', 400);
+  }
 
   const position = v.position ?? null;
   const pErr = positionError(election.nominationPositions, position);
@@ -90,15 +103,17 @@ export async function POST(request: Request) {
     const result = await addMemberNomination(
       {
         electionId,
-        voterId: voter.id,
-        voterName: voter.name,
-        voterEmail: normalizeEmail(voter.email),
+        voterId,
+        membershipRecordId,
+        voterName: nominatorName,
+        voterEmail: nominatorEmail,
         position,
         fullName: v.fullName,
         email: v.email,
         phone: v.phone ?? null,
         min: election.minNominators,
         max: election.maxNominators,
+        maxCandidates: election.maxCandidatesPerNominator,
       },
       [proof.value, signature.value].filter((a): a is AttachmentInput => !!a),
     );
@@ -109,7 +124,9 @@ export async function POST(request: Request) {
           ? 'You have already nominated this person for this position.'
           : result.reason === 'full'
             ? 'This nominee already has the maximum number of nominators.'
-            : 'This nomination is no longer accepting nominators.';
+            : result.reason === 'member_limit'
+              ? `You have reached the maximum of ${election.maxCandidatesPerNominator} different candidates.`
+              : 'This nomination is no longer accepting nominators.';
       await logAudit({
         actor: 'public',
         action: 'nomination.member_rejected',

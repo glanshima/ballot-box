@@ -11,12 +11,12 @@ export function NominationForm({
   positions,
   requireEvidence,
   closesAt,
-}: {
+  candidateType = 'legacy',  eligibilityCriteria = [],}: {
   electionId: string;
   positions: string[];
   requireEvidence: boolean;
   closesAt: string | null;
-}) {
+  candidateType?: 'legacy' | 'member' | 'external';  eligibilityCriteria?: string[];}) {
   const [photo, setPhoto] = useState<Up>(null);
   const [receipt, setReceipt] = useState<Up>(null);
   const [manifestoLen, setManifestoLen] = useState(0);
@@ -41,7 +41,7 @@ export function NominationForm({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           electionId,
-          fullName: s('fullName'),
+          candidateType,          eligibilityAccepted: fd.get('eligibilityAccepted') === 'on',          fullName: s('fullName'),
           email: s('email'),
           phone: s('phone'),
           position: s('position'),
@@ -81,7 +81,7 @@ export function NominationForm({
 
   return (
     <form onSubmit={onSubmit} className="card mt-6 space-y-5">
-      {closesAt && (
+      <input type="hidden" name="candidateType" value={candidateType} />      {eligibilityCriteria.length > 0 && <fieldset className="rounded-lg border border-indigo-200 bg-indigo-50 p-4">        <legend className="px-1 text-sm font-semibold">Eligibility requirements</legend>        <ul className="list-disc space-y-1 pl-5 text-sm">{eligibilityCriteria.map((rule, i) => <li key={i}>{rule}</li>)}</ul>        <label className="mt-3 flex items-start gap-2 text-sm"><input className="mt-1" type="checkbox" name="eligibilityAccepted" required /><span>I confirm that I meet these requirements.</span></label>      </fieldset>}      {closesAt && (
         <div className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-700">
           <span className="font-medium">Nominations close</span>
           <span className="font-semibold text-slate-900"><LocalTime iso={closesAt} /></span>

@@ -1,0 +1,1 @@
+ALTER TABLE "nominees" ADD COLUMN "eligibility_accepted" boolean DEFAULT false NOT NULL;

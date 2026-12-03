@@ -7,6 +7,11 @@ import { groupOptions, lookupByRef } from '@/lib/voting';
 import { presenceState, PRESENCE_COOKIE, resolveSharedElection } from '@/lib/vote-claim';
 import { BallotForm } from '../../[token]/BallotForm';
 import { ClaimFlow } from './ClaimFlow';
+import { MembershipVerification } from '@/components/MembershipVerification';
+import { MEMBERSHIP_SESSION_COOKIE, validateMembershipSessionToken } from '@/lib/membership/session';
+import { eq } from 'drizzle-orm';
+import { getDb } from '@/lib/db/client';
+import { voters } from '@/lib/db/schema';
 
 export const dynamic = 'force-dynamic'; // never cached: the URL is a capability
 export const metadata: Metadata = { title: 'Vote', robots: { index: false, follow: false } };
@@ -32,7 +37,17 @@ export default async function SharedVotePage({ params }: { params: Promise<{ tok
 
   const jar = await cookies();
   const session = await validateClaimSession(jar.get(CLAIM_COOKIE)?.value);
+  if (election.voterVerificationMethod !== 'legacy' && !session) {
+    return <main className="mx-auto max-w-md px-4 py-10"><h1 className="text-xl font-bold">Verify your eligibility</h1><p className="mt-1 text-slate-700">{election.title}</p><MembershipVerification electionId={election.id} participant="voter" method={election.voterVerificationMethod} phoneCheck={election.membershipPhoneCheck} numberFormat={election.membershipNumberFormat} maxLength={election.membershipNumberMaxLength} /></main>;
+  }
   if (session && session.electionId === election.id) {
+    if (election.voterVerificationMethod !== 'legacy') {
+      const memberSession = await validateMembershipSessionToken(jar.get(MEMBERSHIP_SESSION_COOKIE)?.value, election.id, 'voter');
+      const [voter] = await getDb().select({ membershipRecordId: voters.membershipRecordId }).from(voters).where(eq(voters.id, session.voterId)).limit(1);
+      if (!memberSession || !voter?.membershipRecordId || memberSession.membershipRecordId !== voter.membershipRecordId) {
+        return <main className="mx-auto max-w-md px-4 py-10"><h1 className="text-xl font-bold">Verify your eligibility</h1><p className="mt-1 text-slate-700">{election.title}</p><MembershipVerification electionId={election.id} participant="voter" method={election.voterVerificationMethod} phoneCheck={election.membershipPhoneCheck} numberFormat={election.membershipNumberFormat} maxLength={election.membershipNumberMaxLength} /></main>;
+      }
+    }
     const gate = await presenceState(election, jar.get(PRESENCE_COOKIE)?.value, session.voterId);
     if (gate === 'geo') return <GeofenceGate electionId={election.id} venueName={election.venueName} />;
     if (gate === 'scan') return <Notice title="Scan the venue code" body="Scan the code currently shown on the screen, then continue." />;

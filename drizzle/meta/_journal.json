@@ -43,6 +43,27 @@
       "when": 1796250020046,
       "tag": "0005_v3_claim_outbox_venue",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796316326180,
+      "tag": "0006_orange_inertia",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796318683894,
+      "tag": "0007_demonic_glorian",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796319163955,
+      "tag": "0008_loud_slayback",
+      "breakpoints": true
     }
   ]
 }

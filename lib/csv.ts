@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { normalisePhone } from './phone';
+import { membershipNumberKey, normalizeMembershipNumber, type MembershipNumberFormat, type MembershipImportRow } from './membership/identity';
 
 /** Minimal RFC-4180 parser (quotes, escaped quotes, CRLF, BOM). Avoids an extra dependency. */
 export function parseCsv(input: string): string[][] {
@@ -98,5 +99,72 @@ export function parseVoterCsv(csv: string, existing: Set<string>, defaultCode?: 
     keys.forEach((k) => seen.add(k));
     if (keys.some((k) => existing.has(k))) return { ...base, status: 'existing', reason: 'Already on the voter list' };
     return { ...base, status: 'valid' };
+  });
+}
+
+/** Membership register CSV. Header columns: membershipNumber, fullName, email, phone. */
+export function parseMembershipCsv(
+  csv: string,
+  opts: {
+    existing: Set<string>;
+    format: MembershipNumberFormat;
+    maxLength: number;
+    requireEmail: boolean;
+    requirePhone: boolean;
+    defaultCode?: string;
+  },
+): MembershipImportRow[] {
+  const rows = parseCsv(csv);
+  if (rows.length === 0) return [];
+  const header = rows[0]!.map((c) => c.trim().toLowerCase());
+  const hasHeader = header.includes('membershipnumber') || header.includes('membership_number') || header.includes('membership number');
+  const body = hasHeader ? rows.slice(1) : rows;
+  const col = (names: string[], fallback: number) => {
+    if (!hasHeader) return fallback;
+    return header.findIndex((h) => names.includes(h));
+  };
+  const numberCol = col(['membershipnumber', 'membership_number', 'membership number'], 0);
+  const nameCol = col(['fullname', 'full_name', 'full name', 'name'], 1);
+  const emailCol = col(['email'], 2);
+  const phoneCol = col(['phone', 'mobile'], 3);
+  if (body.length > MAX_VOTER_ROWS) throw new Error(`Too many rows (maximum ${MAX_VOTER_ROWS} per import).`);
+  const seen = new Set<string>();
+  return body.map((row, i): MembershipImportRow => {
+    const line = i + (hasHeader ? 2 : 1);
+    const rawNumber = (row[numberCol] ?? '').trim();
+    const rawName = (row[nameCol] ?? '').trim();
+    const emailValue = (row[emailCol] ?? '').trim().toLowerCase();
+    const rawPhone = (row[phoneCol] ?? '').trim();
+    const base = {
+      line,
+      membershipNumber: rawNumber || null,
+      fullName: rawName ? rawName.slice(0, 200) : null,
+      email: emailValue || null,
+      phone: rawPhone || null,
+    };
+    const invalid = (reason: string): MembershipImportRow => ({ ...base, status: 'invalid', reason });
+    if (!rawNumber) return invalid('Membership number is required.');
+    if (!rawName || rawName.length > 200) return invalid('Full name is required (maximum 200 characters).');
+    let number: string;
+    try {
+      number = normalizeMembershipNumber(rawNumber, opts.format, opts.maxLength);
+    } catch (e) {
+      return invalid(e instanceof Error ? e.message : 'Invalid membership number.');
+    }
+    if (emailValue && !emailSchema.safeParse(emailValue).success) return invalid('Invalid email.');
+    if (opts.requireEmail && !emailValue) return invalid('Email is required by this election’s verification settings.');
+    let phone: string | null = null;
+    if (rawPhone) {
+      const parsed = normalisePhone(rawPhone, opts.defaultCode);
+      if (!parsed.ok) return invalid(parsed.error);
+      phone = parsed.e164;
+    }
+    if (opts.requirePhone && !phone) return invalid('Phone is required by this election’s verification settings.');
+    const key = membershipNumberKey(number, opts.format);
+    const result: MembershipImportRow = { ...base, membershipNumber: number, phone, status: 'valid' };
+    if (seen.has(key)) return { ...result, status: 'duplicate', reason: 'Duplicate membership number in this file.' };
+    seen.add(key);
+    if (opts.existing.has(key)) return { ...result, status: 'existing', reason: 'Membership number is already in this election’s register.' };
+    return result;
   });
 }
