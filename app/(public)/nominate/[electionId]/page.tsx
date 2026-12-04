@@ -68,7 +68,7 @@ export default async function NominatePage({ params, searchParams }: { params: P
   }
 
   return (
-    <main className="mx-auto max-w-xl px-4 py-8">
+    <main className="mx-auto w-full max-w-3xl px-4 py-8">
       <ElectionBrandingHeader election={e} />
       <h1 className="text-center text-lg font-semibold">{e.title}</h1>
       <p className="mt-1 text-center text-base font-semibold text-indigo-800">{poll ? 'Suggestion Form' : 'Nomination Form'}</p>

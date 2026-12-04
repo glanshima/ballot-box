@@ -52,19 +52,19 @@ export function CountryPhoneInput({
     setLocal(raw);
   }
 
-  return <div className="grid grid-cols-[minmax(9rem,auto)_1fr] gap-2">
-    <div>
+  return <div className="grid min-w-0 grid-cols-[minmax(8rem,1fr)_minmax(0,1fr)] gap-2">
+    <div className="min-w-0">
       <label className="label" htmlFor={`${id}-country`}>{label} country</label>
       <select id={`${id}-country`} className="input" value={iso} onChange={(e) => setIso(e.target.value)} aria-label={`${label} country code`}>
         <option value="ZZ">Other international number</option>
         {countries.map(([name, code, dial]) => <option key={`${code}-${dial}`} value={code}>{name} (+{dial})</option>)}
       </select>
     </div>
-    <div>
+    <div className="min-w-0">
       <label className="label" htmlFor={id}>{label}</label>
-      <div className="flex">
-        <span className="inline-flex items-center rounded-l-lg border border-r-0 border-slate-300 bg-slate-50 px-3 text-sm text-slate-700">{country[2] ? `+${country[2]}` : '+'}</span>
-        <input id={id} type="tel" className="input rounded-l-none" value={local} onChange={(e) => updateLocal(e.target.value)} autoComplete={autoComplete} required={required} inputMode="tel" placeholder={iso === 'ZZ' ? 'Country code and number' : undefined} />
+      <div className="flex min-w-0">
+        <span className="inline-flex shrink-0 items-center rounded-l-lg border border-r-0 border-slate-300 bg-slate-50 px-3 text-sm text-slate-700">{country[2] ? `+${country[2]}` : '+'}</span>
+        <input id={id} type="tel" className="input min-w-0 flex-1 rounded-l-none" value={local} onChange={(e) => updateLocal(e.target.value)} autoComplete={autoComplete} required={required} inputMode="tel" placeholder={iso === 'ZZ' ? 'Country code and number' : undefined} />
       </div>
     </div>
     <input type="hidden" name={name} value={e164} />

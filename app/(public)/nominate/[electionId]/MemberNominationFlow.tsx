@@ -323,7 +323,7 @@ export function MemberNominationFlow({
         <input id="fullName" name="fullName" className="input" required maxLength={200} autoComplete="off" />
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div>
           <label htmlFor="nomineeEmail" className="label">Nominee&rsquo;s email *</label>
           <input id="nomineeEmail" name="email" type="email" className="input" required maxLength={254} autoComplete="off" />
