@@ -66,12 +66,16 @@ export default async function AccessTab({ params }: { params: Promise<{ id: stri
               ))}
             </fieldset>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="allowOtp" defaultChecked={election.allowOtp} /> Allow one-time codes on the shared link (turn off for access-code-only)</label>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="pinSetupBeforeOpen" defaultChecked={election.pinSetupBeforeOpen} disabled={election.voterVerificationMethod === 'legacy' && !election.allowOtp} /> Let voters set a private six-digit PIN before voting opens</label>
-            <p className="ml-6 text-xs text-slate-600">When enabled, voters verify using this election&apos;s configured voter method, then set their PIN. No ballot or candidate choices are shown until voting opens. Voters will need the PIN and this same link to enter the ballot.</p>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="pinSetupBeforeOpen" defaultChecked={election.pinSetupBeforeOpen} disabled={election.voterVerificationMethod === 'legacy' && !election.allowOtp} /> Let voters set a private PIN before voting opens</label>
+            <div className="ml-6 grid gap-3 sm:grid-cols-2">
+              <label className="block text-sm">PIN pattern<select name="voterPinPattern" defaultValue={election.voterPinPattern} className="input mt-1"><option value="numeric">Numbers only</option><option value="alphanumeric">Letters and numbers</option></select></label>
+              <label className="block text-sm">PIN length<select name="voterPinLength" defaultValue={String(election.voterPinLength)} className="input mt-1">{[4, 5, 6, 7, 8].map((n) => <option key={n} value={n}>{n} characters</option>)}</select></label>
+            </div>
+            <p className="ml-6 text-xs text-slate-600">Choose a PIN 4–8 characters long. When enabled, voters verify using this election&apos;s configured voter method, then set their PIN. No ballot or candidate choices are shown until voting opens. Voters will need the PIN and this same link to enter the ballot.</p>
             {election.voterVerificationMethod === 'legacy' && !election.allowOtp && <p className="ml-6 text-xs text-amber-800">Enable one-time codes above before using PIN setup for email or phone voter verification.</p>}
           </ActionForm>
         ) : (
-          <div className="space-y-1 text-sm text-slate-700"><p>Channels: {chosen.map((c) => CHANNEL_LABEL[c]).join(' → ')}. PIN setup before opening: {election.pinSetupBeforeOpen ? 'on' : 'off'}.</p><p>These settings lock when the election launches. Pre-election PIN setup must be enabled while the election is still a draft.</p></div>
+          <div className="space-y-1 text-sm text-slate-700"><p>Channels: {chosen.map((c) => CHANNEL_LABEL[c]).join(' → ')}. PIN setup before opening: {election.pinSetupBeforeOpen ? `on (${election.voterPinPattern}, ${election.voterPinLength} characters)` : 'off'}.</p><p>These settings lock when the election launches. Pre-election PIN setup must be enabled while the election is still a draft.</p></div>
         )}
       </section>
 

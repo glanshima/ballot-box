@@ -102,6 +102,8 @@ export const elections = pgTable('elections', {
   sharedVotingEnabled: boolean('shared_voting_enabled').notNull().default(false),
   /** Allows voters to set their private PIN from the shared link before the voting window opens. */
   pinSetupBeforeOpen: boolean('pin_setup_before_open').notNull().default(false),
+  voterPinPattern: text('voter_pin_pattern', { enum: ['numeric', 'alphanumeric'] }).notNull().default('numeric'),
+  voterPinLength: integer('voter_pin_length').notNull().default(6),
   /** false = shared-link voters use access codes only (recommended for larger elections). */
   allowOtp: boolean('allow_otp').notNull().default(true),
   /** Ordered priority list, subset of email|sms|whatsapp. Only configured channels may be selected. */
@@ -222,7 +224,7 @@ export const voters = pgTable(
     /** `salt:scrypt-hash`. The raw code is shown once at generation and never stored. */
     accessCodeHash: text('access_code_hash'),
     accessCodeSetAt: timestamp('access_code_set_at', { withTimezone: true }),
-    /** Voter-chosen, scrypt-hashed 6-digit PIN. Never visible to election managers. */
+    /** Voter-chosen, scrypt-hashed PIN. Never visible to election managers. */
     voterPinHash: text('voter_pin_hash'),
     voterPinSetAt: timestamp('voter_pin_set_at', { withTimezone: true }),
     codeFailedAttempts: integer('code_failed_attempts').notNull().default(0),

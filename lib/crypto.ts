@@ -89,9 +89,17 @@ export function verifyDummyAccessCode(code: string): Promise<boolean> {
   return dummy.then((h) => verifyAccessCode(code, h)).then(() => false);
 }
 
-/** Voter PINs are six numeric digits and use the same slow salted hash as access codes. */
-export function hashVoterPin(pin: string): Promise<string> {
-  if (!/^\d{6}$/.test(pin)) throw new Error('PIN must be six digits.');
+export type VoterPinPolicy = { pattern: 'numeric' | 'alphanumeric'; length: number };
+
+export function isVoterPinValid(pin: string, policy: VoterPinPolicy): boolean {
+  if (!Number.isInteger(policy.length) || policy.length < 4 || policy.length > 8) return false;
+  const pattern = policy.pattern === 'numeric' ? '0-9' : 'A-Za-z0-9';
+  return new RegExp(`^[${pattern}]{${policy.length}}$`).test(pin);
+}
+
+/** Voter PINs use the election's configured pattern and length, with the same slow salted hash as access codes. */
+export function hashVoterPin(pin: string, policy: VoterPinPolicy): Promise<string> {
+  if (!isVoterPinValid(pin, policy)) throw new Error('PIN does not match the election PIN requirements.');
   return hashAccessCode(pin);
 }
 

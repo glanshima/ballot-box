@@ -1,7 +1,7 @@
 import { and, eq, isNull } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 import { cookieFrom, forbidden, json, originOk, tooMany } from '@/lib/claim-http';
-import { hashVoterPin, identifierHash } from '@/lib/crypto';
+import { hashVoterPin, identifierHash, isVoterPinValid } from '@/lib/crypto';
 import { getDb } from '@/lib/db/client';
 import { voters } from '@/lib/db/schema';
 import { parseIdentifier } from '@/lib/phone';
@@ -25,12 +25,13 @@ export async function POST(request: Request) {
     if (grantBody.success) {
       const election = await resolveSharedElectionForPinSetup(grantBody.data.token);
       if (!election || election.voterVerificationMethod !== 'legacy') return json({ error: 'PIN setup is not available.' }, 404);
+      if (!isVoterPinValid(grantBody.data.pin, { pattern: election.voterPinPattern, length: election.voterPinLength })) return json({ error: `PIN must be ${election.voterPinLength} ${election.voterPinPattern === 'numeric' ? 'digits' : 'letters or numbers'}.` }, 400);
       const grant = readPinSetupGrant(cookieFrom(request, PIN_SETUP_COOKIE), election.id);
       if (!grant) return json({ error: 'Your verification expired. Request a new code and try again.' }, 401);
       if (election.status === 'open' && !(await presenceOk(election, cookieFrom(request, PRESENCE_COOKIE), grant.voterId))) {
         return json({ error: 'Scan the code currently on the screen at the venue.', code: 'presence_required' }, 403);
       }
-      const pinHash = await hashVoterPin(grantBody.data.pin);
+      const pinHash = await hashVoterPin(grantBody.data.pin, { pattern: election.voterPinPattern, length: election.voterPinLength });
       const conditions = [eq(voters.id, grant.voterId), eq(voters.electionId, election.id), eq(voters.hasVoted, false)];
       if (grant.mode === 'set') conditions.push(isNull(voters.voterPinHash));
       const saved = await getDb().update(voters).set({ voterPinHash: pinHash, voterPinSetAt: new Date(), codeFailedAttempts: 0, codeLockedUntil: null })
@@ -45,6 +46,7 @@ export async function POST(request: Request) {
     if (memberBody.success) {
       const election = await resolveSharedElectionForPinSetup(memberBody.data.token);
       if (!election || election.voterVerificationMethod === 'legacy') return json({ error: 'PIN setup is not available.' }, 404);
+      if (!isVoterPinValid(memberBody.data.pin, { pattern: election.voterPinPattern, length: election.voterPinLength })) return json({ error: `PIN must be ${election.voterPinLength} ${election.voterPinPattern === 'numeric' ? 'digits' : 'letters or numbers'}.` }, 400);
       if (!(await checkLimitProd('claimElection', election.id))) return tooMany();
       const member = await validateMembershipSessionToken(cookieFrom(request, MEMBERSHIP_SESSION_COOKIE), election.id, 'voter');
       if (!member) return json({ error: 'Verify your membership before setting a PIN.' }, 401);
@@ -54,7 +56,7 @@ export async function POST(request: Request) {
       if (election.status === 'open' && !(await presenceOk(election, cookieFrom(request, PRESENCE_COOKIE), voter.id))) {
         return json({ error: 'Scan the code currently on the screen at the venue.', code: 'presence_required' }, 403);
       }
-      const pinHash = await hashVoterPin(memberBody.data.pin);
+      const pinHash = await hashVoterPin(memberBody.data.pin, { pattern: election.voterPinPattern, length: election.voterPinLength });
       const saved = await getDb().update(voters).set({ voterPinHash: pinHash, voterPinSetAt: new Date(), codeFailedAttempts: 0, codeLockedUntil: null })
         .where(and(eq(voters.id, voter.id), eq(voters.electionId, election.id), eq(voters.hasVoted, false))).returning({ id: voters.id });
       if (saved.length === 0) return json({ error: 'That did not work. Check your details and try again.' }, 401);
@@ -62,10 +64,11 @@ export async function POST(request: Request) {
     }
 
     const body = voterPinSetupSchema.safeParse(raw);
-    if (!body.success) return json({ error: 'Enter the six-digit code and a six-digit PIN.' }, 400);
+    if (!body.success) return json({ error: 'Enter the six-digit verification code and a valid 4–8 character PIN.' }, 400);
     const { token, identifier, otp, pin, intent } = body.data;
     const election = await resolveSharedElectionForPinSetup(token);
     if (!election || election.voterVerificationMethod !== 'legacy' || !election.allowOtp) return json({ error: 'PIN setup is not available.' }, 404);
+    if (!isVoterPinValid(pin, { pattern: election.voterPinPattern, length: election.voterPinLength })) return json({ error: `PIN must be ${election.voterPinLength} ${election.voterPinPattern === 'numeric' ? 'digits' : 'letters or numbers'}.` }, 400);
     if (!(await checkLimitProd('claimElection', election.id))) return tooMany();
     const id = parseIdentifier(identifier);
     if (!id) return json({ error: 'That did not work. Check your details and try again.' }, 401);
@@ -82,7 +85,7 @@ export async function POST(request: Request) {
     if (currentVoter.voterPinHash && intent === 'setup') {
       return json({ ok: true, alreadySet: true, message: 'Your PIN is already set. Come back to this same link when voting opens.' });
     }
-    const pinHash = await hashVoterPin(pin);
+    const pinHash = await hashVoterPin(pin, { pattern: election.voterPinPattern, length: election.voterPinLength });
     const updated = await getDb().update(voters).set({ voterPinHash: pinHash, voterPinSetAt: new Date(), codeFailedAttempts: 0, codeLockedUntil: null })
       .where(and(eq(voters.id, verified.voterId), eq(voters.electionId, election.id), eq(voters.hasVoted, false))).returning({ id: voters.id });
     if (updated.length === 0) return json({ error: 'That did not work. Check your details and try again.' }, 401);

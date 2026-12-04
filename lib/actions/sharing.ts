@@ -1,6 +1,6 @@
 'use server';
 
-import { and, eq, sql } from 'drizzle-orm';
+import { and, count, eq, isNotNull, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { AppError, getBool, getStr, run, type ActionState } from '@/lib/action-utils';
 import { logAudit } from '@/lib/audit';
@@ -79,11 +79,18 @@ export async function saveChannels(electionId: string, _p: ActionState, fd: Form
     if (!v.ok) throw new AppError(v.error);
     const allowOtp = getBool(fd, 'allowOtp');
     const pinSetupBeforeOpen = getBool(fd, 'pinSetupBeforeOpen');
+    const voterPinPattern = getStr(fd, 'voterPinPattern') === 'alphanumeric' ? 'alphanumeric' : 'numeric';
+    const voterPinLength = Number(getStr(fd, 'voterPinLength'));
+    if (!Number.isInteger(voterPinLength) || voterPinLength < 4 || voterPinLength > 8) throw new AppError('PIN length must be between 4 and 8.');
+    if (voterPinPattern !== election.voterPinPattern || voterPinLength !== election.voterPinLength) {
+      const [configuredVoters] = await getDb().select({ n: count() }).from(voters).where(and(eq(voters.electionId, electionId), isNotNull(voters.voterPinHash)));
+      if ((configuredVoters?.n ?? 0) > 0) throw new AppError('PIN rules cannot change after voters have set a PIN. Let them change their PIN individually, or create a new election with the new rules.');
+    }
     if (pinSetupBeforeOpen && !allowOtp && election.voterVerificationMethod === 'legacy') {
       throw new AppError('Pre-election PIN setup for this election needs one-time-code verification enabled.');
     }
-    await getDb().update(elections).set({ deliveryChannels: v.channels, allowOtp, pinSetupBeforeOpen }).where(eq(elections.id, electionId));
-    await logAudit({ actor: user.email, action: 'channels.set', electionId, meta: { channels: v.channels } });
+    await getDb().update(elections).set({ deliveryChannels: v.channels, allowOtp, pinSetupBeforeOpen, voterPinPattern, voterPinLength }).where(eq(elections.id, electionId));
+    await logAudit({ actor: user.email, action: 'channels.set', electionId, meta: { channels: v.channels, voterPinPattern, voterPinLength } });
     refresh(electionId);
     return 'Delivery channels saved.';
   });

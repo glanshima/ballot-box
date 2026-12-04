@@ -1,0 +1,41 @@
+import { BrandMark } from '@/components/landing/BrandMark';
+
+/* Election branding is stored in the existing blob store; keep native img rendering for those remote URLs. */
+/* eslint-disable @next/next/no-img-element */
+
+export type VoterBranding = {
+  brandingMode?: 'none' | 'banner' | 'logos' | 'letterhead';
+  logoLayout?: 'left' | 'right' | 'both';
+  bannerUrl?: string | null;
+  leftLogoUrl?: string | null;
+  rightLogoUrl?: string | null;
+  orgName?: string | null;
+  orgAddress?: string | null;
+  orgPhone?: string | null;
+  orgEmail?: string | null;
+  orgWebsite?: string | null;
+};
+
+type Props = VoterBranding & { title: string; className?: string };
+
+export function VoterHeader({ title, brandingMode = 'none', logoLayout = 'left', bannerUrl, leftLogoUrl, rightLogoUrl, orgName, orgAddress, orgPhone, orgEmail, orgWebsite, className = '' }: Props) {
+  const chosen = logoLayout === 'both'
+    ? [leftLogoUrl, rightLogoUrl]
+    : logoLayout === 'right'
+      ? [rightLogoUrl]
+      : [leftLogoUrl];
+  const logos = (chosen.some(Boolean) ? chosen : [leftLogoUrl, rightLogoUrl]).filter((url): url is string => !!url);
+  const hasBranding = !!(orgName || logos.length || (brandingMode === 'banner' && bannerUrl) || brandingMode === 'letterhead');
+  const contacts = [orgPhone, orgEmail, orgWebsite].filter(Boolean);
+  return <header className={`mb-6 text-center ${className}`}>
+    {brandingMode === 'banner' && bannerUrl ? <img src={bannerUrl} alt={`${orgName || title} banner`} className="mb-3 h-24 w-full rounded-surface object-cover sm:h-32" decoding="async" /> : null}
+    {(brandingMode === 'logos' || (brandingMode === 'none' && logos.length > 0)) && logos.length > 0 ? <div className="mb-2 flex justify-center gap-3">{logos.map((url) => <span key={url} className="flex h-16 w-16 items-center justify-center"><img src={url} alt={`${orgName || 'Association'} logo`} className="max-h-16 max-w-16 object-contain" decoding="async" /></span>)}</div> : null}
+    {!hasBranding ? <div className="mb-2 flex justify-center"><BrandMark className="h-16 w-16 rounded-xl bg-indigo-950 p-2" /></div> : null}
+    {orgName ? <p className="text-xl font-bold leading-tight text-indigo-950 sm:text-2xl">{orgName}</p> : !hasBranding ? <p className="text-sm font-bold text-indigo-950">BallotBox</p> : null}
+    {brandingMode === 'letterhead' || brandingMode === 'logos' ? <>
+      {orgAddress ? <p className="mt-1 whitespace-pre-line text-sm text-slate-600">{orgAddress}</p> : null}
+      {contacts.length > 0 ? <p className="mt-1 break-words text-xs text-slate-600 sm:text-sm">{contacts.join(' · ')}</p> : null}
+    </> : null}
+    <p className={`${orgName || logos.length || bannerUrl ? 'mt-2' : 'mt-1'} text-base font-semibold leading-snug text-slate-700 sm:text-lg`}>{title}</p>
+  </header>;
+}

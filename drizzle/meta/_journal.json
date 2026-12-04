@@ -85,6 +85,13 @@
       "when": 1796348695728,
       "tag": "0011_purple_shinobi_shaw",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796354159814,
+      "tag": "0012_rich_rocket_racer",
+      "breakpoints": true
     }
   ]
 }

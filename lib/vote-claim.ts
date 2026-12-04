@@ -1,5 +1,5 @@
 import { and, eq, gt, isNull, lt, sql } from 'drizzle-orm';
-import { generateOtp, identifierHash, otpHash, safeEqual, verifyAccessCode, verifyDummyAccessCode } from './crypto';
+import { generateOtp, identifierHash, isVoterPinValid, otpHash, safeEqual, verifyAccessCode, verifyDummyAccessCode } from './crypto';
 import { getDb, rowsOf } from './db/client';
 import { elections, presenceOverrides, voteClaimOtps, voters, type Election } from './db/schema';
 import { channelBudget, otpReservePct, recordSent, sentToday } from './messaging/outbox';
@@ -210,7 +210,7 @@ export async function verifyAccessCodeFor(election: Election, id: Identifier, co
 export async function verifyVoterPinFor(election: Election, id: Identifier, pin: string): Promise<{ ok: true; voterId: string } | { ok: false }> {
   const voter = await findVoter(election.id, id);
   const locked = !!voter?.codeLockedUntil && voter.codeLockedUntil > new Date();
-  if (!voter || !voter.voterPinHash || locked || !/^\d{6}$/.test(pin)) {
+  if (!voter || !voter.voterPinHash || locked || !isVoterPinValid(pin, { pattern: election.voterPinPattern, length: election.voterPinLength })) {
     await verifyDummyAccessCode(pin);
     return { ok: false };
   }

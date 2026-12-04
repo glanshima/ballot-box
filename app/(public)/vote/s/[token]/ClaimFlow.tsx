@@ -2,6 +2,8 @@
 
 import { useState } from 'react';
 import { MemberPinSetup } from './MemberPinSetup';
+import { VoterHeader, type VoterBranding } from '@/components/VoterHeader';
+import { PinCodeInput } from '@/components/PinCodeInput';
 
 type Channel = 'email' | 'sms' | 'whatsapp';
 const LABEL: Record<Channel, string> = { email: 'Email', sms: 'SMS', whatsapp: 'WhatsApp' };
@@ -14,7 +16,7 @@ async function post(url: string, body: unknown) {
 }
 
 /** Shared-link claim flow: identify -> choose verification -> verify. The ballot itself is rendered by the server once the claim cookie exists. */
-export function ClaimFlow({ token, title, venueNotice, setupBeforeOpen = false, pinMode = setupBeforeOpen, initialIdentifier = '', memberMode = false }: { token: string; title: string; venueNotice: boolean; setupBeforeOpen?: boolean; pinMode?: boolean; initialIdentifier?: string; memberMode?: boolean }) {
+export function ClaimFlow({ token, title, venueNotice, setupBeforeOpen = false, pinMode = setupBeforeOpen, initialIdentifier = '', memberMode = false, pinPattern = 'numeric', pinLength = 6, votingWindow = '', branding }: { token: string; title: string; venueNotice: boolean; setupBeforeOpen?: boolean; pinMode?: boolean; initialIdentifier?: string; memberMode?: boolean; pinPattern?: 'numeric' | 'alphanumeric'; pinLength?: number; votingWindow?: string; branding: VoterBranding }) {
   const [step, setStep] = useState<'identify' | 'verify'>(initialIdentifier ? 'verify' : 'identify');
   const [identifier, setIdentifier] = useState(initialIdentifier);
   const [otpChannels, setOtpChannels] = useState<Channel[]>([]);
@@ -76,8 +78,8 @@ export function ClaimFlow({ token, title, venueNotice, setupBeforeOpen = false, 
     setBusy(true);
     setError(null);
     const body = setupBeforeOpen
-      ? { mode: 'grant', token, pin }
-      : { token, identifier, otp: code, pin, intent: 'change' };
+      ? { mode: 'grant', token, pin: pin.replace(/\s/g, '') }
+      : { token, identifier, otp: code, pin: pin.replace(/\s/g, ''), intent: 'change' };
     const { status, data } = await post('/api/vote/claim/pin', body);
     setBusy(false);
     if (status !== 200) return fail(status, data, 'Could not set your PIN. Check the code and try again.');
@@ -97,22 +99,23 @@ export function ClaimFlow({ token, title, venueNotice, setupBeforeOpen = false, 
   const active = step === 'identify' ? 0 : 1;
   return (
     <main className="mx-auto max-w-md px-4 py-10">
+      <VoterHeader title={title} {...branding} />
       <ol className="mb-4 flex gap-1 text-xs text-slate-600" aria-label="Progress">
         {STEPS.map((s, i) => (
-          <li key={s} aria-current={i === active ? 'step' : undefined} className={`flex-1 rounded px-1 py-1 text-center ${i === active ? 'bg-indigo-700 font-semibold text-white' : 'bg-slate-200'}`}>{s}</li>
+          <li key={s} aria-current={i === active ? 'step' : undefined} className={`flex min-h-10 flex-1 items-center justify-center gap-1 rounded-full px-1 py-1 text-center ${i === active ? 'bg-indigo-900 font-semibold text-white' : 'bg-slate-100 text-slate-600'}`}><span className="h-2 w-2 rounded-full bg-current" aria-hidden="true" /><span className={i === active ? '' : 'hidden sm:inline'}>{s}</span></li>
         ))}
       </ol>
       <div className="card">
-        <h1 className="text-xl font-bold text-slate-900">{title}</h1>
-        {setupBeforeOpen && <p className="mt-2 rounded bg-indigo-50 p-3 text-sm text-indigo-950">Set up your private six-digit PIN once. If you have already set it, verify your registered contact and we will remind you to return here when voting opens. The ballot and candidate choices stay hidden until then.</p>}
+        <h1 className="text-xl font-bold text-indigo-950">{setupBeforeOpen ? 'Get ready to vote' : 'Access your ballot'}</h1>
+        {setupBeforeOpen && <p className="mt-2 rounded bg-indigo-50 p-3 text-sm text-indigo-950">Set up your private {pinLength}-character PIN once. If it is already set, verify your registered contact and we&apos;ll remind you when to come back. The ballot and candidate choices stay hidden until voting opens.</p>}
         {venueNotice && <p className="notice mt-2 text-sm text-amber-800">This election is voting at the venue. Scan the code on the screen first.</p>}
 
         {memberMode && resetPin ? (
-          <MemberPinSetup token={token} beforeOpen={false} />
+          <MemberPinSetup token={token} beforeOpen={false} pinPattern={pinPattern} pinLength={pinLength} votingWindow={votingWindow} />
         ) : pinMode && pinSet ? (
-          <div className="mt-4 space-y-3 rounded bg-green-50 p-3 text-sm text-green-900" role="status"><p>Your PIN is set. Keep it private. {setupBeforeOpen ? 'Use this same link and PIN when voting opens.' : 'Continue with your PIN to enter the ballot.'}</p>{setupBeforeOpen ? <button type="button" className="btn btn-secondary w-full" onClick={() => { setPinSet(false); setPinIntent('change'); setPinAuthorized(false); setCode(''); setPin(''); setPinConfirm(''); setSent(null); }}>Change PIN</button> : <button type="button" className="btn btn-primary w-full" onClick={() => { setPinSet(false); setMethod('code'); setCode(''); setPin(''); setPinConfirm(''); setSent(null); }}>Continue with my PIN</button>}</div>
+          <div className="mt-4 space-y-3 rounded bg-green-50 p-3 text-sm text-green-900" role="status"><p>Your PIN is set. Keep it private. {setupBeforeOpen ? `Come back to this same link when voting opens${votingWindow ? ` between ${votingWindow}` : ''}.` : 'Continue with your PIN to enter the ballot.'}</p>{setupBeforeOpen ? <button type="button" className="btn btn-secondary w-full" onClick={() => { setPinSet(false); setPinIntent('change'); setPinAuthorized(false); setCode(''); setPin(''); setPinConfirm(''); setSent(null); }}>Change PIN</button> : <button type="button" className="btn btn-primary w-full" onClick={() => { setPinSet(false); setMethod('code'); setCode(''); setPin(''); setPinConfirm(''); setSent(null); }}>Continue with my PIN</button>}</div>
         ) : setupBeforeOpen && pinAlreadySet ? (
-          <div className="mt-4 space-y-3 rounded bg-green-50 p-3" role="status"><h2 className="font-semibold text-green-950">PIN setup complete</h2><p className="text-sm text-green-900">Your PIN is already set. There is nothing else to do now. Come back to this same link when voting opens.</p><button type="button" className="btn btn-secondary w-full" onClick={() => { setPinAlreadySet(false); setPinAuthorized(false); setPinIntent('change'); setCode(''); setPin(''); setPinConfirm(''); setSent(null); setError(null); }}>Change PIN</button></div>
+          <div className="mt-4 space-y-3 rounded bg-green-50 p-3" role="status"><h2 className="font-semibold text-green-950">PIN setup complete</h2><p className="text-sm text-green-900">Your PIN is already set. Come back to this same link when voting opens{votingWindow ? ` between ${votingWindow}` : ''}.</p><button type="button" className="btn btn-secondary w-full" onClick={() => { setPinAlreadySet(false); setPinAuthorized(false); setPinIntent('change'); setCode(''); setPin(''); setPinConfirm(''); setSent(null); setError(null); }}>Change PIN</button></div>
         ) : pinMode && step === 'verify' && (setupBeforeOpen || method === 'otp') ? (
           <form onSubmit={setupBeforeOpen && !pinAuthorized ? checkPinOtp : setupPin} className="mt-4 space-y-3">
             {!setupBeforeOpen && <label className="flex items-center gap-2 text-sm"><input type="radio" checked={method === 'code'} onChange={() => { setMethod('code'); setError(null); }} /> I already have a PIN</label>}
@@ -125,8 +128,8 @@ export function ClaimFlow({ token, title, venueNotice, setupBeforeOpen = false, 
             </>}
             {(!setupBeforeOpen || pinAuthorized) && <>
               {!setupBeforeOpen && <div><label htmlFor="code" className="label">Verification code</label><input id="code" className="input tracking-widest" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} required /></div>}
-              <div><label htmlFor="pin" className="label">Choose a six-digit PIN</label><input id="pin" className="input tracking-widest" inputMode="numeric" autoComplete="new-password" minLength={6} maxLength={6} pattern="[0-9]{6}" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))} required /></div>
-              <div><label htmlFor="pinConfirm" className="label">Confirm your PIN</label><input id="pinConfirm" className="input tracking-widest" inputMode="numeric" autoComplete="new-password" minLength={6} maxLength={6} pattern="[0-9]{6}" value={pinConfirm} onChange={(e) => setPinConfirm(e.target.value.replace(/\D/g, '').slice(0, 6))} required /></div>
+              <div><span className="label">Choose a {pinLength}-character PIN</span><PinCodeInput value={pin} onChange={setPin} length={pinLength} pattern={pinPattern} label="New PIN" /></div>
+              <div><span className="label">Confirm your PIN</span><PinCodeInput value={pinConfirm} onChange={setPinConfirm} length={pinLength} pattern={pinPattern} label="Confirm PIN" /></div>
             </>}
             <button className="btn btn-primary w-full" disabled={busy}>{busy ? (setupBeforeOpen && !pinAuthorized ? 'Checking code…' : 'Saving securely…') : setupBeforeOpen && !pinAuthorized ? 'Verify code' : 'Save PIN'}</button>
             {error && <p role="alert" className="text-sm font-medium text-red-700">{error}</p>}
@@ -136,8 +139,8 @@ export function ClaimFlow({ token, title, venueNotice, setupBeforeOpen = false, 
           <form onSubmit={verify} className="mt-4 space-y-3">
             {!setupBeforeOpen && !memberMode && <label className="flex items-center gap-2 text-sm"><input type="radio" checked={method === 'otp'} onChange={() => setMethod('otp')} /> Set or reset my PIN using a verification code</label>}
             {memberMode && <p className="text-sm text-slate-700">Membership verified. Enter your private PIN to continue.</p>}
-            <label className="label" htmlFor="code">Your six-digit PIN</label>
-            <input id="code" className="input tracking-widest" inputMode="numeric" autoComplete="current-password" minLength={6} maxLength={6} pattern="[0-9]{6}" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} required />
+            <span className="label">Your {pinLength}-character PIN</span>
+            <PinCodeInput value={code} onChange={setCode} length={pinLength} pattern={pinPattern} label="Your PIN" autoComplete="one-time-code" />
             {error && <p role="alert" className="text-sm font-medium text-red-700">{error}</p>}
             <div className="flex gap-2">{!memberMode && <button type="button" className="btn btn-secondary" onClick={() => { setStep('identify'); setCode(''); setError(null); }}>Back</button>}<button className="btn btn-primary flex-1" disabled={busy}>{busy ? 'Checking…' : 'Continue to vote'}</button></div>
             {memberMode && <button type="button" className="btn btn-secondary w-full" onClick={() => setResetPin(true)}>Forgot PIN? Reset it</button>}
