@@ -8,6 +8,7 @@ import { MemberNominationFlow } from './MemberNominationFlow';
 import { NominationForm } from './NominationForm';
 import { PollSuggestionFlow } from './PollSuggestionFlow';
 import { MembershipVerification } from '@/components/MembershipVerification';
+import { HelpTip } from '@/components/HelpTip';
 import { readMembershipSession } from '@/lib/membership/session';
 import { sessionMember } from '@/lib/nominations/member';
 import { eligibilityRules } from '@/lib/db/schema';
@@ -70,7 +71,7 @@ export default async function NominatePage({ params, searchParams }: { params: P
   return (
     <main className="mx-auto w-full max-w-3xl px-4 py-8">
       <ElectionBrandingHeader election={e} />
-      <h1 className="mt-1 text-center text-base font-semibold text-indigo-800">{poll ? 'Suggestion form' : 'Nomination form'}</h1>
+      <div className="mt-1 flex items-center justify-center gap-2"><h1 className="text-center text-base font-semibold text-indigo-800">{poll ? 'Suggestion form' : 'Nomination form'}</h1><HelpTip label={poll ? 'Poll suggestion form' : 'Nomination form'}>{poll ? 'Verified members can suggest a poll choice. Organisers review suggestions, and only approved choices appear on the ballot.' : 'Submit the requested contact, position, and candidate details. Organisers review nominations; approved candidates may appear on the ballot. If member verification is required, follow the verification steps first.'}</HelpTip></div>
       {poll ? (
         <p className="mt-2 text-sm text-slate-600">
           Only verified members can suggest items. A suggestion appears on the poll only after the organisers approve it.

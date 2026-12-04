@@ -4,6 +4,7 @@ import { setElectionAdmins } from '@/lib/actions/elections';
 import { requireSuperPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
 import { admins, electionAdmins } from '@/lib/db/schema';
+import { HelpTip } from '@/components/HelpTip';
 
 export const metadata = { title: 'Election admins' };
 
@@ -16,7 +17,7 @@ export default async function ElectionAdminsTab({ params }: { params: Promise<{ 
 
   return (
     <section className="card max-w-xl">
-      <h2 className="mb-1 font-semibold">Who can manage this election</h2>
+      <div className="mb-1 flex items-center gap-2"><h2 className="font-semibold">Who can manage this election</h2><HelpTip label="Election manager assignments">Assigned managers can edit draft setup and view results, but they cannot publish results or change public visibility. Access-code distribution is granted separately on the Access tab.</HelpTip></div>
       <p className="mb-4 text-sm text-slate-700">
         Assigned admins can edit the title, times, options, nominations, voters and invitations while it is a draft. They can view results but cannot publish, hide or change them.
       </p>

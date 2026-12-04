@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { ImageUploader } from '@/components/ImageUploader';
-import { CountryPhoneInput } from '@/components/CountryPhoneInput';import { LocalTime } from '@/components/LocalTime';
+import { HelpTip } from '@/components/HelpTip';import { CountryPhoneInput } from '@/components/CountryPhoneInput';import { LocalTime } from '@/components/LocalTime';
 
 type Up = { url: string; path: string } | null;
 
@@ -119,7 +119,7 @@ export function NominationForm({
         <p className="hint">Shown to voters on the ballot if your nomination is approved.</p>
       </div>
       </section>
-      <section className="space-y-4"><h2 className="text-lg font-bold">Your proof</h2>      <ImageUploader        kind="nomination-photo"
+      <section className="space-y-4"><div className="flex items-center gap-2"><h2 className="text-lg font-bold">Your proof</h2><HelpTip label="Nomination evidence">The photo may appear on the ballot if your nomination is approved. Any requested purchase evidence is for organiser review; the form indicates whether it is required.</HelpTip></div>      <ImageUploader        kind="nomination-photo"
         electionId={electionId}
         label="Your photo"
         required

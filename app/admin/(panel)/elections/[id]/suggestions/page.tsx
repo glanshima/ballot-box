@@ -9,6 +9,7 @@ import { requireElectionPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
 import { optionSuggestions, type OptionSuggestion } from '@/lib/db/schema';
 import { appUrl } from '@/lib/env';
+import { HelpTip } from '@/components/HelpTip';
 import { countsTowardCap, type SuggestionStatus } from '@/lib/suggestions';
 
 export const metadata = { title: 'Suggestions' };
@@ -94,6 +95,7 @@ export default async function SuggestionsTab({ params }: { params: Promise<{ id:
 
   return (
     <div className="space-y-4">
+      <div className="flex items-center gap-2"><h2 className="font-bold">Poll suggestions</h2><HelpTip label="Poll suggestion review">Verified members may submit suggestions up to the configured limit. Admins review each suggestion; approved items are added to the ballot, while voters only see approved poll choices.</HelpTip></div>
       {election.nominationsEnabled ? (
         <div className="card flex flex-wrap items-center justify-between gap-2 !py-3">
           <div className="min-w-0 flex-1 text-xs">

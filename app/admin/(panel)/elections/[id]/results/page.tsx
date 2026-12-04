@@ -3,6 +3,7 @@ import { ResultsImageExport } from '@/components/ResultsImageExport';
 import { ResultsView } from '@/components/ResultsView';
 import { requireElectionPage } from '@/lib/authz';
 import { loadResultsForViewer, resultsPayloadHash } from '@/lib/results';
+import { HelpTip } from '@/components/HelpTip';
 
 export const metadata = { title: 'Results' };
 export const dynamic = 'force-dynamic';
@@ -15,19 +16,20 @@ export default async function ResultsTab({ params }: { params: Promise<{ id: str
 
   if (!res.ok) {
     return (
-      <div className="card text-center text-slate-700">
+      <div className="space-y-4"><div className="flex items-center gap-2"><h2 className="text-lg font-bold">Results</h2><HelpTip label="Results visibility">Draft results are hidden. While voting is open, only admins can view results when live results are enabled. After voting closes, admins can review results; the super admin publishes them and chooses whether the public can see them.</HelpTip></div><div className="card text-center text-slate-700">
         <p className="font-medium">Results are hidden.</p>
         <p className="mt-1 text-sm">
           {election.status === 'draft' && <>Voting has not started. <a href={`/admin/elections/${id}`} className="font-semibold text-indigo-800 underline">Complete election setup</a> when you are ready.</>}
           {election.status === 'open' && (election.liveResults ? 'Not available.' : 'They become visible once voting has closed. (Live results are off for this election.)')}
         </p>
-      </div>
+      </div></div>
     );
   }
 
   return (
     <div className="space-y-6">
       {election.status === 'open' && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Live view: voting is still open, so these numbers are not final.</p>}
+      <div className="flex items-center gap-2"><h2 className="text-lg font-bold">Results</h2><HelpTip label="Results and outcome">While voting remains open, leaders are provisional. A published result is final; tied top options are marked as tied and no single winner is declared.</HelpTip></div>
       <ResultsView results={res.results} published={election.status === 'published'} />
       <ExportResults electionId={id} />
       <ResultsImageExport title={res.election.title} results={res.results} hash={resultsPayloadHash(id, res.results)} orgName={res.election.brandingOrgName} />

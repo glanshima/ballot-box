@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { OptionAvatar } from '@/components/OptionAvatar';
 import { VoterHeader, type VoterBranding } from '@/components/VoterHeader';
+import { HelpTip } from '@/components/HelpTip';
 
 type Opt = { id: string; label: string; description: string | null; imageUrl: string | null };
 type Group = { position: string | null; options: Opt[] };
@@ -77,6 +78,7 @@ export function BallotForm({ token, claim = false, title, description, groups, b
   return <div className="min-h-dvh bg-slate-50 pb-28 sm:pb-12">
     <main className="mx-auto max-w-2xl px-4 pt-6 sm:pt-8">
       {branding && <VoterHeader title={title} {...branding} />}
+      <div className="mb-4 flex justify-end"><HelpTip label="How voting works">Choose one option or abstain for each position, then review every selection. Your vote is final after casting and cannot be changed.</HelpTip></div>
       {!branding && <header className="mb-5 flex items-center justify-center gap-2"><span className="text-sm font-bold text-indigo-950">BallotBox</span><span className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs text-indigo-800">Private ballot</span></header>}
       {step < 2 && <div className="mb-6">
         <h1 className="text-balance text-2xl font-bold tracking-tight text-indigo-950 sm:text-3xl">{title}</h1>

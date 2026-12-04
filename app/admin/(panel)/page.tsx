@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { LocalTime } from '@/components/LocalTime';
 import { StatusBadge } from '@/components/StatusBadge';
-import { isSuper, requireAdminPage } from '@/lib/authz';
+import { HelpTip } from '@/components/HelpTip';import { isSuper, requireAdminPage } from '@/lib/authz';
 import { listAllElections, listElectionsForAdmin } from '@/lib/db/queries';
 
 export const metadata = { title: 'Elections' };
@@ -14,8 +14,7 @@ export default async function Dashboard() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Elections &amp; polls</h1>
-          <p className="mt-1 text-sm text-slate-600">
+          <div className="flex items-start gap-2"><h1 className="text-2xl font-bold tracking-tight text-slate-900">Elections &amp; polls</h1><HelpTip label="Election list">Each card shows its status, ballot type, and voting window. Draft elections can still be configured; launching locks their setup.</HelpTip></div>          <p className="mt-1 text-sm text-slate-600">
             {list.length} {list.length === 1 ? 'election' : 'elections'} available
           </p>
         </div>

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { CountryPhoneInput } from './CountryPhoneInput';
 import { PinCodeInput } from './PinCodeInput';
+import { HelpTip } from './HelpTip';
 
 type Participant = 'voter' | 'nominator' | 'contestant';
 type Method = 'email' | 'phone' | 'membership_number';
@@ -49,7 +50,7 @@ export function MembershipVerification({
 
   const label = method === 'membership_number' ? 'Membership number' : method === 'email' ? 'Registered email' : 'Registered phone';
   return <section className="card mt-6 space-y-4" aria-labelledby="member-verification-title">
-    <div><h2 id="member-verification-title" className="text-lg font-bold">Verify your membership</h2><p className="hint mt-1">Use the contact details registered with your membership record.</p></div>
+    <div><div className="flex items-center gap-2"><h2 id="member-verification-title" className="text-lg font-bold">Verify your membership</h2><HelpTip label="Membership verification">Enter the membership number or registered contact selected for this election. Phone confirmation uses either a one-time code or an exact phone-number match, according to the election setting.</HelpTip></div><p className="hint mt-1">Use the details registered with your membership record.</p></div>
     {mode === 'credential' ? <form onSubmit={start} className="form-stack">
       <label className="block"><span className="label">{label}</span><input className="input" required maxLength={method === 'membership_number' ? maxLength : 254} value={credential} onChange={(e) => setCredential(e.target.value)} autoComplete={method === 'email' ? 'email' : method === 'phone' ? 'tel' : 'off'} inputMode={method === 'membership_number' && numberFormat === 'numeric' ? 'numeric' : undefined}/></label>
       <button className="btn btn-primary w-full" type="submit" disabled={busy}>{busy ? 'Checking…' : 'Continue'}</button>

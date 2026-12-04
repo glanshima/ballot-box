@@ -6,6 +6,7 @@ import { deleteOption, moveOption, saveOption } from '@/lib/actions/options';
 import { requireElectionPage } from '@/lib/authz';
 import { getOptions } from '@/lib/db/queries';
 import type { Election, Option } from '@/lib/db/schema';
+import { HelpTip } from '@/components/HelpTip';
 
 export const metadata = { title: 'Options' };
 
@@ -81,6 +82,7 @@ export default async function OptionsTab({ params }: { params: Promise<{ id: str
 
   return (
     <div className="space-y-6">
+      <div className="flex items-start gap-2"><h2 className="text-lg font-bold">{election.type === 'candidate' ? 'Candidates and positions' : 'Poll choices'}</h2><HelpTip label="Ballot options">Add and edit options while the election is a draft. Candidate options can include a position, image, and manifesto; voters see candidates grouped by position. Poll choices use their description as supporting text. The up and down controls change display order; required candidate images must be uploaded before launch.</HelpTip></div>
       {locked && (
         <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
           This election is locked: options can no longer be changed.

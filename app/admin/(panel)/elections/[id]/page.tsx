@@ -8,6 +8,7 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { saveElectionSection, launchElection, closeElection, publishElection, deleteElection } from '@/lib/actions/elections';
 import { isSuper, requireElectionPage } from '@/lib/authz';
 import { appUrl } from '@/lib/env';
+import { HelpTip } from '@/components/HelpTip';
 
 export const metadata = { title: 'Election details' };
 
@@ -36,7 +37,7 @@ export default async function Details({ params, searchParams }: { params: Promis
     <SectionNav branding={superAdmin || draft} danger={superAdmin && draft} />
 
     <section id="status" className="card scroll-mt-36">
-      <h2 className="mb-3 text-lg font-bold">Election status</h2>
+      <div className="mb-3 flex items-center gap-2"><h2 className="text-lg font-bold">Election status</h2><HelpTip label="Election lifecycle">Draft elections can be configured. Launch locks setup and opens voting at the scheduled time; closing ends voting, and publishing makes the final results available according to the public-results setting.</HelpTip></div>
       <ol className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Election lifecycle">
         {LIFECYCLE.map((step) => <li key={step.key} aria-current={step.key === election.status ? 'step' : undefined} className={`rounded-control border px-3 py-2 text-sm font-semibold ${step.key === election.status ? 'border-indigo-700 bg-indigo-50 text-indigo-950' : 'border-slate-200 bg-white text-slate-600'}`}><StatusBadge value={step.key} /></li>)}
       </ol>
@@ -47,7 +48,7 @@ export default async function Details({ params, searchParams }: { params: Promis
     </section>
 
     <section id="basics" className="card scroll-mt-36">
-      <h2 className="mb-1 text-lg font-bold">Basics</h2><p className="mb-4 text-sm text-slate-600">Set the election name and the kind of ballot.</p>
+      <div className="mb-1 flex items-center gap-2"><h2 className="text-lg font-bold">Basics</h2><HelpTip label="Election basics">The title and ballot type identify the election. Candidate elections group options by position; polls present options as choices.</HelpTip></div><p className="mb-4 text-sm text-slate-600">Set the election name and the kind of ballot.</p>
       {draft ? <ActionForm action={saveElectionSection.bind(null, id, 'basics')} className="form-stack" submitLabel="Save basics" submitClass="btn btn-primary w-full sm:w-auto">
         <div><label htmlFor="title" className="label">Election title *</label><input id="title" name="title" className="input" required minLength={3} maxLength={200} defaultValue={election.title} /></div>
         <div><label htmlFor="description" className="label">Description</label><textarea id="description" name="description" className="input" rows={3} maxLength={5000} defaultValue={election.description ?? ''} /></div>
@@ -57,14 +58,14 @@ export default async function Details({ params, searchParams }: { params: Promis
     </section>
 
     <section id="schedule" className="card scroll-mt-36">
-      <h2 className="mb-1 text-lg font-bold">Schedule</h2><p className="mb-4 text-sm text-slate-600">Times use your browser’s local time zone.</p>
+      <div className="mb-1 flex items-center gap-2"><h2 className="text-lg font-bold">Schedule</h2><HelpTip label="Election schedule">Voting opens and closes at the saved times. While voting is open, the closing time can only be extended; other schedule changes are locked.</HelpTip></div><p className="mb-4 text-sm text-slate-600">Times use your browser’s local time zone.</p>
       {draft ? <ActionForm action={saveElectionSection.bind(null, id, 'schedule')} className="form-stack" submitLabel="Save schedule" submitClass="btn btn-primary w-full sm:w-auto"><div className="grid gap-4 sm:grid-cols-2"><DateTimeField name="opensAt" label="Voting opens" required defaultValue={iso(election.opensAt)} /><DateTimeField name="closesAt" label="Voting closes" required defaultValue={iso(election.closesAt)} /></div></ActionForm>
         : open ? <ActionForm action={saveElectionSection.bind(null, id, 'schedule')} className="form-stack" submitLabel="Extend closing time" submitClass="btn btn-primary w-full sm:w-auto"><p className="text-sm">Opening time: {election.opensAt.toLocaleString()}</p><DateTimeField name="closesAt" label="New closing time" required defaultValue={iso(election.closesAt)} /></ActionForm>
           : <p className="text-sm">Voting ran from {election.opensAt.toLocaleString()} to {election.closesAt.toLocaleString()}.</p>}
     </section>
 
     <details id="nominations" className="card scroll-mt-36" open={section === 'nominations'}>
-      <summary className="cursor-pointer list-none text-lg font-bold">Nominations form <span className="ml-2 text-sm font-normal text-slate-600">{election.nominationsEnabled ? `Enabled · ${election.nominationPositions.length} position(s)` : 'Disabled'}</span></summary>
+      <summary className="flex cursor-pointer list-none items-center gap-2 text-lg font-bold">Nominations form <HelpTip label="Nominations form">Candidate nomination settings control who may submit, the eligible positions, nominator limits, evidence requirements, and consent-link expiry. Poll suggestions are reviewed before they become ballot choices.</HelpTip><span className="ml-1 text-sm font-normal text-slate-600">{election.nominationsEnabled ? `Enabled · ${election.nominationPositions.length} position(s)` : 'Disabled'}</span></summary>
       <p className="mb-4 mt-2 text-sm text-slate-600">Configure who can nominate and what appears on the public form.</p>
       {draft ? <ActionForm action={saveElectionSection.bind(null, id, 'nominations')} className="form-stack" submitLabel="Save nominations" submitClass="btn btn-primary w-full sm:w-auto">
         <label className="field-row"><span className="text-sm font-semibold">Accept nominations or poll suggestions</span><input className="h-5 w-5 accent-indigo-700" type="checkbox" name="nominationsEnabled" defaultChecked={election.nominationsEnabled} /></label>
@@ -77,7 +78,7 @@ export default async function Details({ params, searchParams }: { params: Promis
     </details>
 
     {(superAdmin || draft) && <details id="branding" className="card scroll-mt-36" open={section === 'branding'}>
-      <summary className="cursor-pointer list-none text-lg font-bold">Branding <span className="ml-2 text-sm font-normal text-slate-600">{election.brandingOrgName || (election.brandingMode === 'none' ? 'Not set' : election.brandingMode)}</span></summary>
+      <summary className="flex cursor-pointer list-none items-center gap-2 text-lg font-bold">Branding <HelpTip label="Election branding">Branding is shown on public nomination and voter pages and included in supported election reports. The selected layout determines whether the page uses a banner, logos, or a letterhead.</HelpTip><span className="ml-1 text-sm font-normal text-slate-600">{election.brandingOrgName || (election.brandingMode === 'none' ? 'Not set' : election.brandingMode)}</span></summary>
       <p className="mb-4 mt-2 text-sm text-slate-600">Brand nomination forms, voter pages, and exported reports.</p><ElectionBrandingForm election={election} />
     </details>}
 

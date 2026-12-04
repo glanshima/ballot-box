@@ -1,6 +1,7 @@
 import type { Election } from '@/lib/db/schema';
 import { DateTimeField } from './DateTimeField';
 import { PositionsPicker } from './PositionsPicker';
+import { HelpTip } from './HelpTip';
 
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
 
@@ -25,7 +26,7 @@ export function ElectionFields({ election, mode = 'full', canSetLive }: {
       </div>
       <div className="grid gap-5 sm:grid-cols-2">
         <div>
-          <label htmlFor="type" className="label">Type *</label>
+          <div className="mb-1.5 flex items-center gap-2"><label htmlFor="type" className="label mb-0">Type *</label><HelpTip label="Election type">Candidate elections group candidates by position. Polls collect choices for one question and do not use candidate positions.</HelpTip></div>
           <select id="type" name="type" className="input" defaultValue={election?.type ?? 'candidate'} disabled={locked}>
             <option value="candidate">Candidate election (people running for positions)</option>
             <option value="poll">Poll (any other question)</option>
@@ -38,14 +39,18 @@ export function ElectionFields({ election, mode = 'full', canSetLive }: {
           </label>
         </div>
       </div>
-      <div className="grid gap-5 sm:grid-cols-2">
+      <div>
+        <div className="mb-2 flex items-center gap-2"><p className="text-sm font-semibold text-slate-800">Voting window</p><HelpTip label="Voting window">Voters can cast ballots only between these dates. When an election is open, its closing time may be extended.</HelpTip></div>
+        <div className="grid gap-5 sm:grid-cols-2">
         <DateTimeField name="opensAt" label="Voting opens *" required defaultValue={iso(election?.opensAt)} disabled={locked} />
         {/* closing time stays editable while open (extension only) */}
         <DateTimeField name="closesAt" label="Voting closes *" required defaultValue={iso(election?.closesAt)} disabled={mode === 'readonly'} />
+        </div>
       </div>
 
       <fieldset className="space-y-4 rounded-lg border border-slate-200 p-4" disabled={locked}>
         <legend className="px-1 text-sm font-semibold">Public form</legend>
+        <HelpTip label="Public forms">The public form can collect candidate nominations or poll suggestions until the configured deadline. Candidate nominations may use self-submission or verified-member nominators.</HelpTip>
         <label className="flex min-h-11 items-center gap-3 text-sm">
           <input type="checkbox" name="nominationsEnabled" defaultChecked={election?.nominationsEnabled} className="h-5 w-5 accent-indigo-700" />
           Accept nominations or poll suggestions while the election is a draft
@@ -93,10 +98,13 @@ export function ElectionFields({ election, mode = 'full', canSetLive }: {
       </fieldset>
 
       {canSetLive && (
+        <div>
         <label className="flex min-h-11 items-center gap-3 text-sm">
           <input type="checkbox" name="liveResults" defaultChecked={election?.liveResults} disabled={locked} className="h-5 w-5 accent-indigo-700" />
           Allow admins to see live results while voting is open
         </label>
+        <HelpTip label="Live results">When enabled, election admins can see results while voting is open. It does not make live results public.</HelpTip>
+        </div>
       )}
     </div>
   );

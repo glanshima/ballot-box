@@ -8,6 +8,7 @@ import { requireElectionPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
 import { voters } from '@/lib/db/schema';
 import { outboxStats } from '@/lib/messaging/outbox';
+import { HelpTip } from '@/components/HelpTip';
 
 export const metadata = { title: 'Invitations' };
 export const maxDuration = 60; // a batch of emails is sent sequentially (provider rate limit)
@@ -41,7 +42,7 @@ export default async function InvitationsTab({ params }: { params: Promise<{ id:
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <section className="card">
-            <h2 className="mb-1 font-bold text-slate-900">Send invitations by email</h2>
+            <div className="mb-1 flex items-center gap-2"><h2 className="font-bold text-slate-900">Send invitations by email</h2><HelpTip label="Invitation batches">A batch sends invitations to voters still waiting or whose previous message failed. Choose a batch size up to 50; messages are queued and sent using the configured email provider.</HelpTip></div>
             <p className="mb-4 text-sm text-slate-600">
               Sends in batches so you stay within the email free tier.{' '}
               <strong className="font-semibold text-slate-900">{waiting}</strong> voter(s) waiting.
@@ -55,7 +56,7 @@ export default async function InvitationsTab({ params }: { params: Promise<{ id:
           </section>
 
           <section className="card">
-            <h2 className="mb-1 font-bold text-slate-900">Export links as CSV</h2>
+            <div className="mb-1 flex items-center gap-2"><h2 className="font-bold text-slate-900">Export links as CSV</h2><HelpTip label="Export voting links">The export creates fresh personal links for the selected voters. Re-issuing a link invalidates that voter’s previously sent link; the warning above remains the authoritative notice.</HelpTip></div>
             <p className="mb-4 text-sm text-slate-600">
               Fallback when email is limited. Exporting generates <strong>new</strong> links; any link previously sent to those voters stops working.
             </p>

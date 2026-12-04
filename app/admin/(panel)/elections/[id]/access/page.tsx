@@ -19,6 +19,7 @@ import { admins, electionAdmins, voters } from '@/lib/db/schema';
 import { canDistributeCodes } from '@/lib/grants';
 import { availableChannels, CHANNEL_LABEL, DEFAULT_MULTICHANNEL_ORDER, planDelivery, presetOf } from '@/lib/messaging/channels';
 import type { Channel } from '@/lib/messaging/types';
+import { HelpTip } from '@/components/HelpTip';
 
 export const metadata = { title: 'Access' };
 
@@ -48,7 +49,7 @@ export default async function AccessTab({ params }: { params: Promise<{ id: stri
   return (
     <div className="space-y-6">
       <section className="card">
-        <h2 className="mb-1 font-bold text-slate-900">Delivery channels</h2>
+        <div className="mb-1 flex items-center gap-2"><h2 className="font-bold text-slate-900">Delivery channels</h2><HelpTip label="Delivery and voter PIN settings">A voter receives one message using the first configured channel with an address. OTP enables code verification on shared voting links; pre-election PIN setup lets verified voters create a private PIN, which admins cannot view. PIN length and character rules apply to this election.</HelpTip></div>
         <p className="mb-3 text-sm text-slate-700">Each voter gets exactly one message, on the first channel (in priority order) they have an address for. {plan.unreachable} voter(s) currently unreachable; worst case {plan.worstCaseMessages} message(s) if every channel fails.</p>
         {avail.length === 0 && <p className="mb-3 rounded bg-amber-50 p-3 text-sm text-amber-900">No provider is configured. Set the provider environment variables first.</p>}
         {draft ? (
@@ -80,7 +81,7 @@ export default async function AccessTab({ params }: { params: Promise<{ id: stri
       </section>
 
       <section className="card">
-        <h2 className="mb-1 font-bold text-slate-900">Shared voting link</h2>
+        <div className="mb-1 flex items-center gap-2"><h2 className="font-bold text-slate-900">Shared voting link</h2><HelpTip label="Shared voting link">One link is shared among voters; each voter still verifies with the election’s allowed method. Rotating the link invalidates the old link and all active sessions, as the confirmation states.</HelpTip></div>
         {!superUser ? (
           <p className="text-sm text-slate-700">{election.sharedVotingEnabled ? 'Shared voting is enabled for this election. The link is managed by a super admin.' : 'Shared voting is off.'}</p>
         ) : sharedUrl ? (
@@ -106,7 +107,7 @@ export default async function AccessTab({ params }: { params: Promise<{ id: stri
       </section>
 
       <section className="card">
-        <h2 className="mb-1 font-bold text-slate-900">Access codes</h2>
+        <div className="mb-1 flex items-center gap-2"><h2 className="font-bold text-slate-900">Access codes</h2><HelpTip label="Access codes and blind delivery">Codes are stored as hashes and can be shown only when first generated for download. Blind mode sends newly generated codes directly to voters, so admins cannot view or export them; regenerating codes replaces previous codes.</HelpTip></div>
         <p className="mb-3 text-sm text-slate-700">{withCode} of {list.length} voter(s) have a code. Codes are hashed; they are shown once and can never be exported again.</p>
         {election.blindCodeDelivery ? (
           <p className="mb-3 rounded bg-indigo-50 p-3 text-sm text-indigo-950">Blind distribution is on: codes are generated and sent directly to voters. Nobody can see or export them.</p>
@@ -138,7 +139,7 @@ export default async function AccessTab({ params }: { params: Promise<{ id: stri
         )}
         {superUser && (
           <div className="mt-4 border-t pt-3">
-            <h3 className="mb-2 text-sm font-semibold">Who may distribute codes</h3>
+            <div className="mb-2 flex items-center gap-2"><h3 className="text-sm font-semibold">Who may distribute codes</h3><HelpTip label="Code distribution permission">This permission allows an assigned election manager to distribute access codes for this election. It does not grant access to other elections.</HelpTip></div>
             {managers.length === 0 ? <p className="text-sm text-slate-600">Assign managers on the Admins tab first.</p> : managers.map((m) => (
               <div key={m.id} className="flex items-center justify-between gap-3 py-1 text-sm">
                 <span>{m.name} <span className="text-slate-600">({m.email})</span></span>
@@ -150,7 +151,7 @@ export default async function AccessTab({ params }: { params: Promise<{ id: stri
       </section>
 
       <section className="card">
-        <h2 className="mb-1 font-bold text-slate-900">Voting location</h2>
+        <div className="mb-1 flex items-center gap-2"><h2 className="font-bold text-slate-900">Voting location</h2><HelpTip label="Venue and location checks">Venue-only voting requires voters to confirm presence using the rotating QR code shown on the venue screen. The optional geofence checks their current location for this request; the app does not store it.</HelpTip></div>
         {draft ? (
           <ActionForm action={saveVenue.bind(null, id)} submitLabel="Save venue settings" className="space-y-3">
             <label className="flex items-center gap-2 text-sm"><input type="radio" name="votingLocation" value="anywhere" defaultChecked={election.votingLocation === 'anywhere'} /> Anywhere</label>

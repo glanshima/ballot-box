@@ -9,6 +9,7 @@ import { requireElectionPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
 import { voters } from '@/lib/db/schema';
 import { getEnv } from '@/lib/env';
+import { HelpTip } from '@/components/HelpTip';
 
 export const metadata = { title: 'Voters' };
 
@@ -41,11 +42,11 @@ export default async function VotersTab({ params }: { params: Promise<{ id: stri
       {draft ? (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <section className="card">
-            <h2 className="mb-3 font-bold text-slate-900">Import voters from CSV</h2>
+            <div className="mb-3 flex items-center gap-2"><h2 className="font-bold text-slate-900">Import voters from CSV</h2><HelpTip label="Voter CSV import">Choose the default country code for phone numbers without an international prefix. Preview checks and deduplicates the rows; only valid new voters are imported.</HelpTip></div>
             <VoterImport electionId={id} defaultCountryCode={getEnv().DEFAULT_COUNTRY_CALLING_CODE ?? '234'} />
           </section>
           <section className="card">
-            <h2 className="mb-3 font-bold text-slate-900">Add a single voter</h2>
+            <div className="mb-3 flex items-center gap-2"><h2 className="font-bold text-slate-900">Add a single voter</h2><HelpTip label="Add one voter">Enter at least an email address or phone number. The phone country selector formats local numbers into an international number for matching and delivery.</HelpTip></div>
             <ActionForm action={addVoter.bind(null, id)} className="form-stack" submitLabel="Add voter" submitClass="btn btn-primary w-full sm:w-auto" resetOnSuccess>
               <div>
                 <label className="label">Email</label>

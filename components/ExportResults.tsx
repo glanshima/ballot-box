@@ -1,8 +1,8 @@
-'use client';
+'use client';
 
 import { useState } from 'react';
 import { CopyButton } from './CopyButton';
-
+import { HelpTip } from './HelpTip';
 /** Downloads the results CSV and shows the SHA-256 the server computed over those exact bytes. */
 export function ExportResults({ electionId }: { electionId: string }) {
   const [hash, setHash] = useState<string | null>(null);
@@ -32,8 +32,7 @@ export function ExportResults({ electionId }: { electionId: string }) {
 
   return (
     <div className="card">
-      <h2 className="font-bold text-slate-900">Export results</h2>
-      <p className="hint mb-3">
+      <div className="flex items-center gap-2"><h2 className="font-bold text-slate-900">Export results</h2><HelpTip label="Results exports">The CSV contains option vote totals, percentages, outcomes, abstentions, and turnout; its SHA-256 hash is recorded in the audit log and shown here. The PDF includes turnout, tallies, integrity reconciliation, and the same results hash.</HelpTip></div>      <p className="hint mb-3">
         The SHA-256 hash is also stored in the audit log. The PDF includes turnout, tallies, the integrity check and the same
         results hash. Re-hash the downloaded file to verify it is unchanged.
       </p>

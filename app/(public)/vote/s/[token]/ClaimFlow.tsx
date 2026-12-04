@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { MemberPinSetup } from './MemberPinSetup';
 import { VoterHeader, type VoterBranding } from '@/components/VoterHeader';
+import { HelpTip } from '@/components/HelpTip';
 import { PinCodeInput } from '@/components/PinCodeInput';
 
 type Channel = 'email' | 'sms' | 'whatsapp';
@@ -106,7 +107,7 @@ export function ClaimFlow({ token, title, venueNotice, setupBeforeOpen = false, 
         ))}
       </ol>
       <div className="card">
-        <h1 className="text-xl font-bold text-indigo-950">{setupBeforeOpen ? 'Get ready to vote' : 'Access your ballot'}</h1>
+        <div className="flex items-center gap-2"><h1 className="text-xl font-bold text-indigo-950">{setupBeforeOpen ? 'Get ready to vote' : 'Access your ballot'}</h1><HelpTip label="PIN and ballot access">Your PIN is stored as a secure hash and is not visible to election administrators. For pre-election setup, set it once and return to this same link when voting opens; you can change it after verifying your registered contact.</HelpTip></div>
         {setupBeforeOpen && <p className="mt-2 rounded bg-indigo-50 p-3 text-sm text-indigo-950">Set up your private {pinLength}-character PIN once. If it is already set, verify your registered contact and we&apos;ll remind you when to come back. The ballot and candidate choices stay hidden until voting opens.</p>}
         {venueNotice && <p className="notice mt-2 text-sm text-amber-800">This election is voting at the venue. Scan the code on the screen first.</p>}
 

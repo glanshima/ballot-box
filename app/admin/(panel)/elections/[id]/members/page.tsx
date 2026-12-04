@@ -9,6 +9,7 @@ import { maskPhone } from '@/lib/membership/identity';
 import { CountryPhoneInput } from '@/components/CountryPhoneInput';
 import { MembershipVoterBulkAdd } from '@/components/MembershipVoterBulkAdd';
 import { getEnv } from '@/lib/env';
+import { HelpTip } from '@/components/HelpTip';
 
 const roleLabels: Record<(typeof ELECTION_MEMBERSHIP_ROLES)[number], string> = {
   register_viewer: 'View register',
@@ -58,16 +59,16 @@ export default async function MembersTab({ params, searchParams }: {
     </nav>
     {section === 'register' && <>
     <section className="card">
-      <h2 className="text-lg font-bold">Membership register</h2>
-      <p className="hint mt-1">This register belongs to this election. Membership numbers are encrypted at rest and unique within this election.</p>
+      <div className="flex items-center gap-2"><h2 className="text-lg font-bold">Membership register</h2><HelpTip label="Membership register">Membership numbers are encrypted at rest and unique within this election. The register is editable before launch and frozen afterward; phone numbers are masked in the list.</HelpTip></div>
+      <p className="hint mt-1">Search the election register by member name or membership number, then review the member’s status and masked phone number.</p>
       <p className="mt-2 text-sm">Status: <strong>{election.status === 'draft' ? 'Editable before launch' : 'Frozen after launch'}</strong></p>
     </section>
 
     </>}
 
     {section === 'rules' && canConfigure && <section className="card space-y-4">
-      <h2 className="text-lg font-bold">Verification and eligibility settings</h2>
-      <p className="hint">Choose each participant’s method independently. Membership-number verification always checks the registered phone; select whether to send an OTP or ask for the full number.</p>
+      <div className="flex items-center gap-2"><h2 className="text-lg font-bold">Verification and eligibility settings</h2><HelpTip label="Verification and eligibility">Choose independent verification methods for voters, nominators, and contestants. Membership-number checks also confirm the registered phone, either with an OTP or by matching the full number; eligibility requirements are shown for acknowledgment and reviewed by admins.</HelpTip></div>
+      <p className="hint">These verification and eligibility rules apply only to this election and can be changed while it is a draft.</p>
       <ActionForm action={saveMembershipSettings.bind(null, id)} submitLabel="Save settings">
         <div className="grid gap-4 md:grid-cols-3">
           {([
@@ -96,8 +97,8 @@ export default async function MembersTab({ params, searchParams }: {
 
     {canView ? <>
       {section === 'import' && canManage && election.status === 'draft' && <div className="grid gap-6 lg:grid-cols-2">
-        <section className="card"><h2 className="mb-3 font-bold">Import membership records</h2><MembershipImport electionId={id} defaultCountryCode={getEnv().DEFAULT_COUNTRY_CALLING_CODE ?? '234'} /></section>
-        <section className="card"><h2 className="mb-3 font-bold">Add one member</h2>
+        <section className="card"><div className="mb-3 flex items-center gap-2"><h2 className="font-bold">Import membership records</h2><HelpTip label="Membership CSV import">The election’s configured membership-number format and maximum length are checked during preview and import. The downloadable template shows the expected columns.</HelpTip></div><MembershipImport electionId={id} defaultCountryCode={getEnv().DEFAULT_COUNTRY_CALLING_CODE ?? '234'} /></section>
+        <section className="card"><div className="mb-3 flex items-center gap-2"><h2 className="font-bold">Add one member</h2><HelpTip label="Add one member">The membership number must match this election’s configured format and length. A saved register record can later be linked to a voter.</HelpTip></div>
           <ActionForm action={addMembershipRecord.bind(null, id)} className="form-stack" submitLabel="Add member" submitClass="btn btn-primary w-full sm:w-auto" resetOnSuccess>
             <div><label className="label" htmlFor="membershipNumber">Membership number</label><input className="input" id="membershipNumber" name="membershipNumber" required maxLength={election.membershipNumberMaxLength} /></div>
             <div><label className="label" htmlFor="fullName">Full name</label><input className="input" id="fullName" name="fullName" required maxLength={200} /></div>
@@ -143,7 +144,7 @@ export default async function MembersTab({ params, searchParams }: {
     </> : section === 'register' ? <section className="card"><h2 className="font-bold">Register access is restricted</h2><p className="mt-2 text-sm">Ask the super admin to assign you a membership-register role for this election.</p></section> : null}
 
     {section === 'roles' && superAdmin && <section className="card space-y-4">
-      <h2 className="text-lg font-bold">Assistant manager roles</h2><p className="hint">Assign any combination of election-scoped membership roles to an assistant manager already assigned to this election.</p>
+      <div className="flex items-center gap-2"><h2 className="text-lg font-bold">Assistant manager roles</h2><HelpTip label="Membership roles">These roles grant access only to this election’s membership tools. Assign each role to an assistant manager already assigned to this election.</HelpTip></div><p className="hint">Assign any combination of election-scoped membership roles to an assistant manager already assigned to this election.</p>
       {adminIds.length === 0 ? <p className="text-sm">No assistant managers are assigned.</p> : assignedAdmins.filter((a, i) => adminIds.indexOf(a.id) === i).map((a) => <ActionForm key={a.id} action={assignMembershipRoles.bind(null, id)} className="border-t pt-3" submitLabel="Save roles">
         <input type="hidden" name="adminId" value={a.id}/><p className="mb-2 text-sm font-semibold">{a.name} · {a.email}</p>
         <div className="grid gap-2 sm:grid-cols-2">{ELECTION_MEMBERSHIP_ROLES.map((role) => <label key={role} className="flex items-start gap-2 text-sm"><input className="mt-1" type="checkbox" name="roles" value={role} defaultChecked={roleMap.get(a.id)?.includes(role)}/><span>{roleLabels[role]}</span></label>)}</div>

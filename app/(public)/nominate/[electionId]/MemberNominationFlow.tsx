@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { SignaturePad } from '@/components/SignaturePad';
 import { LocalTime } from '@/components/LocalTime';
 import { CountryPhoneInput } from '@/components/CountryPhoneInput';
+import { HelpTip } from '@/components/HelpTip';
 import { ProgressBar } from '@/components/ProgressBar';
 import { postFormWithProgress } from '@/lib/form-upload-progress';
 import {
@@ -359,7 +360,7 @@ export function MemberNominationFlow({
         </ul>
       </details>
 
-      <section className="space-y-4"><h2 className="text-lg font-bold">Your proof</h2>
+      <section className="space-y-4"><div className="flex items-center gap-2"><h2 className="text-lg font-bold">Your proof</h2><HelpTip label="Member nomination evidence">Proof and signatures are for organiser review. The nominee’s photo and approved bio may be shown to voters if the candidacy is approved.</HelpTip></div>
       <div>
         <label htmlFor="proof" className="label">Proof of membership (optional)</label>
         <input

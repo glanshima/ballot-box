@@ -7,6 +7,7 @@ import { elections, nominees } from '@/lib/db/schema';
 import { checkLimit, getClientIp } from '@/lib/ratelimit';
 import { hashToken, TOKEN_REGEX } from '@/lib/tokens';
 import { ConsentForm } from './ConsentForm';
+import { HelpTip } from '@/components/HelpTip';
 import { MembershipVerification } from '@/components/MembershipVerification';
 import { readMembershipSession } from '@/lib/membership/session';
 import { sessionMember } from '@/lib/nominations/member';
@@ -115,7 +116,7 @@ export default async function ConsentPage({ params, searchParams }: { params: Pr
 
   return (
     <main className="mx-auto max-w-xl px-4 py-8">
-      <h1 className="text-2xl font-bold">Consent to nomination</h1>
+      <div className="flex items-center gap-2"><h1 className="text-2xl font-bold">Consent to nomination</h1><HelpTip label="Candidate consent">Review the nomination and confirm whether you accept it. You can add a short bio that may be shown to voters if organisers approve your candidacy; consent does not itself add you to the ballot.</HelpTip></div>
       <p className="mt-1 text-slate-700">{row.electionTitle}</p>
       <p className="mt-1 text-sm text-slate-600">
         You are listed as <span className="font-semibold text-slate-900">{row.fullName}</span>

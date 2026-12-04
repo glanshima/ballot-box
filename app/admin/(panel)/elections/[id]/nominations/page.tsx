@@ -11,6 +11,7 @@ import { isSuper, requireElectionPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
 import { nominationAttachments, nominations, nominees, nominators, type Election, type Nominee } from '@/lib/db/schema';
 import { appUrl } from '@/lib/env';
+import { HelpTip } from '@/components/HelpTip';
 import {
   canApproveConsent,
   canRejectNominee,
@@ -84,6 +85,7 @@ function MemberNominations({
 
   return (
     <div className="space-y-4">
+      <div className="flex items-center gap-2"><h2 className="font-bold">Member nominations</h2><HelpTip label="Member nomination review">Verified members nominate candidates and confirm the candidate’s details. Once the minimum number of nominators is reached, send the candidate a consent link; after they accept, an admin reviews and approves them onto the ballot.</HelpTip></div>
       <ExportPdfCard electionId={election.id} />
       {election.nominationsEnabled ? (
         <div className="card flex flex-wrap items-center justify-between gap-2 !py-3">
@@ -308,6 +310,7 @@ export default async function NominationsTab({ params }: { params: Promise<{ id:
 
   return (
     <div className="space-y-4">
+      <div className="flex items-center gap-2"><h2 className="font-bold">Nominations</h2><HelpTip label="Nomination review">Review submitted candidate details and evidence here. Approved nominations are added as ballot candidates; the candidate’s private email is not shown to voters.</HelpTip></div>
       <ExportPdfCard electionId={election.id} />
       {election.nominationsEnabled ? (
         <div className="card flex flex-wrap items-center justify-between gap-2 !py-3">
