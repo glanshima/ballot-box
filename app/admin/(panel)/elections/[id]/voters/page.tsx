@@ -46,7 +46,7 @@ export default async function VotersTab({ params }: { params: Promise<{ id: stri
           </section>
           <section className="card">
             <h2 className="mb-3 font-bold text-slate-900">Add a single voter</h2>
-            <ActionForm action={addVoter.bind(null, id)} className="space-y-3.5" submitLabel="Add voter" resetOnSuccess>
+            <ActionForm action={addVoter.bind(null, id)} className="form-stack" submitLabel="Add voter" submitClass="btn btn-primary w-full sm:w-auto" resetOnSuccess>
               <div>
                 <label className="label">Email</label>
                 <input name="email" type="email" className="input" />
@@ -67,12 +67,12 @@ export default async function VotersTab({ params }: { params: Promise<{ id: stri
         </p>
       )}
 
-      <section className="card overflow-x-auto">
+      <section className="card">
         <h2 className="mb-3 font-bold text-slate-900">Voter list ({list.length})</h2>
         {list.length === 0 ? (
           <p className="text-sm text-slate-600">No voters added yet.</p>
         ) : (
-          <table className="w-full min-w-[32rem] text-left text-sm">
+          <table className="stack-table text-left">
             <thead>
               <tr className="border-b border-slate-200 text-xs font-semibold uppercase tracking-wider text-slate-500">
                 <th className="py-2.5 pr-3">Email</th>
@@ -85,10 +85,10 @@ export default async function VotersTab({ params }: { params: Promise<{ id: stri
             <tbody className="divide-y divide-slate-100">
               {list.map((v) => (
                 <tr key={v.id} className="hover:bg-slate-50/70">
-                  <td className="py-2.5 pr-3 break-all font-medium text-slate-900">{v.email ?? v.phone}</td>
-                  <td className="py-2.5 pr-3 text-slate-600">{v.name ?? '—'}</td>
-                  <td className="py-2.5 pr-3"><StatusBadge value={v.inviteStatus} /></td>
-                  <td className="py-2.5 pr-3">
+                  <td data-label="Email or phone" className="break-all font-medium text-slate-900">{v.email ?? v.phone}</td>
+                  <td data-label="Name" className="text-slate-600">{v.name ?? '—'}</td>
+                  <td data-label="Invitation"><StatusBadge value={v.inviteStatus} /></td>
+                  <td data-label="Voted">
                     {v.hasVoted ? (
                       <span className="font-semibold text-emerald-700">Yes</span>
                     ) : (
@@ -96,7 +96,7 @@ export default async function VotersTab({ params }: { params: Promise<{ id: stri
                     )}
                   </td>
                   {draft && (
-                    <td className="py-1.5 text-right">
+                    <td data-label="Actions" className="text-right">
                       <ActionForm
                         action={removeVoter.bind(null, id, v.id)}
                         submitLabel="Remove"

@@ -15,6 +15,7 @@ import { admins, electionAdmins, elections, nominations, options, voters } from 
 import { assertDraft, launchProblems } from '@/lib/election-rules';
 import { candidateEmails, revokeCodeGrants } from '@/lib/grants';
 import { dateSchema, electionSchema } from '@/lib/validators';
+import { z } from 'zod';
 
 function electionInput(fd: FormData) {
   const positions = (getStr(fd, 'nominationPositions') ?? '')
@@ -239,6 +240,71 @@ export async function updateElection(electionId: string, _p: ActionState, fd: Fo
     await logAudit({ actor: user.email, action: 'election.update', electionId, meta: { title: v.title } });
     refresh(electionId);
     return 'Saved.';
+  });
+}
+
+/** Independent saves for the Details sections; each section validates and writes only its own fields. */
+export async function saveElectionSection(electionId: string, section: 'basics' | 'schedule' | 'nominations', _p: ActionState, fd: FormData) {
+  return run(async () => {
+    const { user, election } = await requireElectionAction(electionId);
+    const db = getDb();
+    if (section === 'schedule' && election.status === 'open') {
+      const closesAt = dateSchema.parse(getStr(fd, 'closesAt'));
+      if (closesAt <= election.closesAt) throw new AppError('While voting is open you can only extend the closing time.');
+      await db.batch([
+        db.update(elections).set({ closesAt }).where(eq(elections.id, electionId)),
+        db.update(voters).set({ tokenExpiresAt: closesAt }).where(and(eq(voters.electionId, electionId), eq(voters.hasVoted, false))),
+      ]);
+      await logAudit({ actor: user.email, action: 'election.extend_close', electionId, meta: { from: election.closesAt.toISOString(), to: closesAt.toISOString() } });
+      refresh(electionId);
+      return 'Closing time extended.';
+    }
+    assertDraft(election);
+
+    if (section === 'basics') {
+      const data = z.object({
+        title: z.string().trim().min(3, 'Title must be at least 3 characters.').max(200),
+        description: z.string().trim().max(5000).optional(),
+        type: z.enum(['candidate', 'poll']),
+        requireImages: z.boolean(),
+        liveResults: z.boolean().optional(),
+      }).strict().parse({
+        title: getStr(fd, 'title'), description: getStr(fd, 'description'), type: getStr(fd, 'type'),
+        requireImages: getBool(fd, 'requireImages'), liveResults: getBool(fd, 'liveResults'),
+      });
+      if (data.type !== election.type && (await getOptions(electionId)).length > 0) throw new AppError('Remove all options before changing the election type.');
+      await db.update(elections).set({ title: data.title, description: data.description || null, type: data.type, requireImages: data.type === 'candidate' && data.requireImages, ...(user.role === 'super_admin' ? { liveResults: data.liveResults ?? false } : {}) }).where(eq(elections.id, electionId));
+      await logAudit({ actor: user.email, action: 'election.update_basics', electionId, meta: { title: data.title, type: data.type } });
+    } else if (section === 'schedule') {
+      const opensAt = dateSchema.parse(getStr(fd, 'opensAt'));
+      const closesAt = dateSchema.parse(getStr(fd, 'closesAt'));
+      if (closesAt <= opensAt) throw new AppError('Closing time must be after the opening time.');
+      await db.batch([
+        db.update(elections).set({ opensAt, closesAt }).where(eq(elections.id, electionId)),
+        db.update(voters).set({ tokenExpiresAt: closesAt }).where(and(eq(voters.electionId, electionId), eq(voters.hasVoted, false))),
+      ]);
+      await logAudit({ actor: user.email, action: 'election.update_schedule', electionId, meta: { opensAt: opensAt.toISOString(), closesAt: closesAt.toISOString() } });
+    } else {
+      const parseDate = (value: string | undefined) => value ? dateSchema.parse(value) : undefined;
+      const positions = [...new Set((getStr(fd, 'nominationPositions') ?? '').split(/[\n,]/).map((x) => x.trim()).filter(Boolean))];
+      const data = z.object({
+        nominationsEnabled: z.boolean(), nominationsCloseAt: z.date().optional(), nominationPositions: z.array(z.string().min(1).max(100)).max(30),
+        requirePurchaseEvidence: z.boolean(), nominationInstructions: z.string().trim().max(2000).optional(),
+        nominationMode: z.enum(['self', 'member']), minNominators: z.number().int().min(1).max(10), maxNominators: z.number().int().min(1).max(10),
+        consentHours: z.number().int().min(1).max(720), maxOptionSuggestions: z.number().int().min(1).max(50),
+      }).refine((v) => v.minNominators <= v.maxNominators, { message: 'Minimum nominators cannot exceed the maximum.' }).parse({
+        nominationsEnabled: getBool(fd, 'nominationsEnabled'), nominationsCloseAt: parseDate(getStr(fd, 'nominationsCloseAt')),
+        nominationPositions: election.type === 'candidate' ? positions : [], requirePurchaseEvidence: election.type === 'candidate' && getBool(fd, 'requirePurchaseEvidence'),
+        nominationInstructions: getStr(fd, 'nominationInstructions'), nominationMode: getStr(fd, 'nominationMode') === 'member' ? 'member' : 'self',
+        minNominators: Number(getStr(fd, 'minNominators') ?? 2), maxNominators: Number(getStr(fd, 'maxNominators') ?? 3),
+        consentHours: Number(getStr(fd, 'consentHours') ?? 72), maxOptionSuggestions: Number(getStr(fd, 'maxOptionSuggestions') ?? 10),
+      });
+      if (data.nominationsEnabled && data.nominationsCloseAt && data.nominationsCloseAt >= election.opensAt) throw new AppError('Nominations must close before voting opens.');
+      await db.update(elections).set({ ...data, nominationInstructions: data.nominationInstructions || null }).where(eq(elections.id, electionId));
+      await logAudit({ actor: user.email, action: 'election.update_nominations', electionId, meta: { enabled: data.nominationsEnabled, positions: data.nominationPositions.length } });
+    }
+    refresh(electionId);
+    return 'Section saved.';
   });
 }
 

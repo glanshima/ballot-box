@@ -197,7 +197,7 @@ export function SignaturePad({ onChange, disabled }: { onChange: (dataUrl: strin
         <p className="hint mt-0">
           {hasInk ? 'Signature captured. Use Clear to start again.' : 'Draw your signature above the line.'}
         </p>
-        <button type="button" className="btn btn-secondary btn-sm" onClick={clear} disabled={disabled || !hasInk}>
+        <button type="button" className="min-h-11 px-2 text-sm font-semibold text-indigo-700 underline disabled:opacity-50" onClick={clear} disabled={disabled || !hasInk}>
           Clear
         </button>
       </div>

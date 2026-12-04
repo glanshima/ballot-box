@@ -21,11 +21,11 @@ export default async function ElectionAdminsTab({ params }: { params: Promise<{ 
         Assigned admins can edit the title, times, options, nominations, voters and invitations while it is a draft. They can view results but cannot publish, hide or change them.
       </p>
       {all.length === 0 ? <p className="text-sm text-slate-700">No admins exist yet. Create them on the Admins page.</p> : (
-        <ActionForm action={setElectionAdmins.bind(null, id)} submitLabel="Save assignments">
+        <ActionForm action={setElectionAdmins.bind(null, id)} className="form-stack" submitLabel="Save assignments" submitClass="btn btn-primary sticky-bar w-full sm:w-auto">
           {all.map((a) => (
-            <label key={a.id} className="flex min-h-11 items-center gap-3 text-sm">
-              <input type="checkbox" name="adminIds" value={a.id} defaultChecked={assigned.has(a.id)} className="h-5 w-5 accent-indigo-700" />
-              {a.name} <span className="text-slate-600">({a.email}){a.isActive ? '' : ' · deactivated'}</span>
+            <label key={a.id} className="flex min-h-14 items-start gap-3 rounded-control border border-slate-200 p-3 text-sm sm:items-center">
+              <input type="checkbox" name="adminIds" value={a.id} defaultChecked={assigned.has(a.id)} className="mt-0.5 h-6 w-6 shrink-0 accent-indigo-700 sm:mt-0" />
+              <span className="min-w-0"><span className="block font-semibold text-slate-900">{a.name}{!a.isActive && <span className="ml-2 font-normal text-amber-800">Deactivated</span>}</span><span className="block break-all text-slate-600">{a.email}</span></span>
             </label>
           ))}
         </ActionForm>

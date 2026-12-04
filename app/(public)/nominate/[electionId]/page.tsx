@@ -70,8 +70,7 @@ export default async function NominatePage({ params, searchParams }: { params: P
   return (
     <main className="mx-auto w-full max-w-3xl px-4 py-8">
       <ElectionBrandingHeader election={e} />
-      <h1 className="text-center text-lg font-semibold">{e.title}</h1>
-      <p className="mt-1 text-center text-base font-semibold text-indigo-800">{poll ? 'Suggestion Form' : 'Nomination Form'}</p>
+      <h1 className="mt-1 text-center text-base font-semibold text-indigo-800">{poll ? 'Suggestion form' : 'Nomination form'}</h1>
       {poll ? (
         <p className="mt-2 text-sm text-slate-600">
           Only verified members can suggest items. A suggestion appears on the poll only after the organisers approve it.

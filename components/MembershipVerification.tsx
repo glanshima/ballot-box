@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { CountryPhoneInput } from './CountryPhoneInput';
+import { PinCodeInput } from './PinCodeInput';
 
 type Participant = 'voter' | 'nominator' | 'contestant';
 type Method = 'email' | 'phone' | 'membership_number';
@@ -49,19 +50,19 @@ export function MembershipVerification({
   const label = method === 'membership_number' ? 'Membership number' : method === 'email' ? 'Registered email' : 'Registered phone';
   return <section className="card mt-6 space-y-4" aria-labelledby="member-verification-title">
     <div><h2 id="member-verification-title" className="text-lg font-bold">Verify your membership</h2><p className="hint mt-1">Use the contact details registered with your membership record.</p></div>
-    {mode === 'credential' ? <form onSubmit={start} className="space-y-3">
+    {mode === 'credential' ? <form onSubmit={start} className="form-stack">
       <label className="block"><span className="label">{label}</span><input className="input" required maxLength={method === 'membership_number' ? maxLength : 254} value={credential} onChange={(e) => setCredential(e.target.value)} autoComplete={method === 'email' ? 'email' : method === 'phone' ? 'tel' : 'off'} inputMode={method === 'membership_number' && numberFormat === 'numeric' ? 'numeric' : undefined}/></label>
-      <button className="btn btn-primary" type="submit" disabled={busy}>{busy ? 'Checking…' : 'Continue'}</button>
-    </form> : <form onSubmit={complete} className="space-y-3">
+      <button className="btn btn-primary w-full" type="submit" disabled={busy}>{busy ? 'Checking…' : 'Continue'}</button>
+    </form> : <form onSubmit={complete} className="form-stack">
       {mode === 'match' ? <>
-        <p className="text-sm text-slate-700">Registered phone: <strong>{maskedPhone ?? '••••'}</strong></p>
-        <CountryPhoneInput label="Registered phone" onValueChange={setPhone} />
+        <p className="inline-flex min-h-11 w-fit items-center rounded-full border border-slate-300 bg-slate-50 px-4 text-sm text-slate-800">Registered phone <strong className="ml-2">{maskedPhone ?? '••••'}</strong></p>
+        <CountryPhoneInput label="Registered phone" onValueChange={setPhone} layout="stacked" />
       </> : <>
         <p className="text-sm text-slate-700">A six-digit code was sent to the registered contact{maskedPhone ? ` ending ${maskedPhone}` : ''}. It expires in 10 minutes.</p>
-        <label className="block"><span className="label">Verification code</span><input className="input" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={code} onChange={(e) => setCode(e.target.value)}/></label>
+        <label className="block"><span className="label">Verification code</span><PinCodeInput value={code} onChange={setCode} length={6} pattern="numeric" label="Verification code" autoComplete="one-time-code" /></label>
       </>}
-      <div className="flex flex-wrap gap-2"><button className="btn btn-primary" type="submit" disabled={busy}>{busy ? 'Verifying…' : 'Verify'}</button><button className="btn btn-secondary" type="button" disabled={busy} onClick={() => { setMode('credential'); setCode(''); setPhone(''); setError(null); }}>Start over</button></div>
+      <div className="space-y-1"><button className="btn btn-primary w-full" type="submit" disabled={busy}>{busy ? 'Verifying…' : 'Verify'}</button><button className="min-h-11 w-full text-sm font-semibold text-indigo-700 underline" type="button" disabled={busy} onClick={() => { setMode('credential'); setCode(''); setPhone(''); setError(null); }}>Start over</button></div>
     </form>}
-    {error && <p className="text-sm text-red-800" role="alert">{error}</p>}
+    {error && <p className="flex gap-2 rounded-control bg-red-50 px-3 py-2 text-sm text-red-900" role="alert" aria-live="polite"><span aria-hidden="true">!</span><span>{error}</span></p>}
   </section>;
 }

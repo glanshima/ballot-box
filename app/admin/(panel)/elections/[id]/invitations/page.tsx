@@ -82,9 +82,9 @@ export default async function InvitationsTab({ params }: { params: Promise<{ id:
         </a>
       </section>
 
-      <section className="card overflow-x-auto">
+      <section className="card">
         <h2 className="mb-3 font-bold text-slate-900">Per-voter status</h2>
-        <table className="w-full min-w-[30rem] text-left text-sm">
+        <table className="stack-table text-left">
           <thead>
             <tr className="border-b border-slate-200 text-xs font-semibold uppercase tracking-wider text-slate-500">
               <th className="py-2.5 pr-3">Email</th>
@@ -95,15 +95,15 @@ export default async function InvitationsTab({ params }: { params: Promise<{ id:
           <tbody className="divide-y divide-slate-100">
             {list.map((v) => (
               <tr key={v.id} className="hover:bg-slate-50/70">
-                <td className="py-2.5 pr-3 break-all font-medium text-slate-900">{v.email}</td>
-                <td className="py-2.5 pr-3">
+                <td data-label="Email" className="break-all font-medium text-slate-900">{v.email}</td>
+                <td data-label="Status">
                   {v.hasVoted ? (
                     <span className="badge bg-emerald-50 text-emerald-800 ring-1 ring-inset ring-emerald-200">Voted</span>
                   ) : (
                     <StatusBadge value={v.inviteStatus} />
                   )}
                 </td>
-                <td className="py-1.5 text-right">
+                <td data-label="Actions" className="text-right">
                   {can && !v.hasVoted && (
                     <ActionForm
                       action={resendInvitation.bind(null, id, v.id)}

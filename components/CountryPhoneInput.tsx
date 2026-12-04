@@ -22,9 +22,9 @@ function initialPhone(value: string, fallback: string) {
 }
 
 export function CountryPhoneInput({
-  id: suppliedId, name = 'phone', label, defaultValue = '', defaultCallingCode = '234', required = false, autoComplete = 'tel', onValueChange,
+  id: suppliedId, name = 'phone', label, defaultValue = '', defaultCallingCode = '234', required = false, autoComplete = 'tel', onValueChange, layout = 'horizontal',
 }: {
-  id?: string; name?: string; label: string; defaultValue?: string; defaultCallingCode?: string; required?: boolean; autoComplete?: string; onValueChange?: (phone: string) => void;
+  id?: string; name?: string; label: string; defaultValue?: string; defaultCallingCode?: string; required?: boolean; autoComplete?: string; onValueChange?: (phone: string) => void; layout?: 'horizontal' | 'stacked';
 }) {
   const generatedId = useId();
   const id = suppliedId ?? generatedId;
@@ -52,16 +52,16 @@ export function CountryPhoneInput({
     setLocal(raw);
   }
 
-  return <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-[minmax(8rem,1fr)_minmax(0,1fr)]">
-    <div className="grid min-w-0 grid-cols-[7rem_minmax(0,1fr)] items-center gap-3 sm:block">
-      <label className="label mb-0 sm:mb-1" htmlFor={`${id}-country`}>{label} country</label>
+  return <div className={`grid min-w-0 grid-cols-1 gap-3 ${layout === 'horizontal' ? 'sm:grid-cols-[minmax(8rem,1fr)_minmax(0,1fr)]' : ''}`}>
+    <div className={layout === 'stacked' ? 'min-w-0' : 'grid min-w-0 grid-cols-[7rem_minmax(0,1fr)] items-center gap-3 sm:block'}>
+      <label className={`label ${layout === 'stacked' ? 'mb-1.5' : 'mb-0 sm:mb-1'}`} htmlFor={`${id}-country`}>{label} country</label>
       <select id={`${id}-country`} className="input min-w-0" value={iso} onChange={(e) => setIso(e.target.value)} aria-label={`${label} country code`}>
         <option value="ZZ">Other international number</option>
         {countries.map(([name, code, dial]) => <option key={`${code}-${dial}`} value={code}>{name} (+{dial})</option>)}
       </select>
     </div>
-    <div className="grid min-w-0 grid-cols-[7rem_minmax(0,1fr)] items-center gap-3 sm:block">
-      <label className="label mb-0 sm:mb-1" htmlFor={id}>{label}</label>
+    <div className={layout === 'stacked' ? 'min-w-0' : 'grid min-w-0 grid-cols-[7rem_minmax(0,1fr)] items-center gap-3 sm:block'}>
+      <label className={`label ${layout === 'stacked' ? 'mb-1.5' : 'mb-0 sm:mb-1'}`} htmlFor={id}>{label}</label>
       <div className="flex min-w-0">
         <span className="inline-flex shrink-0 items-center rounded-l-lg border border-r-0 border-slate-300 bg-slate-50 px-3 text-sm text-slate-700">{country[2] ? `+${country[2]}` : '+'}</span>
         <input id={id} type="tel" className="input min-w-0 flex-1 rounded-l-none" value={local} onChange={(e) => updateLocal(e.target.value)} autoComplete={autoComplete} required={required} inputMode="tel" placeholder={iso === 'ZZ' ? 'Country code and number' : undefined} />

@@ -12,6 +12,7 @@ import { MembershipVerification } from '@/components/MembershipVerification';
 import { readMembershipSession } from '@/lib/membership/session';
 import { presenceState, PRESENCE_COOKIE } from '@/lib/vote-claim';
 import { BallotForm } from './BallotForm';
+import { VoterHeader, type VoterBranding } from '@/components/VoterHeader';
 
 export const dynamic = 'force-dynamic'; // never cached: the URL contains a secret
 export const metadata: Metadata = { title: 'Vote', robots: { index: false, follow: false } };
@@ -27,10 +28,11 @@ const MESSAGES = {
   limited: ['Please wait', 'Too many requests. Try again in a minute.'],
 } as const;
 
-function Notice({ kind }: { kind: keyof typeof MESSAGES }) {
+function Notice({ kind, branding, electionTitle }: { kind: keyof typeof MESSAGES; branding?: VoterBranding; electionTitle?: string }) {
   const [title, body] = MESSAGES[kind];
   return (
     <main className="mx-auto max-w-md px-4 py-16">
+      {branding && electionTitle && <VoterHeader title={electionTitle} {...branding} />}
       <div className="card text-center" role="alert">
         <h1 className="text-xl font-bold">{title}</h1>
         <p className="mt-2 text-slate-700">{body}</p>
@@ -52,18 +54,21 @@ export default async function VotePage({ params }: { params: Promise<{ token: st
     const session = await readMembershipSession(election.id, 'voter');
     const [voter] = await getDb().select({ membershipRecordId: voters.membershipRecordId }).from(voters).where(eq(voters.id, state.voterId)).limit(1);
     if (!session || !voter?.membershipRecordId || session.membershipRecordId !== voter.membershipRecordId) {
-      return <main className="mx-auto max-w-md px-4 py-10"><h1 className="text-xl font-bold">Verify your eligibility</h1><p className="mt-1 text-slate-700">{state.election.title}</p><MembershipVerification electionId={state.election.id} participant="voter" method={election.voterVerificationMethod} phoneCheck={election.membershipPhoneCheck} numberFormat={election.membershipNumberFormat} maxLength={election.membershipNumberMaxLength} /></main>;
+      const branding: VoterBranding = { brandingMode: election.brandingMode, logoLayout: election.brandingLogoLayout, bannerUrl: election.brandingBannerUrl, leftLogoUrl: election.brandingLeftLogoUrl, rightLogoUrl: election.brandingRightLogoUrl, orgName: election.brandingOrgName, orgAddress: election.brandingOrgAddress, orgPhone: election.brandingOrgPhone, orgEmail: election.brandingOrgEmail, orgWebsite: election.brandingOrgWebsite };
+      return <main className="mx-auto max-w-md px-4 py-10"><VoterHeader title={state.election.title} {...branding} /><h1 className="text-xl font-bold">Verify your eligibility</h1><MembershipVerification electionId={state.election.id} participant="voter" method={election.voterVerificationMethod} phoneCheck={election.membershipPhoneCheck} numberFormat={election.membershipNumberFormat} maxLength={election.membershipNumberMaxLength} /></main>;
     }
   }
   if (election?.votingLocation === 'venue_only') {
     const gate = await presenceState(election, (await cookies()).get(PRESENCE_COOKIE)?.value, state.voterId);
-    if (gate === 'scan') return <Notice kind="scan" />;
-    if (gate === 'geo') return <GeofenceGate electionId={election.id} venueName={election.venueName} />;
+    const branding: VoterBranding = { brandingMode: election.brandingMode, logoLayout: election.brandingLogoLayout, bannerUrl: election.brandingBannerUrl, leftLogoUrl: election.brandingLeftLogoUrl, rightLogoUrl: election.brandingRightLogoUrl, orgName: election.brandingOrgName, orgAddress: election.brandingOrgAddress, orgPhone: election.brandingOrgPhone, orgEmail: election.brandingOrgEmail, orgWebsite: election.brandingOrgWebsite };
+    if (gate === 'scan') return <Notice kind="scan" branding={branding} electionTitle={state.election.title} />;
+    if (gate === 'geo') return <main className="mx-auto max-w-md px-4 py-10"><VoterHeader title={state.election.title} {...branding} /><GeofenceGate electionId={election.id} venueName={election.venueName} /></main>;
   }
 
   const groups = groupOptions(state.options).map((g) => ({
     position: g.position,
     options: g.options.map((o) => ({ id: o.id, label: o.label, description: o.description, imageUrl: o.imageUrl })),
   }));
-  return <BallotForm token={token} title={state.election.title} description={state.election.description} groups={groups} />;
+  const branding: VoterBranding | undefined = election ? { brandingMode: election.brandingMode, logoLayout: election.brandingLogoLayout, bannerUrl: election.brandingBannerUrl, leftLogoUrl: election.brandingLeftLogoUrl, rightLogoUrl: election.brandingRightLogoUrl, orgName: election.brandingOrgName, orgAddress: election.brandingOrgAddress, orgPhone: election.brandingOrgPhone, orgEmail: election.brandingOrgEmail, orgWebsite: election.brandingOrgWebsite } : undefined;
+  return <BallotForm token={token} title={state.election.title} description={state.election.description} groups={groups} branding={branding} closesAt={election?.closesAt.toISOString()} />;
 }

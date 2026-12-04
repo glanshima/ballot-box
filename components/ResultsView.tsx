@@ -2,8 +2,7 @@
 import { OptionAvatar } from './OptionAvatar';
 
 /** Responsive summary + bar breakdown per position. Server component used by admin and public views. */
-export function ResultsView({ results }: { results: ElectionResults }) {
-  const { turnout, positions } = results;
+export function ResultsView({ results, published = false }: { results: ElectionResults; published?: boolean }) {  const { turnout, positions } = results;
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -42,8 +41,7 @@ export function ResultsView({ results }: { results: ElectionResults }) {
 
             <ul className="space-y-3">
               {p.options.map((o) => (
-                <li
-                  key={o.optionId}
+                <li                  key={o.optionId}
                   className={`rounded-xl border p-3.5 ${
                     o.isWinner ? 'border-emerald-300 bg-emerald-50/60' : 'border-slate-200 bg-white'
                   }`}
@@ -54,10 +52,7 @@ export function ResultsView({ results }: { results: ElectionResults }) {
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="truncate font-semibold text-slate-900">{o.label}</span>
-                          {o.isWinner && (
-                            <span className="badge bg-emerald-700 text-white">Winner</span>
-                          )}
-                        </div>
+                          {o.isWinner ? <span className="badge bg-stamp-ink text-white">{published ? 'Winner' : 'Leading'}</span> : p.tie && o.votes === Math.max(0, ...p.options.map((option) => option.votes)) && o.votes > 0 ? <span className="badge bg-amber-100 text-amber-950">Tied</span> : null}                        </div>
                       </div>
                     </div>
                     <div className="shrink-0 text-right tabular-nums">
@@ -71,12 +66,7 @@ export function ResultsView({ results }: { results: ElectionResults }) {
                     role="img"
                     aria-label={`${o.label}: ${o.percent} percent (${o.votes} votes)`}
                   >
-                    <div
-                      className={`h-full rounded-full transition-[width] duration-500 motion-reduce:transition-none ${
-                        o.isWinner ? 'bg-emerald-700' : 'bg-indigo-700'
-                      }`}
-                      style={{ width: `${o.percent}%` }}
-                    />
+                    <div                      className={`h-full rounded-full transition-[width] duration-500 motion-reduce:transition-none ${                        o.isWinner ? 'bg-stamp' : 'bg-indigo-700'                      }`}                      style={o.isWinner ? { width: `${o.percent}%`, backgroundImage: 'repeating-linear-gradient(135deg, rgba(255,255,255,.3) 0 5px, transparent 5px 10px)' } : { width: `${o.percent}%` }}                    />
                   </div>
                 </li>
               ))}

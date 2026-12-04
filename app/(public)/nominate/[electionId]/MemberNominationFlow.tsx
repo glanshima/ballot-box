@@ -174,6 +174,7 @@ export function MemberNominationFlow({
   if (done) {
     return (
       <div className="card mt-6 text-center sm:p-8" role="status">
+        <ol className="mb-5 grid grid-cols-3 gap-2 text-center text-xs" aria-label="Nomination progress">{['Verify', 'Nominate', 'Submit'].map((s) => <li key={s} className="rounded-full bg-stamp-soft px-2 py-2 text-stamp-ink">✓ {s}</li>)}</ol>
         <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
           <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor" aria-hidden="true">
             <path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 6 6 9-13.5" />
@@ -198,6 +199,7 @@ export function MemberNominationFlow({
   if (step === 'email' || step === 'code') {
     return (
       <div className="card mt-6 space-y-5">
+        <ol className="grid grid-cols-3 gap-2 text-center text-xs" aria-label="Nomination progress"><li className="rounded-full bg-indigo-900 px-2 py-2 text-white">Verify</li><li className="rounded-full bg-slate-100 px-2 py-2 text-slate-600">Nominate</li><li className="rounded-full bg-slate-100 px-2 py-2 text-slate-600">Submit</li></ol>
         <div>
           <p className="text-sm text-slate-600">Step {step === 'email' ? 1 : 2} of 2</p>
           <h2 className="text-lg font-semibold text-slate-900">
@@ -295,7 +297,8 @@ export function MemberNominationFlow({
   }
 
   return (
-    <form onSubmit={onSubmit} className="card mt-6 space-y-5">
+    <form onSubmit={onSubmit} className="card mt-6 space-y-5 pb-24">
+      <ol className="grid grid-cols-3 gap-2 text-center text-xs" aria-label="Nomination progress"><li className="rounded-full bg-stamp-soft px-2 py-2 text-stamp-ink">✓ Verify</li><li className="rounded-full bg-indigo-900 px-2 py-2 text-white">Nominate</li><li className="rounded-full bg-slate-100 px-2 py-2 text-slate-600">Submit</li></ol>
       {closesAt && (
         <div className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-700">
           <span className="font-medium">Nominations close</span>
@@ -318,19 +321,21 @@ export function MemberNominationFlow({
         </button>
       </div>
 
-      <div>
-        <label htmlFor="fullName" className="label">Nominee&rsquo;s full name *</label>
+      <section className="space-y-4"><h2 className="text-lg font-bold">Nominee</h2><div>
+        <label htmlFor="fullName" className="label">Nominee&rsquo;s full name <span aria-hidden="true">*</span></label>
         <input id="fullName" name="fullName" className="input" required maxLength={200} autoComplete="off" />
       </div>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.3fr)]">
-        <div className="grid grid-cols-[7rem_minmax(0,1fr)] items-center gap-3 lg:block">
-          <label htmlFor="nomineeEmail" className="label mb-0 lg:mb-1">Nominee&rsquo;s email *</label>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div>
+          <label htmlFor="nomineeEmail" className="label">Nominee&rsquo;s email <span aria-hidden="true">*</span></label>
           <input id="nomineeEmail" name="email" type="email" className="input" required maxLength={254} autoComplete="off" />
         </div>
-        <CountryPhoneInput id="nomineePhone" name="phone" label="Nominee’s phone" autoComplete="off" />
+        <CountryPhoneInput id="nomineePhone" name="phone" label="Nominee’s phone" autoComplete="off" layout="stacked" />
       </div>
+      </section>
 
+      <section className="space-y-4"><h2 className="text-lg font-bold">Position</h2>
       {positions.length > 0 && (
         <div>
           <label htmlFor="position" className="label">Position *</label>
@@ -342,17 +347,19 @@ export function MemberNominationFlow({
           </select>
         </div>
       )}
+      </section>
 
-      <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-4 text-sm text-slate-700">
-        <p className="font-semibold text-slate-900">What happens with this information</p>
+      <details className="rounded-control border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
+        <summary className="cursor-pointer font-semibold text-slate-900">What happens with this information?</summary>
         <ul className="mt-2 list-disc space-y-1 pl-5">
           <li>Your verified member email is recorded with the nomination so organisers can check that each nomination comes from a member.</li>
           <li>The nominee&rsquo;s name, email and optional phone are shared with the election organisers so they can ask the nominee for consent.</li>
           <li>Proof of membership and signatures are private: only the organisers of this election can see them. They never appear on the ballot or public results.</li>
           <li>Records are kept until the election is complete and results are published. Organisers may delete proof and signature files sooner.</li>
         </ul>
-      </div>
+      </details>
 
+      <section className="space-y-4"><h2 className="text-lg font-bold">Your proof</h2>
       <div>
         <label htmlFor="proof" className="label">Proof of membership (optional)</label>
         <input
@@ -379,12 +386,14 @@ export function MemberNominationFlow({
           </button>
         )}
       </div>
+      </section>
 
+      <section className="space-y-4"><h2 className="text-lg font-bold">Signature</h2>
       <fieldset className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/50 p-4">
         <legend className="px-1.5 text-sm font-semibold text-slate-800">Signature (optional)</legend>
         <SignaturePad key={padKey} onChange={setSignatureData} disabled={busy} />
-        <div>
-          <label htmlFor="signatureScan" className="label">Upload a scan instead</label>
+        <details open={!!signatureFile}>
+          <summary className="min-h-11 cursor-pointer text-sm font-semibold text-indigo-700 underline">Upload a scan instead</summary>
           <input
             id="signatureScan"
             type="file"
@@ -410,19 +419,20 @@ export function MemberNominationFlow({
               Remove scan
             </button>
           )}
-        </div>
+        </details>
       </fieldset>
+      </section>
 
       {error && (
-        <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800">
+        <p role="alert" aria-live="polite" className="rounded-control border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900">
           {error}
         </p>
       )}
 
-      <button type="submit" className="btn btn-primary w-full" disabled={busy}>
-        {busy ? 'Submitting…' : 'Submit nomination'}
-      </button>
       {busy && uploadProgress !== null && <ProgressBar percentage={uploadProgress} label="Uploading nomination and attachments" />}
+      <div className="sticky-bar"><button type="submit" className="btn btn-primary w-full" disabled={busy}>
+        {busy ? 'Submitting…' : 'Submit nomination'}
+      </button></div>
     </form>
   );
 }

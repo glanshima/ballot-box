@@ -54,7 +54,7 @@ function ellipsize(ctx: CanvasRenderingContext2D, text: string, maxWidth: number
 
 const pct = (n: number, d: number) => (d === 0 ? 0 : Math.round((n / d) * 1000) / 10);
 
-function render(canvas: HTMLCanvasElement, title: string, results: ElectionResults, hash: string): void {
+function render(canvas: HTMLCanvasElement, title: string, results: ElectionResults, hash: string, orgName?: string | null): void {
   const measure = document.createElement('canvas').getContext('2d');
   if (!measure) throw new Error('Canvas is not available');
 
@@ -83,7 +83,7 @@ function render(canvas: HTMLCanvasElement, title: string, results: ElectionResul
   ctx.textBaseline = 'top';
   ctx.fillStyle = INDIGO;
   ctx.font = `700 22px ${SANS}`;
-  ctx.fillText('Ballot Box', PAD, y);
+  ctx.fillText(orgName || 'Ballot Box', PAD, y);
   ctx.fillStyle = MUTED;
   ctx.font = `500 20px ${SANS}`;
   ctx.fillText('Official results', WIDTH - PAD - ctx.measureText('Official results').width, y + 2);
@@ -217,10 +217,12 @@ export function ResultsImageExport({
   title,
   results,
   hash,
+  orgName,
 }: {
   title: string;
   results: ElectionResults;
   hash: string;
+  orgName?: string | null;
 }) {
   const [busy, setBusy] = useState<'png' | 'jpeg' | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -230,7 +232,7 @@ export function ResultsImageExport({
     setBusy(type);
     try {
       const canvas = document.createElement('canvas');
-      render(canvas, title, results, hash);
+      render(canvas, title, results, hash, orgName);
       canvas.toBlob(
         (blob) => {
           setBusy(null);

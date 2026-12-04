@@ -18,7 +18,7 @@ export default async function ResultsTab({ params }: { params: Promise<{ id: str
       <div className="card text-center text-slate-700">
         <p className="font-medium">Results are hidden.</p>
         <p className="mt-1 text-sm">
-          {election.status === 'draft' && 'Voting has not started.'}
+          {election.status === 'draft' && <>Voting has not started. <a href={`/admin/elections/${id}`} className="font-semibold text-indigo-800 underline">Complete election setup</a> when you are ready.</>}
           {election.status === 'open' && (election.liveResults ? 'Not available.' : 'They become visible once voting has closed. (Live results are off for this election.)')}
         </p>
       </div>
@@ -28,9 +28,9 @@ export default async function ResultsTab({ params }: { params: Promise<{ id: str
   return (
     <div className="space-y-6">
       {election.status === 'open' && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Live view: voting is still open, so these numbers are not final.</p>}
-      <ResultsView results={res.results} />
+      <ResultsView results={res.results} published={election.status === 'published'} />
       <ExportResults electionId={id} />
-      <ResultsImageExport title={res.election.title} results={res.results} hash={resultsPayloadHash(id, res.results)} />
+      <ResultsImageExport title={res.election.title} results={res.results} hash={resultsPayloadHash(id, res.results)} orgName={res.election.brandingOrgName} />
     </div>
   );
 }

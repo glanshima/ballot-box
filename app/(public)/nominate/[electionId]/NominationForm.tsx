@@ -80,27 +80,21 @@ export function NominationForm({
   }
 
   return (
-    <form onSubmit={onSubmit} className="card mt-6 space-y-5">
-      <input type="hidden" name="candidateType" value={candidateType} />      {eligibilityCriteria.length > 0 && <fieldset className="rounded-lg border border-indigo-200 bg-indigo-50 p-4">        <legend className="px-1 text-sm font-semibold">Eligibility requirements</legend>        <ul className="list-disc space-y-1 pl-5 text-sm">{eligibilityCriteria.map((rule, i) => <li key={i}>{rule}</li>)}</ul>        <label className="mt-3 flex items-start gap-2 text-sm"><input className="mt-1" type="checkbox" name="eligibilityAccepted" required /><span>I confirm that I meet these requirements.</span></label>      </fieldset>}      {closesAt && (
+    <form onSubmit={onSubmit} className="card mt-6 space-y-5 pb-24">      <input type="hidden" name="candidateType" value={candidateType} />      <details className="rounded-control border border-slate-200 bg-slate-50 p-3">        <summary className="cursor-pointer text-sm font-semibold text-slate-800">What happens with this information?</summary>        <p className="mt-2 text-sm leading-relaxed text-slate-700">Your details are shared with the election organisers for review. If your nomination is approved, your name, photo and manifesto may appear on the ballot.</p>      </details>      {eligibilityCriteria.length > 0 && <fieldset className="rounded-lg border border-indigo-200 bg-indigo-50 p-4">        <legend className="px-1 text-sm font-semibold">Eligibility requirements</legend>        <ul className="list-disc space-y-1 pl-5 text-sm">{eligibilityCriteria.map((rule, i) => <li key={i}>{rule}</li>)}</ul>        <label className="mt-3 flex items-start gap-2 text-sm"><input className="mt-1" type="checkbox" name="eligibilityAccepted" required /><span>I confirm that I meet these requirements.</span></label>      </fieldset>}      {closesAt && (
         <div className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-700">
           <span className="font-medium">Nominations close</span>
           <span className="font-semibold text-slate-900"><LocalTime iso={closesAt} /></span>
         </div>
       )}
 
-      <div>
-        <label htmlFor="fullName" className="label">Full name *</label>
-        <input id="fullName" name="fullName" className="input" required maxLength={200} autoComplete="name" />
+      <section className="space-y-4"><h2 className="text-lg font-bold">Nominee</h2>      <div>        <label htmlFor="fullName" className="label">Full name <span aria-hidden="true">*</span></label>        <input id="fullName" name="fullName" className="input" required maxLength={200} autoComplete="name" />
       </div>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.3fr)]">        <div className="grid grid-cols-[7rem_minmax(0,1fr)] items-center gap-3 lg:block">          <label htmlFor="email" className="label mb-0 lg:mb-1">Email *</label>          <input id="email" name="email" type="email" className="input" required maxLength={254} autoComplete="email" />
+      <div className="grid gap-4 sm:grid-cols-2">        <div>          <label htmlFor="email" className="label">Email <span aria-hidden="true">*</span></label>          <input id="email" name="email" type="email" className="input" required maxLength={254} autoComplete="email" />
         </div>
-        <CountryPhoneInput id="phone" label="Phone" />      </div>
-
-      {positions.length > 0 && (
-        <div>
-          <label htmlFor="position" className="label">Position *</label>
-          <select id="position" name="position" className="input" required defaultValue="">
+        <CountryPhoneInput id="phone" label="Phone" layout="stacked" />      </div>
+      </section>
+      <section className="space-y-4"><h2 className="text-lg font-bold">Position</h2>      {positions.length > 0 && (        <div>          <label htmlFor="position" className="label">Position <span aria-hidden="true">*</span></label>          <select id="position" name="position" className="input" required defaultValue="">
             <option value="" disabled>Select a position</option>
             {positions.map((p) => (
               <option key={p} value={p}>{p}</option>
@@ -124,9 +118,8 @@ export function NominationForm({
         />
         <p className="hint">Shown to voters on the ballot if your nomination is approved.</p>
       </div>
-
-      <ImageUploader
-        kind="nomination-photo"
+      </section>
+      <section className="space-y-4"><h2 className="text-lg font-bold">Your proof</h2>      <ImageUploader        kind="nomination-photo"
         electionId={electionId}
         label="Your photo"
         required
@@ -155,16 +148,12 @@ export function NominationForm({
           onChange={setReceipt}
         />
       </fieldset>
-
+      </section>
       {error && (
-        <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-800">
-          {error}
+        <p role="alert" aria-live="polite" className="rounded-control border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900">          {error}
         </p>
       )}
 
-      <button type="submit" className="btn btn-primary w-full" disabled={busy}>
-        {busy ? 'Submitting…' : 'Submit nomination'}
-      </button>
-    </form>
+      <div className="sticky-bar"><button type="submit" className="btn btn-primary w-full" disabled={busy}>        {busy ? 'Submitting…' : 'Submit nomination'}      </button></div>    </form>
   );
 }

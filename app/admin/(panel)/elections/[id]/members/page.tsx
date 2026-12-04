@@ -20,10 +20,11 @@ const roleLabels: Record<(typeof ELECTION_MEMBERSHIP_ROLES)[number], string> = {
 
 export default async function MembersTab({ params, searchParams }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ q?: string }>;
+  searchParams: Promise<{ q?: string; section?: string }>;
 }) {
   const { id } = await params;
-  const { q = '' } = await searchParams;
+  const { q = '', section: rawSection = 'register' } = await searchParams;
+  const section = ['register', 'import', 'rules', 'roles'].includes(rawSection) ? rawSection : 'register';
   const { user, election } = await requireElectionPage(id);
   const superAdmin = isSuper(user);
   const roles = await electionMembershipRoleList(user, id);
@@ -45,14 +46,26 @@ export default async function MembersTab({ params, searchParams }: {
     roleMap.set(row.id, [...(roleMap.get(row.id) ?? []), row.roles]);
   }
 
+  const memberTabs = [
+    ...(canView ? [{ id: 'register', label: 'Register' }] : []),
+    ...(canManage ? [{ id: 'import', label: 'Import and add' }] : []),
+    ...(canConfigure ? [{ id: 'rules', label: 'Rules' }] : []),
+    ...(superAdmin ? [{ id: 'roles', label: 'Roles' }] : []),
+  ];
   return <div className="space-y-6">
+    <nav aria-label="Member register sections" className="tab-scroll border-b border-slate-200">
+      {memberTabs.map((tab) => <a key={tab.id} href={`?section=${tab.id}`} aria-current={section === tab.id ? 'page' : undefined} className="tab">{tab.label}</a>)}
+    </nav>
+    {section === 'register' && <>
     <section className="card">
       <h2 className="text-lg font-bold">Membership register</h2>
       <p className="hint mt-1">This register belongs to this election. Membership numbers are encrypted at rest and unique within this election.</p>
       <p className="mt-2 text-sm">Status: <strong>{election.status === 'draft' ? 'Editable before launch' : 'Frozen after launch'}</strong></p>
     </section>
 
-    {canConfigure && <section className="card space-y-4">
+    </>}
+
+    {section === 'rules' && canConfigure && <section className="card space-y-4">
       <h2 className="text-lg font-bold">Verification and eligibility settings</h2>
       <p className="hint">Choose each participant’s method independently. Membership-number verification always checks the registered phone; select whether to send an OTP or ask for the full number.</p>
       <ActionForm action={saveMembershipSettings.bind(null, id)} submitLabel="Save settings">
@@ -82,10 +95,10 @@ export default async function MembersTab({ params, searchParams }: {
     </section>}
 
     {canView ? <>
-      {canManage && election.status === 'draft' && <div className="grid gap-6 lg:grid-cols-2">
+      {section === 'import' && canManage && election.status === 'draft' && <div className="grid gap-6 lg:grid-cols-2">
         <section className="card"><h2 className="mb-3 font-bold">Import membership records</h2><MembershipImport electionId={id} defaultCountryCode={getEnv().DEFAULT_COUNTRY_CALLING_CODE ?? '234'} /></section>
         <section className="card"><h2 className="mb-3 font-bold">Add one member</h2>
-          <ActionForm action={addMembershipRecord.bind(null, id)} className="space-y-3" submitLabel="Add member" resetOnSuccess>
+          <ActionForm action={addMembershipRecord.bind(null, id)} className="form-stack" submitLabel="Add member" submitClass="btn btn-primary w-full sm:w-auto" resetOnSuccess>
             <div><label className="label" htmlFor="membershipNumber">Membership number</label><input className="input" id="membershipNumber" name="membershipNumber" required maxLength={election.membershipNumberMaxLength} /></div>
             <div><label className="label" htmlFor="fullName">Full name</label><input className="input" id="fullName" name="fullName" required maxLength={200} /></div>
             <div><label className="label" htmlFor="memberEmail">Email</label><input className="input" id="memberEmail" name="email" type="email" maxLength={254} /></div>
@@ -94,7 +107,7 @@ export default async function MembersTab({ params, searchParams }: {
         </section>
       </div>}
 
-      {canManage && election.status === 'draft' && members.length > 0 && voterRows.some((v) => !v.membershipRecordId) && <section className="card">
+      {section === 'import' && canManage && election.status === 'draft' && members.length > 0 && voterRows.some((v) => !v.membershipRecordId) && <section className="card">
         <h2 className="mb-3 font-bold">Link a voter to a member</h2>
         <p className="hint mb-3">A voter must be linked to a register record to verify with a membership number.</p>
         <ActionForm action={linkVoterToMembership.bind(null, id)} className="grid gap-3 sm:grid-cols-[1fr_1fr_auto]" submitLabel="Link voter">
@@ -103,20 +116,20 @@ export default async function MembersTab({ params, searchParams }: {
         </ActionForm>
       </section>}
 
-      {canManage && election.status === 'draft' && members.length > 0 && <MembershipVoterBulkAdd electionId={id} members={members} existingVoterIds={alreadyVoterMemberIds} />}
+      {section === 'import' && canManage && election.status === 'draft' && members.length > 0 && <MembershipVoterBulkAdd electionId={id} members={members} existingVoterIds={alreadyVoterMemberIds} />}
 
-      {!canManage && !canCorrect && election.status === 'draft' && <p className="hint">You have view-only access to the register.</p>}
+      {section === 'register' && <>{!canManage && !canCorrect && election.status === 'draft' && <p className="hint">You have view-only access to the register.</p>}
       {roles.includes('register_exporter') || superAdmin ? <a className="btn btn-secondary" href={`/api/admin/elections/${id}/membership-export`}>Export register as CSV</a> : null}
 
-      <section className="card overflow-x-auto">
+      <section className="card">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-bold">Members ({members.length}{members.length === 1000 ? '+' : ''})</h2><p className="hint">Phone numbers are masked in this view.</p></div>
           <form method="get" className="flex gap-2"><input className="input min-w-48" name="q" defaultValue={q} placeholder="Search name or number"/><button className="btn btn-secondary" type="submit">Search</button></form>
         </div>
-        {members.length === 0 ? <p className="text-sm text-slate-600">No matching members.</p> : <table className="w-full min-w-[48rem] text-left text-sm">
+        {members.length === 0 ? <p className="text-sm text-slate-600">No matching members.</p> : <table className="stack-table text-left">
           <thead><tr className="border-b text-xs uppercase text-slate-500"><th className="py-2 pr-3">Membership no.</th><th className="py-2 pr-3">Name</th><th className="py-2 pr-3">Email</th><th className="py-2 pr-3">Phone</th><th className="py-2 pr-3">Status</th><th /></tr></thead>
           <tbody className="divide-y">{members.map((m) => <tr key={m.id}>
-            <td className="py-2 pr-3 font-mono">{m.membershipNumber}</td><td className="py-2 pr-3">{m.fullName}</td><td className="py-2 pr-3">{m.email ?? '—'}</td><td className="py-2 pr-3">{m.phone ? maskPhone(m.phone) : '—'}</td><td className="py-2 pr-3">{m.status}</td>
-            <td className="py-2 text-right">{(canManage && election.status === 'draft') || (canCorrect && election.status !== 'draft') ? <details className="text-left"><summary className="cursor-pointer text-indigo-700">Edit</summary><ActionForm action={updateMembershipRecord.bind(null, id, m.id)} className="mt-2 min-w-64 space-y-2" submitLabel={election.status === 'draft' ? 'Save' : 'Record correction'}>
+            <td data-label="Membership no." className="font-mono">{m.membershipNumber}</td><td data-label="Name">{m.fullName}</td><td data-label="Email" className="break-all">{m.email ?? '—'}</td><td data-label="Phone">{m.phone ? maskPhone(m.phone) : '—'}</td><td data-label="Status">{m.status}</td>
+            <td data-label="Actions" className="text-right">{(canManage && election.status === 'draft') || (canCorrect && election.status !== 'draft') ? <details className="text-left"><summary className="cursor-pointer text-indigo-700">Edit</summary><ActionForm action={updateMembershipRecord.bind(null, id, m.id)} className="mt-2 min-w-64 space-y-2" submitLabel={election.status === 'draft' ? 'Save' : 'Record correction'}>
               <input className="input" name="membershipNumber" aria-label="Membership number" defaultValue={m.membershipNumber} required maxLength={election.membershipNumberMaxLength}/>
               <input className="input" name="fullName" aria-label="Full name" defaultValue={m.fullName} required maxLength={200}/>
               <input className="input" name="email" type="email" aria-label="Email" defaultValue={m.email ?? ''}/>
@@ -126,10 +139,10 @@ export default async function MembersTab({ params, searchParams }: {
             </ActionForm></details> : null}</td>
           </tr>)}</tbody>
         </table>}
-      </section>
-    </> : <section className="card"><h2 className="font-bold">Register access is restricted</h2><p className="mt-2 text-sm">Ask the super admin to assign you a membership-register role for this election.</p></section>}
+      </section></>}
+    </> : section === 'register' ? <section className="card"><h2 className="font-bold">Register access is restricted</h2><p className="mt-2 text-sm">Ask the super admin to assign you a membership-register role for this election.</p></section> : null}
 
-    {superAdmin && <section className="card space-y-4">
+    {section === 'roles' && superAdmin && <section className="card space-y-4">
       <h2 className="text-lg font-bold">Assistant manager roles</h2><p className="hint">Assign any combination of election-scoped membership roles to an assistant manager already assigned to this election.</p>
       {adminIds.length === 0 ? <p className="text-sm">No assistant managers are assigned.</p> : assignedAdmins.filter((a, i) => adminIds.indexOf(a.id) === i).map((a) => <ActionForm key={a.id} action={assignMembershipRoles.bind(null, id)} className="border-t pt-3" submitLabel="Save roles">
         <input type="hidden" name="adminId" value={a.id}/><p className="mb-2 text-sm font-semibold">{a.name} · {a.email}</p>

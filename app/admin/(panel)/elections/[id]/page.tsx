@@ -1,174 +1,86 @@
-import { ActionForm } from '@/components/ActionForm';
+import Link from 'next/link';
+import { ActionForm } from '@/components/ActionForm';
 import { CopyButton } from '@/components/CopyButton';
-import { ElectionFields } from '@/components/ElectionFields';
-import { ElectionBrandingForm } from '@/components/ElectionBrandingForm';import { closeElection, deleteElection, launchElection, publishElection, updateElection } from '@/lib/actions/elections';
+import { DateTimeField } from '@/components/DateTimeField';
+import { ElectionBrandingForm } from '@/components/ElectionBrandingForm';
+import { PositionsPicker } from '@/components/PositionsPicker';
+import { StatusBadge } from '@/components/StatusBadge';
+import { saveElectionSection, launchElection, closeElection, publishElection, deleteElection } from '@/lib/actions/elections';
 import { isSuper, requireElectionPage } from '@/lib/authz';
 import { appUrl } from '@/lib/env';
 
 export const metadata = { title: 'Election details' };
 
 const LIFECYCLE = [
-  { key: 'draft', label: '1. Draft' },
-  { key: 'open', label: '2. Open' },
-  { key: 'closed', label: '3. Closed' },
-  { key: 'published', label: '4. Published' },
+  { key: 'draft', label: 'Draft' }, { key: 'open', label: 'Open' }, { key: 'closed', label: 'Closed' }, { key: 'published', label: 'Published' },
 ] as const;
+const iso = (d: Date | null | undefined) => d?.toISOString() ?? null;
 
-export default async function Details({ params }: { params: Promise<{ id: string }> }) {
+function SectionNav({ branding, danger }: { branding: boolean; danger: boolean }) {
+  return <nav aria-label="Details sections" className="sticky top-14 z-10 -mx-4 mb-5 border-b border-slate-200 bg-slate-50/95 px-4 py-2 backdrop-blur">
+    <div className="tab-scroll">{[
+      ['basics', 'Basics'], ['schedule', 'Schedule'], ['nominations', 'Nominations form'], ...(branding ? [['branding', 'Branding']] : []), ...(danger ? [['danger', 'Danger']] : []),
+    ].map(([id, label]) => <a key={id} href={`#${id}`} className="tab">{label}</a>)}</div>
+  </nav>;
+}
+
+export default async function Details({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ section?: string }> }) {
   const { id } = await params;
+  const { section = '' } = await searchParams;
   const { user, election } = await requireElectionPage(id);
   const superAdmin = isSuper(user);
-  const mode = election.status === 'draft' ? 'full' : election.status === 'open' ? 'extend' : 'readonly';
+  const draft = election.status === 'draft';
+  const open = election.status === 'open';
   const nominateUrl = `${appUrl()}/nominate/${id}`;
-  const currentIdx = LIFECYCLE.findIndex((s) => s.key === election.status);
+  return <div className="space-y-5">
+    <SectionNav branding={superAdmin || draft} danger={superAdmin && draft} />
 
-  return (
-    <div className="space-y-6">
-      <section className="card">
-        <ol className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Election lifecycle">
-          {LIFECYCLE.map((step, i) => {
-            const active = i === currentIdx;
-            const done = i < currentIdx;
-            return (
-              <li
-                key={step.key}
-                aria-current={active ? 'step' : undefined}
-                className={`rounded-lg border px-3 py-2 text-xs font-semibold ${
-                  active
-                    ? 'border-indigo-700 bg-indigo-50 text-indigo-900'
-                    : done
-                    ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
-                    : 'border-slate-200 bg-slate-50 text-slate-500'
-                }`}
-              >
-                {done ? `✓ ${step.label.slice(3)}` : step.label}
-              </li>
-            );
-          })}
-        </ol>
+    <section id="status" className="card scroll-mt-36">
+      <h2 className="mb-3 text-lg font-bold">Election status</h2>
+      <ol className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Election lifecycle">
+        {LIFECYCLE.map((step) => <li key={step.key} aria-current={step.key === election.status ? 'step' : undefined} className={`rounded-control border px-3 py-2 text-sm font-semibold ${step.key === election.status ? 'border-indigo-700 bg-indigo-50 text-indigo-950' : 'border-slate-200 bg-white text-slate-600'}`}><StatusBadge value={step.key} /></li>)}
+      </ol>
+      {draft && <><p className="mb-3 text-sm text-slate-700">Launching locks options, voters, and the election schedule. You can still extend the closing time.</p><ActionForm action={launchElection.bind(null, id)} submitLabel="Launch election" submitClass="btn btn-primary w-full sm:w-auto" confirm="Launch this election? Options, voters and times will be locked." /></>}
+      {open && <><p className="mb-3 text-sm text-slate-700">Voting follows the opening and closing times. It closes automatically; results stay hidden until a super admin closes and publishes.</p>{superAdmin && <ActionForm action={closeElection.bind(null, id)} submitLabel="Close voting now" submitClass="btn btn-danger w-full sm:w-auto" confirm="Close voting now? This cannot be undone." />}</>}
+      {election.status === 'closed' && <><p className="mb-3 text-sm text-slate-700">Voting has ended. {superAdmin ? 'Publishing makes the results final.' : 'The super admin decides when results are published.'}</p>{superAdmin && <ActionForm action={publishElection.bind(null, id)} submitLabel="Publish results" submitClass="btn btn-primary w-full sm:w-auto" confirm="Publish results? This is final and cannot be undone."><label className="mb-3 flex min-h-11 items-center gap-3 text-sm"><input type="checkbox" name="resultsPublic" className="h-5 w-5 accent-indigo-700" />Make public results visible to everyone</label></ActionForm>}</>}
+      {election.status === 'published' && <p className="text-sm text-slate-700">Results are published and final. {election.resultsPublic && <Link className="text-indigo-700 underline" href={`/results/${id}`}>Open the public results page</Link>}</p>}
+    </section>
 
-        {election.status === 'draft' && (
-          <>
-            <p className="mb-3 text-sm text-slate-700">
-              Everything can be edited while the election is a draft. Launching locks options, voters and times (you can still extend the closing time).
-            </p>
-            <ActionForm
-              action={launchElection.bind(null, id)}
-              submitLabel="Launch election"
-              confirm="Launch this election? Options, voters and times will be locked."
-            />
-          </>
-        )}
-        {election.status === 'open' && (
-          <>
-            <p className="mb-3 text-sm text-slate-700">
-              Voting is live according to the opening and closing times. It closes automatically after the closing time; results stay hidden until the super admin closes and publishes.
-            </p>
-            {superAdmin && (
-              <ActionForm
-                action={closeElection.bind(null, id)}
-                submitLabel="Close voting now"
-                submitClass="btn btn-danger"
-                confirm="Close voting now? This cannot be undone."
-              />
-            )}
-          </>
-        )}
-        {election.status === 'closed' && (
-          <>
-            <p className="mb-3 text-sm text-slate-700">
-              Voting has ended. {superAdmin ? 'Publishing makes the results final and immutable.' : 'The super admin decides when results are published.'}
-            </p>
-            {superAdmin && (
-              <ActionForm
-                action={publishElection.bind(null, id)}
-                submitLabel="Publish results"
-                confirm="Publish results? This is final and cannot be undone."
-                className="space-y-3"
-              >
-                <label className="flex min-h-11 items-center gap-3 text-sm">
-                  <input type="checkbox" name="resultsPublic" className="h-5 w-5 accent-indigo-700" />
-                  Make the public results page visible to everyone
-                </label>
-              </ActionForm>
-            )}
-          </>
-        )}
-        {election.status === 'published' && (
-          <p className="text-sm text-slate-700">
-            Results are published and final.{' '}
-            {election.resultsPublic ? (
-              <>
-                Public page:{' '}
-                <a className="font-medium text-indigo-800 underline" href={`/results/${id}`}>
-                  /results/{id}
-                </a>
-              </>
-            ) : (
-              'The public page is not enabled.'
-            )}
-          </p>
-        )}
-      </section>
+    <section id="basics" className="card scroll-mt-36">
+      <h2 className="mb-1 text-lg font-bold">Basics</h2><p className="mb-4 text-sm text-slate-600">Set the election name and the kind of ballot.</p>
+      {draft ? <ActionForm action={saveElectionSection.bind(null, id, 'basics')} className="form-stack" submitLabel="Save basics" submitClass="btn btn-primary w-full sm:w-auto">
+        <div><label htmlFor="title" className="label">Election title *</label><input id="title" name="title" className="input" required minLength={3} maxLength={200} defaultValue={election.title} /></div>
+        <div><label htmlFor="description" className="label">Description</label><textarea id="description" name="description" className="input" rows={3} maxLength={5000} defaultValue={election.description ?? ''} /></div>
+        <div className="grid gap-4 sm:grid-cols-2"><div><label htmlFor="type" className="label">Election type</label><select id="type" name="type" className="input" defaultValue={election.type}><option value="candidate">Candidate election</option><option value="poll">Poll</option></select></div>{election.type === 'candidate' && <label className="flex min-h-12 items-center gap-3 text-sm"><input type="checkbox" name="requireImages" defaultChecked={election.requireImages} className="h-5 w-5 accent-indigo-700" />Require an image for every candidate</label>}</div>
+        {superAdmin && <label className="flex min-h-12 items-center gap-3 text-sm"><input type="checkbox" name="liveResults" defaultChecked={election.liveResults} className="h-5 w-5 accent-indigo-700" />Allow admins to see live results while voting is open</label>}
+      </ActionForm> : <div className="space-y-2 text-sm"><p><strong>Title:</strong> {election.title}</p><p><strong>Type:</strong> {election.type === 'candidate' ? 'Candidate election' : 'Poll'}</p>{election.description && <p className="whitespace-pre-line"><strong>Description:</strong> {election.description}</p>}</div>}
+    </section>
 
-      {election.type === 'candidate' && election.nominationsEnabled && (
-        <section className="card">
-          <h2 className="mb-1 font-bold text-slate-900">Public nomination link</h2>
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
-            <p className="min-w-0 flex-1 break-all text-sm text-slate-800">{nominateUrl}</p>
-            <CopyButton value={nominateUrl} label="Copy link" />
-          </div>
-          <p className="hint">
-            {election.nominationMode === 'member'
-              ? 'Share this link with members. They verify their email and nominate candidates. It works only while the election is a draft and before the nomination close time.'
-              : 'Share this link with aspirants. It works only while the election is a draft and before the nomination close time.'}
-          </p>
-        </section>
-      )}
+    <section id="schedule" className="card scroll-mt-36">
+      <h2 className="mb-1 text-lg font-bold">Schedule</h2><p className="mb-4 text-sm text-slate-600">Times use your browser’s local time zone.</p>
+      {draft ? <ActionForm action={saveElectionSection.bind(null, id, 'schedule')} className="form-stack" submitLabel="Save schedule" submitClass="btn btn-primary w-full sm:w-auto"><div className="grid gap-4 sm:grid-cols-2"><DateTimeField name="opensAt" label="Voting opens" required defaultValue={iso(election.opensAt)} /><DateTimeField name="closesAt" label="Voting closes" required defaultValue={iso(election.closesAt)} /></div></ActionForm>
+        : open ? <ActionForm action={saveElectionSection.bind(null, id, 'schedule')} className="form-stack" submitLabel="Extend closing time" submitClass="btn btn-primary w-full sm:w-auto"><p className="text-sm">Opening time: {election.opensAt.toLocaleString()}</p><DateTimeField name="closesAt" label="New closing time" required defaultValue={iso(election.closesAt)} /></ActionForm>
+          : <p className="text-sm">Voting ran from {election.opensAt.toLocaleString()} to {election.closesAt.toLocaleString()}.</p>}
+    </section>
 
-      {election.type === 'poll' && election.nominationMode === 'member' && election.nominationsEnabled && (
-        <section className="card">
-          <h2 className="mb-1 font-bold text-slate-900">Public suggestion link</h2>
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
-            <p className="min-w-0 flex-1 break-all text-sm text-slate-800">{nominateUrl}</p>
-            <CopyButton value={nominateUrl} label="Copy link" />
-          </div>
-          <p className="hint">
-            Share this link with members. They verify their email and suggest poll items. Approved suggestions become options on
-            the Suggestions tab. It works only while the election is a draft and before the nomination close time.
-          </p>
-        </section>
-      )}
+    <details id="nominations" className="card scroll-mt-36" open={section === 'nominations'}>
+      <summary className="cursor-pointer list-none text-lg font-bold">Nominations form <span className="ml-2 text-sm font-normal text-slate-600">{election.nominationsEnabled ? `Enabled · ${election.nominationPositions.length} position(s)` : 'Disabled'}</span></summary>
+      <p className="mb-4 mt-2 text-sm text-slate-600">Configure who can nominate and what appears on the public form.</p>
+      {draft ? <ActionForm action={saveElectionSection.bind(null, id, 'nominations')} className="form-stack" submitLabel="Save nominations" submitClass="btn btn-primary w-full sm:w-auto">
+        <label className="field-row"><span className="text-sm font-semibold">Accept nominations or poll suggestions</span><input className="h-5 w-5 accent-indigo-700" type="checkbox" name="nominationsEnabled" defaultChecked={election.nominationsEnabled} /></label>
+        <DateTimeField name="nominationsCloseAt" label="Nominations close (optional)" defaultValue={iso(election.nominationsCloseAt)} />
+        {election.type === 'candidate' && <PositionsPicker initialPositions={election.nominationPositions} />}
+        <div className="grid gap-4 sm:grid-cols-2"><div><label htmlFor="nominationMode" className="label">Who can nominate?</label><select className="input" id="nominationMode" name="nominationMode" defaultValue={election.nominationMode}><option value="self">Aspirants nominate themselves</option><option value="member">Verified members nominate candidates</option></select><p className="hint">Member mode checks eligibility using this election’s voter roll.</p></div><div><label className="label" htmlFor="nominationInstructions">Instructions shown on the form</label><textarea className="input" id="nominationInstructions" name="nominationInstructions" rows={3} maxLength={2000} defaultValue={election.nominationInstructions ?? ''} placeholder="Requirements, fees, deadlines…" /></div></div>
+        {election.type === 'candidate' ? <><div className="grid gap-4 sm:grid-cols-3"><div><label className="label" htmlFor="minNominators">Minimum nominators</label><input className="input" id="minNominators" name="minNominators" type="number" min={1} max={10} defaultValue={election.minNominators} /></div><div><label className="label" htmlFor="maxNominators">Maximum nominators</label><input className="input" id="maxNominators" name="maxNominators" type="number" min={1} max={10} defaultValue={election.maxNominators} /></div><div><label className="label" htmlFor="consentHours">Consent link expiry (hours)</label><input className="input" id="consentHours" name="consentHours" type="number" min={1} max={720} defaultValue={election.consentHours} /></div></div><label className="field-row"><span className="text-sm font-semibold">Require proof of nomination-form purchase</span><input type="checkbox" name="requirePurchaseEvidence" defaultChecked={election.requirePurchaseEvidence} className="h-5 w-5 accent-indigo-700" /></label></> : <div><label className="label" htmlFor="maxOptionSuggestions">Maximum poll suggestions</label><input className="input max-w-xs" id="maxOptionSuggestions" name="maxOptionSuggestions" type="number" min={1} max={50} defaultValue={election.maxOptionSuggestions} /></div>}
+      </ActionForm> : <p className="text-sm text-slate-700">Nominations are {election.nominationsEnabled ? 'enabled' : 'disabled'}. This election is locked.</p>}
+      {election.nominationsEnabled && <div className="mt-5 rounded-surface border border-slate-200 p-4"><h3 className="font-bold">Public {election.type === 'poll' ? 'suggestion' : 'nomination'} link</h3><div className="mt-2 flex flex-col gap-2 sm:flex-row"><input className="input min-w-0 flex-1" readOnly value={nominateUrl} aria-label="Public nomination link" onFocus={(e) => e.currentTarget.select()} /><CopyButton value={nominateUrl} label="Copy link" /></div></div>}
+    </details>
 
-      <section className="card">
-        <h2 className="mb-4 font-bold text-slate-900">
-          {mode === 'full' ? 'Edit details' : mode === 'extend' ? 'Extend closing time' : 'Details (locked)'}
-        </h2>
-        <ActionForm
-          action={updateElection.bind(null, id)}
-          className="space-y-5"
-          submitLabel={mode === 'readonly' ? undefined : mode === 'extend' ? 'Extend closing time' : 'Save changes'}
-        >
-          <ElectionFields election={election} mode={mode} canSetLive={superAdmin} />
-        </ActionForm>
-      </section>
-      <section className="card">        <h2 className="font-bold text-slate-900">Election branding</h2>        <p className="mb-4 mt-1 text-sm text-slate-600">Set the header used on this election’s nomination form and PDF reports. You can update it at any stage.</p>        <ElectionBrandingForm election={election} />      </section>      {superAdmin && election.status === 'draft' && (
-        <section className="card border-red-200 bg-red-50/20">
-          <h2 className="mb-2 font-bold text-red-800">Delete election</h2>
-          <p className="mb-3 text-sm text-slate-700">
-            Removes the election, its options, voters, nominations and all uploaded images. Only possible while it is a draft.
-          </p>
-          <ActionForm
-            action={deleteElection.bind(null, id)}
-            className="space-y-3"
-            submitLabel="Delete election"
-            submitClass="btn btn-danger"
-          >
-            <label htmlFor="confirmTitle" className="label">Type the title to confirm</label>
-            <input id="confirmTitle" name="confirmTitle" className="input" autoComplete="off" />
-          </ActionForm>
-        </section>
-      )}
-    </div>
-  );
+    {(superAdmin || draft) && <details id="branding" className="card scroll-mt-36" open={section === 'branding'}>
+      <summary className="cursor-pointer list-none text-lg font-bold">Branding <span className="ml-2 text-sm font-normal text-slate-600">{election.brandingOrgName || (election.brandingMode === 'none' ? 'Not set' : election.brandingMode)}</span></summary>
+      <p className="mb-4 mt-2 text-sm text-slate-600">Brand nomination forms, voter pages, and exported reports.</p><ElectionBrandingForm election={election} />
+    </details>}
+
+    {superAdmin && draft && <section id="danger" className="danger-zone scroll-mt-36"><h2 className="mb-2 text-lg font-bold text-red-900">Danger zone</h2><p className="mb-3 text-sm text-slate-700">Deletes the election, voters, options, nominations, and uploaded images. This cannot be undone.</p><ActionForm action={deleteElection.bind(null, id)} className="form-stack" submitLabel="Delete election" submitClass="btn btn-danger w-full sm:w-auto"><label htmlFor="confirmTitle" className="label">Type the election title to confirm</label><input id="confirmTitle" name="confirmTitle" className="input" autoComplete="off" /></ActionForm></section>}
+  </div>;
 }

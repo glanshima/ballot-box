@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { ResultsImageExport } from '@/components/ResultsImageExport';
 import { ResultsView } from '@/components/ResultsView';
+import { VoterHeader } from '@/components/VoterHeader';
 import { isUuid } from '@/lib/db/queries';
 import { loadResultsForViewer, resultsPayloadHash } from '@/lib/results';
 
@@ -19,14 +20,26 @@ export default async function PublicResults({ params }: { params: Promise<{ elec
   if (!res.ok) notFound();
   return (
     <main className="mx-auto max-w-3xl px-4 py-8">
-      <h1 className="mb-1 text-2xl font-bold">{res.election.title}</h1>
-      <p className="mb-6 text-sm text-slate-700">Official results</p>
-      <ResultsView results={res.results} />
+      <VoterHeader
+        title={`${res.election.title} · Official results`}
+        brandingMode={res.election.brandingMode}
+        logoLayout={res.election.brandingLogoLayout}
+        bannerUrl={res.election.brandingBannerUrl}
+        leftLogoUrl={res.election.brandingLeftLogoUrl}
+        rightLogoUrl={res.election.brandingRightLogoUrl}
+        orgName={res.election.brandingOrgName}
+        orgAddress={res.election.brandingOrgAddress}
+        orgPhone={res.election.brandingOrgPhone}
+        orgEmail={res.election.brandingOrgEmail}
+        orgWebsite={res.election.brandingOrgWebsite}
+      />
+      <ResultsView results={res.results} published />
       <div className="mt-6">
         <ResultsImageExport
           title={res.election.title}
           results={res.results}
           hash={resultsPayloadHash(electionId, res.results)}
+          orgName={res.election.brandingOrgName}
         />
       </div>
     </main>
