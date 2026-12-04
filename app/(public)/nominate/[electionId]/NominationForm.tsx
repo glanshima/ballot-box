@@ -93,13 +93,9 @@ export function NominationForm({
         <input id="fullName" name="fullName" className="input" required maxLength={200} autoComplete="name" />
       </div>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">        <div>
-          <label htmlFor="email" className="label">Email *</label>
-          <input id="email" name="email" type="email" className="input" required maxLength={254} autoComplete="email" />
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.3fr)]">        <div className="grid grid-cols-[7rem_minmax(0,1fr)] items-center gap-3 lg:block">          <label htmlFor="email" className="label mb-0 lg:mb-1">Email *</label>          <input id="email" name="email" type="email" className="input" required maxLength={254} autoComplete="email" />
         </div>
-        <div>
-          <CountryPhoneInput id="phone" label="Phone" />        </div>
-      </div>
+        <CountryPhoneInput id="phone" label="Phone" />      </div>
 
       {positions.length > 0 && (
         <div>
