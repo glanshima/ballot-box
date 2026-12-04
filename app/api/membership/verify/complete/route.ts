@@ -24,7 +24,8 @@ export async function POST(request: Request) {
   const { electionId, participant, method, credential, code, phone } = parsed.data;
   const election = await getElection(electionId);
   if (!election || configuredMethod(election, participant as MembershipParticipant) !== method) return fail();
-  if ((participant === 'voter' && election.status !== 'open') || (participant !== 'voter' && election.status !== 'draft')) return fail();
+  const pinSetup = participant === 'voter' && election.sharedVotingEnabled && election.pinSetupBeforeOpen && election.status === 'draft' && Date.now() < election.opensAt.getTime();
+  if ((participant === 'voter' && election.status !== 'open' && !pinSetup) || (participant !== 'voter' && election.status !== 'draft')) return fail();
   const identity = await resolveMembershipIdentity(election, method as MembershipMethod, credential);
   if (!identity) return fail();
   const rateHash = identifierHash(electionId, identity.target);
@@ -52,7 +53,7 @@ export async function POST(request: Request) {
   if (participant === 'voter') {
     const [voter] = await getDb().select({ id: voters.id }).from(voters)
       .where(and(eq(voters.electionId, electionId), eq(voters.membershipRecordId, identity.record.id))).limit(1);
-    if (voter && election.sharedVotingEnabled) {
+    if (voter && election.sharedVotingEnabled && !election.pinSetupBeforeOpen) {
       for (const header of sessionCookieHeaders(makeClaimSession(election.id, voter.id, election.publicTokenVersion))) response.headers.append('Set-Cookie', header);
     }
   }

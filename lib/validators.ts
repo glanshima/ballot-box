@@ -165,9 +165,15 @@ export const claimVerifySchema = z
   .object({ token: token43, identifier: z.string().trim().min(3).max(254), method: z.enum(['otp', 'code']), code: z.string().trim().min(4).max(32) })
   .strict();
 export const voterPinSetupSchema = z.object({
+  mode: z.literal('otp').optional(),
   token: token43,
   identifier: z.string().trim().min(3).max(254),
   otp: z.string().trim().regex(/^\d{6}$/),
+  pin: z.string().trim().regex(/^\d{6}$/),
+}).strict();
+export const membershipVoterPinSetupSchema = z.object({
+  mode: z.literal('membership'),
+  token: token43,
   pin: z.string().trim().regex(/^\d{6}$/),
 }).strict();
 export const claimCastSchema = z.object({ choices: voteSchema.shape.choices }).strict();

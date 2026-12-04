@@ -61,7 +61,6 @@ export async function resolveSharedElectionForPinSetup(rawToken: string): Promis
     eq(elections.publicVoteTokenHash, hashToken(rawToken)),
     eq(elections.sharedVotingEnabled, true),
     eq(elections.pinSetupBeforeOpen, true),
-    eq(elections.allowOtp, true),
     sql`((status = 'draft' AND now() < ${elections.opensAt}) OR (status = 'open' AND now() >= ${elections.opensAt} AND now() < ${elections.closesAt}))`,
   )).limit(1);
   return e ?? null;

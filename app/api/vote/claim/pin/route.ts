@@ -7,6 +7,8 @@ import { parseIdentifier } from '@/lib/phone';
 import { checkLimitProd, getClientIp } from '@/lib/ratelimit';
 import { voterPinSetupSchema } from '@/lib/validators';
 import { presenceOk, PRESENCE_COOKIE, resolveSharedElectionForPinSetup, verifyOtp } from '@/lib/vote-claim';
+import { validateMembershipSessionToken, MEMBERSHIP_SESSION_COOKIE } from '@/lib/membership/session';
+import { membershipVoterPinSetupSchema } from '@/lib/validators';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,11 +17,32 @@ export async function POST(request: Request) {
     if (!originOk(request)) return forbidden();
     const ip = getClientIp(request.headers);
     if (!(await checkLimitProd('claimVerifyIp', ip))) return tooMany();
-    const body = voterPinSetupSchema.safeParse(await request.json().catch(() => null));
+    const raw = await request.json().catch(() => null);
+    const memberBody = membershipVoterPinSetupSchema.safeParse(raw);
+    if (memberBody.success) {
+      const election = await resolveSharedElectionForPinSetup(memberBody.data.token);
+      if (!election || election.voterVerificationMethod === 'legacy') return json({ error: 'PIN setup is not available.' }, 404);
+      if (!(await checkLimitProd('claimElection', election.id))) return tooMany();
+      const member = await validateMembershipSessionToken(cookieFrom(request, MEMBERSHIP_SESSION_COOKIE), election.id, 'voter');
+      if (!member) return json({ error: 'Verify your membership before setting a PIN.' }, 401);
+      const [voter] = await getDb().select({ id: voters.id, hasVoted: voters.hasVoted }).from(voters)
+        .where(and(eq(voters.electionId, election.id), eq(voters.membershipRecordId, member.membershipRecordId))).limit(1);
+      if (!voter || voter.hasVoted) return json({ error: 'That did not work. Check your details and try again.' }, 401);
+      if (election.status === 'open' && !(await presenceOk(election, cookieFrom(request, PRESENCE_COOKIE), voter.id))) {
+        return json({ error: 'Scan the code currently on the screen at the venue.', code: 'presence_required' }, 403);
+      }
+      const pinHash = await hashVoterPin(memberBody.data.pin);
+      const saved = await getDb().update(voters).set({ voterPinHash: pinHash, voterPinSetAt: new Date(), codeFailedAttempts: 0, codeLockedUntil: null })
+        .where(and(eq(voters.id, voter.id), eq(voters.electionId, election.id), eq(voters.hasVoted, false))).returning({ id: voters.id });
+      if (saved.length === 0) return json({ error: 'That did not work. Check your details and try again.' }, 401);
+      return json({ ok: true, message: 'Your PIN is set. Keep it private; use this same link and PIN when voting opens.' });
+    }
+
+    const body = voterPinSetupSchema.safeParse(raw);
     if (!body.success) return json({ error: 'Enter the six-digit code and a six-digit PIN.' }, 400);
     const { token, identifier, otp, pin } = body.data;
     const election = await resolveSharedElectionForPinSetup(token);
-    if (!election || election.voterVerificationMethod !== 'legacy') return json({ error: 'PIN setup is not available.' }, 404);
+    if (!election || election.voterVerificationMethod !== 'legacy' || !election.allowOtp) return json({ error: 'PIN setup is not available.' }, 404);
     if (!(await checkLimitProd('claimElection', election.id))) return tooMany();
     const id = parseIdentifier(identifier);
     if (!id) return json({ error: 'That did not work. Check your details and try again.' }, 401);

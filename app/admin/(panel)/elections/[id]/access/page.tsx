@@ -66,11 +66,12 @@ export default async function AccessTab({ params }: { params: Promise<{ id: stri
               ))}
             </fieldset>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="allowOtp" defaultChecked={election.allowOtp} /> Allow one-time codes on the shared link (turn off for access-code-only)</label>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="pinSetupBeforeOpen" defaultChecked={election.pinSetupBeforeOpen} disabled={election.voterVerificationMethod !== 'legacy'} /> Let voters set a private six-digit PIN before voting opens</label>
-            <p className="ml-6 text-xs text-slate-600">When enabled, the shared link offers PIN setup before the opening time. No ballot or candidate choices are shown until voting opens. Voters will need the PIN and this same link to enter the ballot.</p>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="pinSetupBeforeOpen" defaultChecked={election.pinSetupBeforeOpen} disabled={election.voterVerificationMethod === 'legacy' && !election.allowOtp} /> Let voters set a private six-digit PIN before voting opens</label>
+            <p className="ml-6 text-xs text-slate-600">When enabled, voters verify using this election&apos;s configured voter method, then set their PIN. No ballot or candidate choices are shown until voting opens. Voters will need the PIN and this same link to enter the ballot.</p>
+            {election.voterVerificationMethod === 'legacy' && !election.allowOtp && <p className="ml-6 text-xs text-amber-800">Enable one-time codes above before using PIN setup for email or phone voter verification.</p>}
           </ActionForm>
         ) : (
-          <p className="text-sm text-slate-700">Channels: {chosen.map((c) => CHANNEL_LABEL[c]).join(' → ')}. PIN setup before opening: {election.pinSetupBeforeOpen ? 'on' : 'off'}. Locked after launch.</p>
+          <div className="space-y-1 text-sm text-slate-700"><p>Channels: {chosen.map((c) => CHANNEL_LABEL[c]).join(' → ')}. PIN setup before opening: {election.pinSetupBeforeOpen ? 'on' : 'off'}.</p><p>These settings lock when the election launches. Pre-election PIN setup must be enabled while the election is still a draft.</p></div>
         )}
       </section>
 

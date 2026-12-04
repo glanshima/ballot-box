@@ -9,6 +9,7 @@ import { checkLimitProd, getClientIp } from '@/lib/ratelimit';
 import { claimVerifySchema } from '@/lib/validators';
 import { eq } from 'drizzle-orm';
 import { findVoter, presenceOk, PRESENCE_COOKIE, resolveSharedElection, verifyAccessCodeFor, verifyOtp, verifyVoterPinFor } from '@/lib/vote-claim';
+import { MEMBERSHIP_SESSION_COOKIE, validateMembershipSessionToken } from '@/lib/membership/session';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,16 +27,21 @@ export async function POST(request: Request) {
 
     const election = await resolveSharedElection(token);
     if (!election) return json({ error: 'This link is not available.' }, 404);
-    if (election.voterVerificationMethod !== 'legacy') return json(GENERIC_FAIL, 401);
+    const memberMode = election.voterVerificationMethod !== 'legacy';
+    if (memberMode && !election.pinSetupBeforeOpen) return json(GENERIC_FAIL, 401);
     if (election.pinSetupBeforeOpen && method === 'otp') return json(GENERIC_FAIL, 401);
     const id = parseIdentifier(identifier);
     if (!id) return json(GENERIC_FAIL, 401);
+    const memberSession = memberMode ? await validateMembershipSessionToken(cookieFrom(request, MEMBERSHIP_SESSION_COOKIE), election.id, 'voter') : null;
+    if (memberMode && !memberSession) return json(GENERIC_FAIL, 401);
+    const matchedVoter = memberMode ? await findVoter(election.id, id) : null;
+    if (memberMode && matchedVoter?.membershipRecordId !== memberSession?.membershipRecordId) return json(GENERIC_FAIL, 401);
     const ih = identifierHash(election.id, id.value);
     if (!(await checkLimitProd('claimVerifyIdentifier', `${election.id}:${ih}`)) || !(await checkLimitProd('claimElection', election.id))) return tooMany();
 
     const cookie = cookieFrom(request, PRESENCE_COOKIE);
     let present = await presenceOk(election, cookie);
-    if (!present) present = await presenceOk(election, cookie, (await findVoter(election.id, id))?.id);
+    if (!present) present = await presenceOk(election, cookie, (matchedVoter ?? await findVoter(election.id, id))?.id);
     if (!present) return json({ error: 'Scan the code currently on the screen at the venue.', code: 'presence_required' }, 403);
 
     if (method === 'otp' && !election.allowOtp) return json(GENERIC_FAIL, 401);

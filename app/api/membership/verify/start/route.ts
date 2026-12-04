@@ -23,8 +23,9 @@ export async function POST(request: Request) {
   const { electionId, participant, method, credential } = parsed.data;
   const election = await getElection(electionId);
   if (!election || configuredMethod(election, participant as MembershipParticipant) !== method) return json(generic, 400);
-  if ((participant === 'voter' && election.status !== 'open') || (participant !== 'voter' && election.status !== 'draft')) return json(generic, 400);
-  if (election.votingLocation === 'venue_only' && participant === 'voter' && !(await presenceOk(election, cookieFrom(request, PRESENCE_COOKIE)))) {
+  const pinSetup = participant === 'voter' && election.sharedVotingEnabled && election.pinSetupBeforeOpen && election.status === 'draft' && Date.now() < election.opensAt.getTime();
+  if ((participant === 'voter' && election.status !== 'open' && !pinSetup) || (participant !== 'voter' && election.status !== 'draft')) return json(generic, 400);
+  if (!pinSetup && election.votingLocation === 'venue_only' && participant === 'voter' && !(await presenceOk(election, cookieFrom(request, PRESENCE_COOKIE)))) {
     return json({ error: 'Scan the venue code currently on the screen before verifying.' }, 403);
   }
 
