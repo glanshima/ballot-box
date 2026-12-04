@@ -78,6 +78,13 @@
       "when": 1796337491942,
       "tag": "0010_election_letterhead",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796348695728,
+      "tag": "0011_purple_shinobi_shaw",
+      "breakpoints": true
     }
   ]
 }

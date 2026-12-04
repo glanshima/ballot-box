@@ -13,7 +13,7 @@ async function post(url: string, body: unknown) {
 }
 
 /** Shared-link claim flow: identify -> choose verification -> verify. The ballot itself is rendered by the server once the claim cookie exists. */
-export function ClaimFlow({ token, title, venueNotice }: { token: string; title: string; venueNotice: boolean }) {
+export function ClaimFlow({ token, title, venueNotice, setupBeforeOpen = false, pinMode = setupBeforeOpen }: { token: string; title: string; venueNotice: boolean; setupBeforeOpen?: boolean; pinMode?: boolean }) {
   const [step, setStep] = useState<'identify' | 'verify'>('identify');
   const [identifier, setIdentifier] = useState('');
   const [otpChannels, setOtpChannels] = useState<Channel[]>([]);
@@ -23,6 +23,9 @@ export function ClaimFlow({ token, title, venueNotice }: { token: string; title:
   const [sent, setSent] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pin, setPin] = useState('');
+  const [pinConfirm, setPinConfirm] = useState('');
+  const [pinSet, setPinSet] = useState(false);
 
   const fail = (status: number, data: Record<string, unknown>, fallback: string) =>
     setError(status === 429 ? 'Too many attempts. Please wait a few minutes and try again.' : ((data.error as string) ?? fallback));
@@ -37,7 +40,7 @@ export function ClaimFlow({ token, title, venueNotice }: { token: string; title:
     const ch = (data.otpChannels as Channel[]) ?? [];
     setOtpChannels(ch);
     setChannel(ch[0] ?? null);
-    setMethod(ch.length ? 'otp' : 'code');
+    setMethod(setupBeforeOpen ? 'otp' : 'code');
     setStep('verify');
   }
 
@@ -62,6 +65,17 @@ export function ClaimFlow({ token, title, venueNotice }: { token: string; title:
     fail(status, data, 'That did not work. Check the details and try again.');
   }
 
+  async function setupPin(e: React.FormEvent) {
+    e.preventDefault();
+    if (pin !== pinConfirm) return setError('The PIN entries do not match.');
+    setBusy(true);
+    setError(null);
+    const { status, data } = await post('/api/vote/claim/pin', { token, identifier, otp: code, pin });
+    setBusy(false);
+    if (status !== 200) return fail(status, data, 'Could not set your PIN. Check the code and try again.');
+    setPinSet(true);
+  }
+
   const active = step === 'identify' ? 0 : 1;
   return (
     <main className="mx-auto max-w-md px-4 py-10">
@@ -72,9 +86,41 @@ export function ClaimFlow({ token, title, venueNotice }: { token: string; title:
       </ol>
       <div className="card">
         <h1 className="text-xl font-bold text-slate-900">{title}</h1>
+        {setupBeforeOpen && <p className="mt-2 rounded bg-indigo-50 p-3 text-sm text-indigo-950">You can set up your private six-digit voting PIN now. The ballot and candidate choices stay hidden until voting opens. Return to this same link when the election starts.</p>}
         {venueNotice && <p className="notice mt-2 text-sm text-amber-800">This election is voting at the venue. Scan the code on the screen first.</p>}
 
-        {step === 'identify' ? (
+        {pinMode && pinSet ? (
+          <div className="mt-4 space-y-3 rounded bg-green-50 p-3 text-sm text-green-900" role="status"><p>Your PIN is set. Keep it private. {setupBeforeOpen ? 'Use this same link and PIN when voting opens.' : 'Continue with your PIN to enter the ballot.'}</p>{!setupBeforeOpen && <button type="button" className="btn btn-primary w-full" onClick={() => { setPinSet(false); setMethod('code'); setCode(''); setPin(''); setPinConfirm(''); setSent(null); }}>Continue with my PIN</button>}</div>
+        ) : pinMode && step === 'verify' && (setupBeforeOpen || method === 'otp') ? (
+          <form onSubmit={setupPin} className="mt-4 space-y-3">
+            {!setupBeforeOpen && <label className="flex items-center gap-2 text-sm"><input type="radio" checked={method === 'code'} onChange={() => { setMethod('code'); setError(null); }} /> I already have a PIN</label>}
+            <p className="text-sm text-slate-700">Enter a verification code sent to your registered contact, then choose or reset your private PIN.</p>
+            {otpChannels.length > 1 && <div className="flex gap-3 text-sm">{otpChannels.map((c) => <label key={c} className="flex items-center gap-1"><input type="radio" checked={channel === c} onChange={() => setChannel(c)} />{LABEL[c]}</label>)}</div>}
+            <button type="button" onClick={sendOtp} disabled={busy || !channel} className="btn btn-secondary w-full">{sent ? 'Send code again' : `Send verification code by ${channel ? LABEL[channel] : 'message'}`}</button>
+            {sent && <p role="status" className="text-sm text-slate-700">{sent}</p>}
+            <div><label htmlFor="code" className="label">Verification code</label><input id="code" className="input tracking-widest" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} required /></div>
+            <div><label htmlFor="pin" className="label">Choose a six-digit PIN</label><input id="pin" className="input tracking-widest" inputMode="numeric" autoComplete="new-password" minLength={6} maxLength={6} pattern="[0-9]{6}" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 6))} required /></div>
+            <div><label htmlFor="pinConfirm" className="label">Confirm your PIN</label><input id="pinConfirm" className="input tracking-widest" inputMode="numeric" autoComplete="new-password" minLength={6} maxLength={6} pattern="[0-9]{6}" value={pinConfirm} onChange={(e) => setPinConfirm(e.target.value.replace(/\D/g, '').slice(0, 6))} required /></div>
+            <button className="btn btn-primary w-full" disabled={busy}>{busy ? 'Saving securely…' : 'Set my PIN'}</button>
+            {error && <p role="alert" className="text-sm font-medium text-red-700">{error}</p>}
+            <button type="button" className="btn btn-secondary w-full" onClick={() => { setStep('identify'); setCode(''); setError(null); }}>Back</button>
+          </form>
+        ) : pinMode && step === 'verify' ? (
+          <form onSubmit={verify} className="mt-4 space-y-3">
+            {!setupBeforeOpen && <label className="flex items-center gap-2 text-sm"><input type="radio" checked={method === 'otp'} onChange={() => setMethod('otp')} /> Set or reset my PIN using a verification code</label>}
+            <label className="label" htmlFor="code">Your six-digit PIN</label>
+            <input id="code" className="input tracking-widest" inputMode="numeric" autoComplete="current-password" minLength={6} maxLength={6} pattern="[0-9]{6}" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} required />
+            {error && <p role="alert" className="text-sm font-medium text-red-700">{error}</p>}
+            <div className="flex gap-2"><button type="button" className="btn btn-secondary" onClick={() => { setStep('identify'); setCode(''); setError(null); }}>Back</button><button className="btn btn-primary flex-1" disabled={busy}>{busy ? 'Checking…' : 'Continue to vote'}</button></div>
+          </form>
+        ) : pinMode ? (
+          <form onSubmit={identify} className="mt-4 space-y-3">
+            <div><label htmlFor="identifier" className="label">Registered email or phone number</label><input id="identifier" className="input" autoComplete="username" value={identifier} onChange={(e) => setIdentifier(e.target.value)} required /><p className="mt-1 text-xs text-slate-600">We will send a verification code to the registered contact. Your PIN is private and cannot be viewed by election administrators.</p></div>
+            {error && <p role="alert" className="text-sm font-medium text-red-700">{error}</p>}
+            <button className="btn btn-primary w-full" disabled={busy}>{busy ? 'Please wait…' : 'Continue to PIN setup'}</button>
+          </form>
+        ) : (
+        step === 'identify' ? (
           <form onSubmit={identify} className="mt-4 space-y-3">
             <div>
               <label htmlFor="identifier" className="label">Email or phone number</label>
@@ -120,7 +166,7 @@ export function ClaimFlow({ token, title, venueNotice }: { token: string; title:
               <button className="btn btn-primary flex-1" disabled={busy}>{busy ? 'Checking…' : 'Verify'}</button>
             </div>
           </form>
-        )}
+        ))}
       </div>
     </main>
   );

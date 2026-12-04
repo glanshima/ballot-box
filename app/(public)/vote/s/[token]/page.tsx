@@ -4,7 +4,7 @@ import { GeofenceGate } from '@/components/GeofenceGate';
 import { CLAIM_COOKIE, validateClaimSession } from '@/lib/claim-session';
 import { checkLimitProd, getClientIp } from '@/lib/ratelimit';
 import { groupOptions, lookupByRef } from '@/lib/voting';
-import { presenceState, PRESENCE_COOKIE, resolveSharedElection } from '@/lib/vote-claim';
+import { presenceState, PRESENCE_COOKIE, resolveSharedElection, resolveSharedElectionPage } from '@/lib/vote-claim';
 import { BallotForm } from '../../[token]/BallotForm';
 import { ClaimFlow } from './ClaimFlow';
 import { MembershipVerification } from '@/components/MembershipVerification';
@@ -31,9 +31,17 @@ export default async function SharedVotePage({ params }: { params: Promise<{ tok
   const { token } = await params;
   if (!(await checkLimitProd('tokenPage', getClientIp(await headers())))) return <Notice title="Please wait" body="Too many requests. Try again in a minute." />;
 
-  // Generic notice for invalid / disabled / not open / rotated: never says which.
-  const election = await resolveSharedElection(token);
-  if (!election) return <Notice title="Link not available" body="This voting link is not available. Check you copied the whole link, or ask your election officer." />;
+  const publicState = await resolveSharedElectionPage(token);
+  if (!publicState) return <Notice title="Link not available" body="This voting link is not available. Check you copied the whole link, or ask your election officer." />;
+  const election = publicState.election;
+  if (publicState.phase === 'closed') return <Notice title="Voting has ended" body={`The voting window for ${election.title} has closed. Contact your election officer if you need assistance.`} />;
+  if (publicState.phase === 'waiting') return <Notice title="Voting has not opened yet" body={`This link is for ${election.title}. Voting will be available from ${election.opensAt.toLocaleString()}. Please return then, or contact your election officer if you need help.`} />;
+  if (publicState.phase === 'setup') {
+    return <ClaimFlow token={token} title={election.title} venueNotice={false} setupBeforeOpen />;
+  }
+  // During the voting window, independently require the active window resolver before rendering ballot data.
+  const activeElection = await resolveSharedElection(token);
+  if (!activeElection) return <Notice title="Voting is not available" body="The voting window is not open right now. Please contact your election officer if you need help." />;
 
   const jar = await cookies();
   const session = await validateClaimSession(jar.get(CLAIM_COOKIE)?.value);
@@ -64,5 +72,5 @@ export default async function SharedVotePage({ params }: { params: Promise<{ tok
 
   const gate = await presenceState(election, jar.get(PRESENCE_COOKIE)?.value);
   if (gate === 'geo') return <GeofenceGate electionId={election.id} venueName={election.venueName} />;
-  return <ClaimFlow token={token} title={election.title} venueNotice={gate === 'scan'} />;
+  return <ClaimFlow token={token} title={election.title} venueNotice={gate === 'scan'} pinMode={election.pinSetupBeforeOpen} />;
 }

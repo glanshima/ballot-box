@@ -89,6 +89,12 @@ export function verifyDummyAccessCode(code: string): Promise<boolean> {
   return dummy.then((h) => verifyAccessCode(code, h)).then(() => false);
 }
 
+/** Voter PINs are six numeric digits and use the same slow salted hash as access codes. */
+export function hashVoterPin(pin: string): Promise<string> {
+  if (!/^\d{6}$/.test(pin)) throw new Error('PIN must be six digits.');
+  return hashAccessCode(pin);
+}
+
 // ---------- AES-256-GCM (shared link re-display, venue secret) ----------
 
 function aesKey(): Buffer {

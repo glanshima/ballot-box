@@ -164,6 +164,12 @@ export const claimStartSchema = z
 export const claimVerifySchema = z
   .object({ token: token43, identifier: z.string().trim().min(3).max(254), method: z.enum(['otp', 'code']), code: z.string().trim().min(4).max(32) })
   .strict();
+export const voterPinSetupSchema = z.object({
+  token: token43,
+  identifier: z.string().trim().min(3).max(254),
+  otp: z.string().trim().regex(/^\d{6}$/),
+  pin: z.string().trim().regex(/^\d{6}$/),
+}).strict();
 export const claimCastSchema = z.object({ choices: voteSchema.shape.choices }).strict();
 export const presenceSchema = z
   .object({ electionId: z.string().uuid(), lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180), accuracy: z.number().min(0).max(100000) })

@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { ActionForm } from '@/components/ActionForm';
 import { CopyButton } from '@/components/CopyButton';
+import { ShareLinkButton } from '@/components/ShareLinkButton';
 import {
   grantPresenceOverride,
   rotateSharedLink,
@@ -65,9 +66,11 @@ export default async function AccessTab({ params }: { params: Promise<{ id: stri
               ))}
             </fieldset>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="allowOtp" defaultChecked={election.allowOtp} /> Allow one-time codes on the shared link (turn off for access-code-only)</label>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="pinSetupBeforeOpen" defaultChecked={election.pinSetupBeforeOpen} disabled={election.voterVerificationMethod !== 'legacy'} /> Let voters set a private six-digit PIN before voting opens</label>
+            <p className="ml-6 text-xs text-slate-600">When enabled, the shared link offers PIN setup before the opening time. No ballot or candidate choices are shown until voting opens. Voters will need the PIN and this same link to enter the ballot.</p>
           </ActionForm>
         ) : (
-          <p className="text-sm text-slate-700">Channels: {chosen.map((c) => CHANNEL_LABEL[c]).join(' → ')}. Locked after launch.</p>
+          <p className="text-sm text-slate-700">Channels: {chosen.map((c) => CHANNEL_LABEL[c]).join(' → ')}. PIN setup before opening: {election.pinSetupBeforeOpen ? 'on' : 'off'}. Locked after launch.</p>
         )}
       </section>
 
@@ -80,6 +83,7 @@ export default async function AccessTab({ params }: { params: Promise<{ id: stri
             <p className="break-all rounded bg-slate-100 p-2 font-mono text-xs">{sharedUrl}</p>
             <div className="flex flex-wrap gap-2">
               <CopyButton value={sharedUrl} label="Copy link" />
+              <ShareLinkButton url={sharedUrl} title={election.title} />
               <a className="btn btn-secondary btn-sm" href={`https://wa.me/?text=${encodeURIComponent(sharedUrl)}`} target="_blank" rel="noopener noreferrer">Share on WhatsApp</a>
               <a className="btn btn-secondary btn-sm" href={`sms:?body=${encodeURIComponent(sharedUrl)}`}>SMS</a>
               <a className="btn btn-secondary btn-sm" href={`mailto:?body=${encodeURIComponent(sharedUrl)}`}>Email</a>

@@ -8,7 +8,7 @@ import { parseIdentifier } from '@/lib/phone';
 import { checkLimitProd, getClientIp } from '@/lib/ratelimit';
 import { claimVerifySchema } from '@/lib/validators';
 import { eq } from 'drizzle-orm';
-import { findVoter, presenceOk, PRESENCE_COOKIE, resolveSharedElection, verifyAccessCodeFor, verifyOtp } from '@/lib/vote-claim';
+import { findVoter, presenceOk, PRESENCE_COOKIE, resolveSharedElection, verifyAccessCodeFor, verifyOtp, verifyVoterPinFor } from '@/lib/vote-claim';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,6 +27,7 @@ export async function POST(request: Request) {
     const election = await resolveSharedElection(token);
     if (!election) return json({ error: 'This link is not available.' }, 404);
     if (election.voterVerificationMethod !== 'legacy') return json(GENERIC_FAIL, 401);
+    if (election.pinSetupBeforeOpen && method === 'otp') return json(GENERIC_FAIL, 401);
     const id = parseIdentifier(identifier);
     if (!id) return json(GENERIC_FAIL, 401);
     const ih = identifierHash(election.id, id.value);
@@ -38,7 +39,11 @@ export async function POST(request: Request) {
     if (!present) return json({ error: 'Scan the code currently on the screen at the venue.', code: 'presence_required' }, 403);
 
     if (method === 'otp' && !election.allowOtp) return json(GENERIC_FAIL, 401);
-    const res = method === 'otp' ? await verifyOtp(election, id, code) : await verifyAccessCodeFor(election, id, code);
+    const res = method === 'otp'
+      ? await verifyOtp(election, id, code)
+      : election.pinSetupBeforeOpen
+        ? await verifyVoterPinFor(election, id, code)
+        : await verifyAccessCodeFor(election, id, code);
     if (!res.ok) return json(GENERIC_FAIL, 401);
 
     // First point where existence may be revealed.

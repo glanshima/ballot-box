@@ -36,6 +36,37 @@ export async function resolveSharedElection(rawToken: string): Promise<Election 
   return e ?? null;
 }
 
+/** Resolve the shared link for its public page, including the PIN-only setup window. */
+export async function resolveSharedElectionPage(rawToken: string): Promise<{ election: Election; phase: 'setup' | 'waiting' | 'voting' | 'closed' } | null> {
+  if (!TOKEN_REGEX.test(rawToken)) return null;
+  const [e] = await getDb().select().from(elections).where(and(
+    eq(elections.publicVoteTokenHash, hashToken(rawToken)),
+    eq(elections.sharedVotingEnabled, true),
+    sql`(status IN ('draft', 'open', 'closed', 'published'))`,
+  )).limit(1);
+  if (!e) return null;
+  const [{ now } = {}] = rowsOf<{ now: Date }>(await getDb().execute(sql`SELECT now() AS now`));
+  if (!now) return null;
+  const current = new Date(now);
+  if (e.status === 'closed' || e.status === 'published' || (e.status === 'open' && current >= e.closesAt)) return { election: e, phase: 'closed' };
+  if (current < e.opensAt) return { election: e, phase: e.pinSetupBeforeOpen ? 'setup' : 'waiting' };
+  if (e.status === 'open' && current < e.closesAt) return { election: e, phase: 'voting' };
+  return { election: e, phase: 'waiting' };
+}
+
+/** PIN setup is allowed only while configured and before the election's opening time. */
+export async function resolveSharedElectionForPinSetup(rawToken: string): Promise<Election | null> {
+  if (!TOKEN_REGEX.test(rawToken)) return null;
+  const [e] = await getDb().select().from(elections).where(and(
+    eq(elections.publicVoteTokenHash, hashToken(rawToken)),
+    eq(elections.sharedVotingEnabled, true),
+    eq(elections.pinSetupBeforeOpen, true),
+    eq(elections.allowOtp, true),
+    sql`((status = 'draft' AND now() < ${elections.opensAt}) OR (status = 'open' AND now() >= ${elections.opensAt} AND now() < ${elections.closesAt}))`,
+  )).limit(1);
+  return e ?? null;
+}
+
 /** Verification options depend on identifier SYNTAX and election config only, never on whether the voter exists. */
 export function verificationOptions(election: Pick<Election, 'allowOtp' | 'deliveryChannels'>, id: Identifier) {
   const channels = election.allowOtp ? otpChannelsFor(id.kind, election.deliveryChannels as Channel[]) : [];
@@ -167,6 +198,28 @@ export async function verifyAccessCodeFor(election: Election, id: Identifier, co
   }
   // Atomic increment; the voter that crosses the threshold is locked in the same statement.
   await db.execute(sql`
+    UPDATE voters SET
+      code_failed_attempts = CASE WHEN code_failed_attempts + 1 >= ${CODE_MAX_FAILURES} THEN 0 ELSE code_failed_attempts + 1 END,
+      code_locked_until = CASE WHEN code_failed_attempts + 1 >= ${CODE_MAX_FAILURES}
+        THEN now() + (LEAST(24 * 60, 15 * power(2, code_lockouts)) || ' minutes')::interval ELSE code_locked_until END,
+      code_lockouts = CASE WHEN code_failed_attempts + 1 >= ${CODE_MAX_FAILURES} THEN code_lockouts + 1 ELSE code_lockouts END
+    WHERE id = ${voter.id}`);
+  return { ok: false };
+}
+
+/** PIN verification uses a separate hash field so an admin-issued access code is never overwritten. */
+export async function verifyVoterPinFor(election: Election, id: Identifier, pin: string): Promise<{ ok: true; voterId: string } | { ok: false }> {
+  const voter = await findVoter(election.id, id);
+  const locked = !!voter?.codeLockedUntil && voter.codeLockedUntil > new Date();
+  if (!voter || !voter.voterPinHash || locked || !/^\d{6}$/.test(pin)) {
+    await verifyDummyAccessCode(pin);
+    return { ok: false };
+  }
+  if (await verifyAccessCode(pin, voter.voterPinHash)) {
+    await getDb().update(voters).set({ codeFailedAttempts: 0 }).where(eq(voters.id, voter.id));
+    return { ok: true, voterId: voter.id };
+  }
+  await getDb().execute(sql`
     UPDATE voters SET
       code_failed_attempts = CASE WHEN code_failed_attempts + 1 >= ${CODE_MAX_FAILURES} THEN 0 ELSE code_failed_attempts + 1 END,
       code_locked_until = CASE WHEN code_failed_attempts + 1 >= ${CODE_MAX_FAILURES}

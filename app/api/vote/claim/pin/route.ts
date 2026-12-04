@@ -1,0 +1,42 @@
+import { and, eq } from 'drizzle-orm';
+import { cookieFrom, forbidden, json, originOk, tooMany } from '@/lib/claim-http';
+import { hashVoterPin, identifierHash } from '@/lib/crypto';
+import { getDb } from '@/lib/db/client';
+import { voters } from '@/lib/db/schema';
+import { parseIdentifier } from '@/lib/phone';
+import { checkLimitProd, getClientIp } from '@/lib/ratelimit';
+import { voterPinSetupSchema } from '@/lib/validators';
+import { presenceOk, PRESENCE_COOKIE, resolveSharedElectionForPinSetup, verifyOtp } from '@/lib/vote-claim';
+
+export const dynamic = 'force-dynamic';
+
+export async function POST(request: Request) {
+  try {
+    if (!originOk(request)) return forbidden();
+    const ip = getClientIp(request.headers);
+    if (!(await checkLimitProd('claimVerifyIp', ip))) return tooMany();
+    const body = voterPinSetupSchema.safeParse(await request.json().catch(() => null));
+    if (!body.success) return json({ error: 'Enter the six-digit code and a six-digit PIN.' }, 400);
+    const { token, identifier, otp, pin } = body.data;
+    const election = await resolveSharedElectionForPinSetup(token);
+    if (!election || election.voterVerificationMethod !== 'legacy') return json({ error: 'PIN setup is not available.' }, 404);
+    if (!(await checkLimitProd('claimElection', election.id))) return tooMany();
+    const id = parseIdentifier(identifier);
+    if (!id) return json({ error: 'That did not work. Check your details and try again.' }, 401);
+    const ih = identifierHash(election.id, id.value);
+    if (!(await checkLimitProd('claimVerifyIdentifier', `${election.id}:${ih}`))) return tooMany();
+    const verified = await verifyOtp(election, id, otp);
+    if (!verified.ok) return json({ error: 'That did not work. Check your details and try again.' }, 401);
+    if (election.status === 'open' && !(await presenceOk(election, cookieFrom(request, PRESENCE_COOKIE), verified.voterId))) {
+      return json({ error: 'Scan the code currently on the screen at the venue.', code: 'presence_required' }, 403);
+    }
+    const pinHash = await hashVoterPin(pin);
+    const updated = await getDb().update(voters).set({ voterPinHash: pinHash, voterPinSetAt: new Date(), codeFailedAttempts: 0, codeLockedUntil: null })
+      .where(and(eq(voters.id, verified.voterId), eq(voters.electionId, election.id), eq(voters.hasVoted, false))).returning({ id: voters.id });
+    if (updated.length === 0) return json({ error: 'That did not work. Check your details and try again.' }, 401);
+    return json({ ok: true, message: 'Your PIN is set. Keep it private; you will use the same link and PIN when voting opens.' });
+  } catch {
+    console.error('[claim/pin] unexpected error');
+    return json({ error: 'Something went wrong. Please try again.' }, 500);
+  }
+}

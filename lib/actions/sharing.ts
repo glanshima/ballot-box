@@ -77,7 +77,12 @@ export async function saveChannels(electionId: string, _p: ActionState, fd: Form
     if (preset === 'multichannel' && requested.length < 2) throw new AppError('Multichannel needs at least two channels.');
     const v = validateDeliveryChannels(requested, availableChannels());
     if (!v.ok) throw new AppError(v.error);
-    await getDb().update(elections).set({ deliveryChannels: v.channels, allowOtp: getBool(fd, 'allowOtp') }).where(eq(elections.id, electionId));
+    const allowOtp = getBool(fd, 'allowOtp');
+    const pinSetupBeforeOpen = getBool(fd, 'pinSetupBeforeOpen');
+    if (pinSetupBeforeOpen && (!allowOtp || election.voterVerificationMethod !== 'legacy')) {
+      throw new AppError('Pre-election PIN setup needs one-time-code verification and the shared-link email or phone flow.');
+    }
+    await getDb().update(elections).set({ deliveryChannels: v.channels, allowOtp, pinSetupBeforeOpen }).where(eq(elections.id, electionId));
     await logAudit({ actor: user.email, action: 'channels.set', electionId, meta: { channels: v.channels } });
     refresh(electionId);
     return 'Delivery channels saved.';
