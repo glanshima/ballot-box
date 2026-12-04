@@ -1,5 +1,6 @@
 import type { Election } from '@/lib/db/schema';
 import { DateTimeField } from './DateTimeField';
+import { PositionsPicker } from './PositionsPicker';
 
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
 
@@ -50,11 +51,7 @@ export function ElectionFields({ election, mode = 'full', canSetLive }: {
           Accept nominations or poll suggestions while the election is a draft
         </label>
         <DateTimeField name="nominationsCloseAt" label="Nominations close (optional)" defaultValue={iso(election?.nominationsCloseAt)} />
-        <div>
-          <label htmlFor="nominationPositions" className="label">Positions aspirants can apply for</label>
-          <textarea id="nominationPositions" name="nominationPositions" rows={3} className="input" defaultValue={election?.nominationPositions.join('\n') ?? ''} placeholder={'President\nSecretary\nTreasurer'} />
-          <p className="hint">One per line. Leave empty if there are no separate positions.</p>
-        </div>
+        <PositionsPicker initialPositions={election?.nominationPositions ?? []} />
         <div>
           <label htmlFor="nominationMode" className="label">Who can nominate?</label>
           <select id="nominationMode" name="nominationMode" className="input" defaultValue={election?.nominationMode ?? 'self'}>

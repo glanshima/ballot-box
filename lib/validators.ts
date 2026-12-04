@@ -166,6 +166,7 @@ export const claimVerifySchema = z
   .strict();
 export const voterPinSetupSchema = z.object({
   mode: z.literal('otp').optional(),
+  intent: z.enum(['setup', 'change']).default('setup'),
   token: token43,
   identifier: z.string().trim().min(3).max(254),
   otp: z.string().trim().regex(/^\d{6}$/),
@@ -173,6 +174,17 @@ export const voterPinSetupSchema = z.object({
 }).strict();
 export const membershipVoterPinSetupSchema = z.object({
   mode: z.literal('membership'),
+  token: token43,
+  pin: z.string().trim().regex(/^\d{6}$/),
+}).strict();
+export const pinSetupCheckSchema = z.object({
+  token: token43,
+  identifier: z.string().trim().min(3).max(254),
+  otp: z.string().trim().regex(/^\d{6}$/),
+  intent: z.enum(['setup', 'change']).default('setup'),
+}).strict();
+export const pinSetupGrantSchema = z.object({
+  mode: z.literal('grant'),
   token: token43,
   pin: z.string().trim().regex(/^\d{6}$/),
 }).strict();

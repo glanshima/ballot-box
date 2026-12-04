@@ -1,4 +1,5 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
+import { NextResponse } from 'next/server';
 import { cookieFrom, forbidden, json, originOk, tooMany } from '@/lib/claim-http';
 import { hashVoterPin, identifierHash } from '@/lib/crypto';
 import { getDb } from '@/lib/db/client';
@@ -9,6 +10,8 @@ import { voterPinSetupSchema } from '@/lib/validators';
 import { presenceOk, PRESENCE_COOKIE, resolveSharedElectionForPinSetup, verifyOtp } from '@/lib/vote-claim';
 import { validateMembershipSessionToken, MEMBERSHIP_SESSION_COOKIE } from '@/lib/membership/session';
 import { membershipVoterPinSetupSchema } from '@/lib/validators';
+import { pinSetupGrantSchema } from '@/lib/validators';
+import { PIN_SETUP_COOKIE, pinSetupCookieHeader, readPinSetupGrant } from '@/lib/pin-setup-session';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,6 +21,26 @@ export async function POST(request: Request) {
     const ip = getClientIp(request.headers);
     if (!(await checkLimitProd('claimVerifyIp', ip))) return tooMany();
     const raw = await request.json().catch(() => null);
+    const grantBody = pinSetupGrantSchema.safeParse(raw);
+    if (grantBody.success) {
+      const election = await resolveSharedElectionForPinSetup(grantBody.data.token);
+      if (!election || election.voterVerificationMethod !== 'legacy') return json({ error: 'PIN setup is not available.' }, 404);
+      const grant = readPinSetupGrant(cookieFrom(request, PIN_SETUP_COOKIE), election.id);
+      if (!grant) return json({ error: 'Your verification expired. Request a new code and try again.' }, 401);
+      if (election.status === 'open' && !(await presenceOk(election, cookieFrom(request, PRESENCE_COOKIE), grant.voterId))) {
+        return json({ error: 'Scan the code currently on the screen at the venue.', code: 'presence_required' }, 403);
+      }
+      const pinHash = await hashVoterPin(grantBody.data.pin);
+      const conditions = [eq(voters.id, grant.voterId), eq(voters.electionId, election.id), eq(voters.hasVoted, false)];
+      if (grant.mode === 'set') conditions.push(isNull(voters.voterPinHash));
+      const saved = await getDb().update(voters).set({ voterPinHash: pinHash, voterPinSetAt: new Date(), codeFailedAttempts: 0, codeLockedUntil: null })
+        .where(and(...conditions)).returning({ id: voters.id });
+      if (saved.length === 0) return json({ error: 'That did not work. Check the details and try again.' }, 401);
+      const response = NextResponse.json({ ok: true, message: 'Your PIN is set. Keep it private; use this same link when voting opens.' }, { headers: { 'Cache-Control': 'no-store' } });
+      response.headers.append('Set-Cookie', pinSetupCookieHeader(null));
+      return response;
+    }
+
     const memberBody = membershipVoterPinSetupSchema.safeParse(raw);
     if (memberBody.success) {
       const election = await resolveSharedElectionForPinSetup(memberBody.data.token);
@@ -40,7 +63,7 @@ export async function POST(request: Request) {
 
     const body = voterPinSetupSchema.safeParse(raw);
     if (!body.success) return json({ error: 'Enter the six-digit code and a six-digit PIN.' }, 400);
-    const { token, identifier, otp, pin } = body.data;
+    const { token, identifier, otp, pin, intent } = body.data;
     const election = await resolveSharedElectionForPinSetup(token);
     if (!election || election.voterVerificationMethod !== 'legacy' || !election.allowOtp) return json({ error: 'PIN setup is not available.' }, 404);
     if (!(await checkLimitProd('claimElection', election.id))) return tooMany();
@@ -52,6 +75,12 @@ export async function POST(request: Request) {
     if (!verified.ok) return json({ error: 'That did not work. Check your details and try again.' }, 401);
     if (election.status === 'open' && !(await presenceOk(election, cookieFrom(request, PRESENCE_COOKIE), verified.voterId))) {
       return json({ error: 'Scan the code currently on the screen at the venue.', code: 'presence_required' }, 403);
+    }
+    const [currentVoter] = await getDb().select({ hasVoted: voters.hasVoted, voterPinHash: voters.voterPinHash }).from(voters)
+      .where(and(eq(voters.id, verified.voterId), eq(voters.electionId, election.id))).limit(1);
+    if (!currentVoter || currentVoter.hasVoted) return json({ error: 'That did not work. Check your details and try again.' }, 401);
+    if (currentVoter.voterPinHash && intent === 'setup') {
+      return json({ ok: true, alreadySet: true, message: 'Your PIN is already set. Come back to this same link when voting opens.' });
     }
     const pinHash = await hashVoterPin(pin);
     const updated = await getDb().update(voters).set({ voterPinHash: pinHash, voterPinSetAt: new Date(), codeFailedAttempts: 0, codeLockedUntil: null })

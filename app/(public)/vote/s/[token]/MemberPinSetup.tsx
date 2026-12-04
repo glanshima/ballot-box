@@ -2,12 +2,13 @@
 
 import { useState } from 'react';
 
-export function MemberPinSetup({ token, beforeOpen, onDone }: { token: string; beforeOpen: boolean; onDone?: () => void }) {
+export function MemberPinSetup({ token, beforeOpen, alreadySet = false, onDone }: { token: string; beforeOpen: boolean; alreadySet?: boolean; onDone?: () => void }) {
   const [pin, setPin] = useState('');
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [changing, setChanging] = useState(false);
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -22,7 +23,8 @@ export function MemberPinSetup({ token, beforeOpen, onDone }: { token: string; b
     finally { setBusy(false); }
   }
 
-  if (done) return <section className="card mt-6 space-y-3" role="status"><p className="font-semibold text-green-900">Your PIN is set. Keep it private. {beforeOpen ? 'Use this same link and PIN when voting opens.' : 'Continue with your PIN to enter the ballot.'}</p>{!beforeOpen && <button className="btn btn-primary" onClick={onDone ?? (() => window.location.reload())}>Continue to voting</button>}</section>;
+  if (done) return <section className="card mt-6 space-y-3" role="status"><p className="font-semibold text-green-900">Your PIN is set. Keep it private. {beforeOpen ? 'Use this same link and PIN when voting opens.' : 'Continue with your PIN to enter the ballot.'}</p>{beforeOpen ? <button type="button" className="btn btn-secondary" onClick={() => { setDone(false); setChanging(true); setPin(''); setConfirm(''); }}>Change PIN</button> : <button className="btn btn-primary" onClick={onDone ?? (() => window.location.reload())}>Continue to voting</button>}</section>;
+  if (alreadySet && !changing) return <section className="card mt-6 space-y-3" role="status"><h2 className="text-lg font-bold">PIN setup complete</h2><p className="text-sm text-slate-700">Your PIN is already set. There is nothing else to do now. Come back to this same link when voting opens.</p><button type="button" className="btn btn-secondary" onClick={() => setChanging(true)}>Change PIN</button></section>;
   return <form onSubmit={save} className="card mt-6 space-y-3">
     <h2 className="text-lg font-bold">{beforeOpen ? 'Set up your voting PIN' : 'Set or reset your voting PIN'}</h2>
     <p className="text-sm text-slate-700">Choose a private six-digit PIN. Election administrators cannot view it.</p>
