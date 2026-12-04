@@ -7,6 +7,8 @@ import { AppError, getBool, getStr, run, type ActionState } from '@/lib/action-u
 import { logAudit } from '@/lib/audit';
 import { requireElectionAction, requireSuperAction } from '@/lib/authz';
 import { deleteBlobsByUrl } from '@/lib/blob';
+import { isOwnUpload } from '@/lib/upload-policy';
+import { imageDimensions } from '@/lib/image-dimensions';
 import { getDb } from '@/lib/db/client';
 import { getOptions, isUuid } from '@/lib/db/queries';
 import { admins, electionAdmins, elections, nominations, options, voters } from '@/lib/db/schema';
@@ -50,6 +52,84 @@ const refresh = (id: string) => {
   revalidatePath('/admin');
   revalidatePath(`/admin/elections/${id}`, 'layout');
 };
+
+async function validateBrandAsset(electionId: string, url: string | undefined, path: string | undefined, minWidth: number, minHeight: number) {
+  if (!url && !path) return null;
+  if (!url || !path || !isOwnUpload('branding', electionId, url, path)) {
+    throw new AppError('Please upload the image again; this file is not a valid election branding upload.');
+  }
+  const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+  if (!response.ok) throw new AppError('Could not verify the uploaded image. Please upload it again.');
+  const type = response.headers.get('content-type')?.split(';')[0];
+  if (type !== 'image/jpeg' && type !== 'image/png') throw new AppError('Branding images must be JPEG or PNG.');
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes.length > 2 * 1024 * 1024) throw new AppError('Branding images must be no larger than 2 MB.');
+  const size = imageDimensions(bytes);
+  if (!size || size.width < minWidth || size.height < minHeight) {
+    throw new AppError(`Image must be at least ${minWidth} × ${minHeight} pixels.`);
+  }
+  return { url, path };
+}
+
+/** Election managers can update report and nomination-form branding at any stage. */
+export async function saveElectionBranding(electionId: string, _p: ActionState, fd: FormData) {
+  return run(async () => {
+    const { user, election } = await requireElectionAction(electionId);
+    const mode = getStr(fd, 'brandingMode') ?? 'none';
+    const layout = getStr(fd, 'brandingLogoLayout') ?? 'left';
+      if (!['none', 'banner', 'logos', 'letterhead'].includes(mode) || !['left', 'right', 'both'].includes(layout)) {
+      throw new AppError('Choose a valid branding layout.');
+    }
+      const orgName = getStr(fd, 'brandingOrgName')?.trim() || null;
+      const orgAddress = getStr(fd, 'brandingOrgAddress')?.trim() || null;
+      const orgPhone = getStr(fd, 'brandingOrgPhone')?.trim() || null;
+      const orgEmail = getStr(fd, 'brandingOrgEmail')?.trim() || null;
+      const orgWebsite = getStr(fd, 'brandingOrgWebsite')?.trim() || null;
+      if ((orgName?.length ?? 0) > 160 || (orgAddress?.length ?? 0) > 300 || (orgPhone?.length ?? 0) > 40 || (orgEmail?.length ?? 0) > 254 || (orgWebsite?.length ?? 0) > 200) throw new AppError('Organization branding details exceed the allowed length.');
+      if (orgEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(orgEmail)) throw new AppError('Enter a valid organization email address.');
+      if (orgWebsite && !/^https?:\/\//i.test(orgWebsite)) throw new AppError('Website must begin with http:// or https://.');
+      if (mode === 'letterhead' && !orgName) throw new AppError('Enter the organization name for the letterhead.');
+    const bannerUrl = getStr(fd, 'brandingBannerUrl');
+    const bannerPath = getStr(fd, 'brandingBannerPath');
+    const leftUrl = getStr(fd, 'brandingLeftLogoUrl');
+    const leftPath = getStr(fd, 'brandingLeftLogoPath');
+    const rightUrl = getStr(fd, 'brandingRightLogoUrl');
+    const rightPath = getStr(fd, 'brandingRightLogoPath');
+    const banner = await validateBrandAsset(electionId, bannerUrl, bannerPath, 1600, 400);
+    const left = await validateBrandAsset(electionId, leftUrl, leftPath, 120, 60);
+    const right = await validateBrandAsset(electionId, rightUrl, rightPath, 120, 60);
+    if (mode === 'banner' && !banner) throw new AppError('Upload a banner before saving this layout.');
+    if (mode === 'logos' && layout !== 'right' && !left) throw new AppError('Upload the left logo before saving this layout.');
+    if (mode === 'logos' && layout !== 'left' && !right) throw new AppError('Upload the right logo before saving this layout.');
+
+    await getDb().update(elections).set({
+        brandingMode: mode as 'none' | 'banner' | 'logos' | 'letterhead',
+      brandingLogoLayout: layout as 'left' | 'right' | 'both',
+      brandingBannerUrl: banner?.url ?? null,
+      brandingBannerPath: banner?.path ?? null,
+      brandingLeftLogoUrl: left?.url ?? null,
+      brandingLeftLogoPath: left?.path ?? null,
+      brandingRightLogoUrl: right?.url ?? null,
+      brandingRightLogoPath: right?.path ?? null,
+        brandingOrgName: orgName,
+        brandingOrgAddress: orgAddress,
+        brandingOrgPhone: orgPhone,
+        brandingOrgEmail: orgEmail,
+        brandingOrgWebsite: orgWebsite,
+    }).where(eq(elections.id, electionId));
+
+    const retained = new Set([banner?.url, left?.url, right?.url].filter(Boolean));
+    await deleteBlobsByUrl([
+      election.brandingBannerUrl,
+      election.brandingLeftLogoUrl,
+      election.brandingRightLogoUrl,
+    ].filter((url) => !!url && !retained.has(url)));
+    await logAudit({ actor: user.email, action: 'election.branding.update', electionId, meta: { mode, layout } });
+    revalidatePath(`/admin/elections/${electionId}`);
+    revalidatePath(`/nominate/${electionId}`);
+    return 'Election branding saved.';
+  });
+}
 
 /** Super admin only. */
 export async function createElection(_p: ActionState, fd: FormData) {
@@ -233,7 +313,13 @@ export async function deleteElection(electionId: string, _p: ActionState, fd: Fo
       .from(nominations)
       .where(eq(nominations.electionId, electionId));
     await db.delete(elections).where(eq(elections.id, electionId));
-    await deleteBlobsByUrl([...opts.map((o) => o.u), ...noms.flatMap((n) => [n.p, n.r])]);
+    await deleteBlobsByUrl([
+      ...opts.map((o) => o.u),
+      ...noms.flatMap((n) => [n.p, n.r]),
+      election.brandingBannerUrl,
+      election.brandingLeftLogoUrl,
+      election.brandingRightLogoUrl,
+    ]);
     await logAudit({ actor: user.email, action: 'election.delete', electionId, meta: { title: election.title } });
     revalidatePath('/admin');
     redirect('/admin');

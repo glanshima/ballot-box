@@ -10,6 +10,19 @@ export const looksLikeEmail = (raw: string) => EMAIL_RE.test(raw.trim());
 
 export type PhoneResult = { ok: true; e164: string } | { ok: false; error: string };
 
+/** CSVs often contain phone cells exported by spreadsheets as e.g. 7041234567.00. */
+export function normaliseCsvPhone(raw: string, defaultCode = process.env.DEFAULT_COUNTRY_CALLING_CODE ?? ''): PhoneResult {
+  const cleaned = raw.trim().replace(/\.0+$/, '').replace(/[\s\-().]/g, '');
+  if (!cleaned || cleaned.startsWith('+') || cleaned.startsWith('00')) return normalisePhone(cleaned, defaultCode);
+  if (!/^\d+$/.test(cleaned)) return normalisePhone(cleaned, defaultCode);
+  const code = defaultCode.replace(/\D/g, '');
+  if (!code) return normalisePhone(cleaned, defaultCode);
+  if (cleaned.startsWith('0')) return normalisePhone(cleaned, code);
+  // CSV numbers without a prefix are interpreted in the explicitly selected country.
+  const international = cleaned.startsWith(code) ? `+${cleaned}` : `+${code}${cleaned}`;
+  return normalisePhone(international, code);
+}
+
 export function normalisePhone(raw: string, defaultCode = process.env.DEFAULT_COUNTRY_CALLING_CODE ?? ''): PhoneResult {
   let s = raw.trim().replace(/[\s\-().]/g, '');
   if (!s) return { ok: false, error: 'Phone number is empty.' };

@@ -1,6 +1,6 @@
 'use server';
 
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, or } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { AppError, getStr, run, type ActionState } from '@/lib/action-utils';
 import { logAudit } from '@/lib/audit';
@@ -52,7 +52,7 @@ async function existingNumberHashes(electionId: string) {
   return new Set(rows.map((r) => r.hash));
 }
 
-function importOptions(election: typeof elections.$inferSelect, existing: Set<string>) {
+function importOptions(election: typeof elections.$inferSelect, existing: Set<string>, selectedCode?: string) {
   const required = contactRequirements(election);
   return {
     existing,
@@ -60,20 +60,26 @@ function importOptions(election: typeof elections.$inferSelect, existing: Set<st
     maxLength: election.membershipNumberMaxLength,
     requireEmail: required.email,
     requirePhone: required.phone,
-    defaultCode: getEnv().DEFAULT_COUNTRY_CALLING_CODE,
+    defaultCode: selectedCode ?? getEnv().DEFAULT_COUNTRY_CALLING_CODE,
   };
+}
+
+function csvCallingCode(value?: string) {
+  const code = (value ?? getEnv().DEFAULT_COUNTRY_CALLING_CODE ?? '').replace(/\D/g, '');
+  if (code.length > 3) throw new AppError('Select a valid default country calling code for phone numbers in the CSV.');
+  return code || undefined;
 }
 
 export type MembershipPreview =
   | { ok: true; rows: MembershipImportRow[]; counts: Record<MembershipImportRow['status'], number> }
   | { ok: false; error: string };
 
-export async function previewMemberships(electionId: string, csv: string): Promise<MembershipPreview> {
+export async function previewMemberships(electionId: string, csv: string, countryCode?: string): Promise<MembershipPreview> {
   try {
     const { election } = await requireElectionMembershipRoleAction(electionId, managerRoles);
     assertDraft(election);
     if (csv.length > MAX_CSV_CHARS) throw new AppError('File too large.');
-    const rows = parseMembershipCsv(csv, importOptions(election, await existingNumberHashes(electionId)));
+    const rows = parseMembershipCsv(csv, importOptions(election, await existingNumberHashes(electionId), csvCallingCode(countryCode)));
     const counts = { valid: 0, invalid: 0, duplicate: 0, existing: 0 };
     for (const row of rows) counts[row.status]++;
     return { ok: true, rows, counts };
@@ -82,12 +88,12 @@ export async function previewMemberships(electionId: string, csv: string): Promi
   }
 }
 
-export async function importMemberships(electionId: string, csv: string): Promise<{ ok: boolean; message: string }> {
+export async function importMemberships(electionId: string, csv: string, countryCode?: string): Promise<{ ok: boolean; message: string }> {
   const result = await run(async () => {
     const { user, election } = await requireElectionMembershipRoleAction(electionId, managerRoles);
     assertDraft(election);
     if (csv.length > MAX_CSV_CHARS) throw new AppError('File too large.');
-    const rows = parseMembershipCsv(csv, importOptions(election, await existingNumberHashes(electionId)));
+    const rows = parseMembershipCsv(csv, importOptions(election, await existingNumberHashes(electionId), csvCallingCode(countryCode)));
     if (!rows.length) throw new AppError('The file has no member records.');
     const rejected = rows.filter((row) => row.status !== 'valid');
     if (rejected.length) throw new AppError('Resolve or remove every duplicate, existing, or invalid row, then preview the corrected file again.');
@@ -313,6 +319,58 @@ export async function linkVoterToMembership(electionId: string, _prev: ActionSta
     await logAudit({ actor: user.email, action: 'membership.link_voter', electionId, meta: { memberId, voterId } });
     refresh(electionId);
     return 'Voter linked to the membership record.';
+  });
+}
+
+/** Adds selected active register members to the voter list without duplicating voter contacts. */
+export async function addMembersAsVoters(electionId: string, recordIds: string[]): Promise<ActionState> {
+  return run(async () => {
+    const { user, election } = await requireElectionMembershipRoleAction(electionId, managerRoles);
+    assertDraft(election);
+    if (!Array.isArray(recordIds) || recordIds.length < 1 || recordIds.length > 1000) {
+      throw new AppError('Select between 1 and 1,000 membership records.');
+    }
+    const ids = [...new Set(recordIds)];
+    if (ids.some((id) => !isUuid(id))) throw new AppError('One or more selected membership records are invalid.');
+    const db = getDb();
+    const selected = await db.select({
+      id: membershipRecords.id, fullName: membershipRecords.fullName, email: membershipRecords.email,
+      phone: membershipRecords.phone, status: membershipRecords.status,
+    }).from(membershipRecords).where(and(eq(membershipRecords.electionId, electionId), inArray(membershipRecords.id, ids)));
+    if (selected.length !== ids.length) throw new AppError('Some selected records no longer belong to this election. Refresh the page and try again.');
+
+    const contacts = selected.flatMap((r) => [r.email, r.phone]).filter((v): v is string => !!v);
+    const emailContacts = contacts.filter((v) => v.includes('@'));
+    const phoneContacts = contacts.filter((v) => !v.includes('@'));
+    const matchConditions = [
+      ...(emailContacts.length ? [inArray(voters.email, emailContacts)] : []),
+      ...(phoneContacts.length ? [inArray(voters.phone, phoneContacts)] : []),
+      inArray(voters.membershipRecordId, ids),
+    ];
+    const existing = await db.select({ email: voters.email, phone: voters.phone, membershipRecordId: voters.membershipRecordId })
+      .from(voters).where(and(eq(voters.electionId, electionId), or(...matchConditions)));
+    const existingEmails = new Set(existing.map((v) => v.email).filter((v): v is string => !!v));
+    const existingPhones = new Set(existing.map((v) => v.phone).filter((v): v is string => !!v));
+    const existingMembers = new Set(existing.map((v) => v.membershipRecordId).filter((v): v is string => !!v));
+    const seenEmails = new Set<string>();
+    const seenPhones = new Set<string>();
+    const candidates = selected.filter((member) => {
+      if (member.status !== 'active' || (!member.email && !member.phone) || existingMembers.has(member.id)) return false;
+      if (member.email && (existingEmails.has(member.email) || seenEmails.has(member.email))) return false;
+      if (member.phone && (existingPhones.has(member.phone) || seenPhones.has(member.phone))) return false;
+      if (member.email) seenEmails.add(member.email);
+      if (member.phone) seenPhones.add(member.phone);
+      return true;
+    });
+    if (!candidates.length) throw new AppError('No selected active members have contact details that can be added as new voters.');
+    const inserted = await db.insert(voters).values(candidates.map((member) => ({
+      electionId, membershipRecordId: member.id, name: member.fullName, email: member.email, phone: member.phone,
+    }))).onConflictDoNothing().returning({ id: voters.id });
+    const added = inserted.length;
+    const skipped = selected.length - added;
+    await logAudit({ actor: user.email, action: 'membership.add_as_voters', electionId, meta: { selected: selected.length, added, skipped } });
+    revalidatePath(`/admin/elections/${electionId}`, 'layout');
+    return `Added ${added} voter(s). Skipped ${skipped} record(s) because they were inactive, lacked contact details, or were already on the voter list.`;
   });
 }
 

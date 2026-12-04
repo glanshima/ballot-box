@@ -1,7 +1,7 @@
 import { ActionForm } from '@/components/ActionForm';
 import { CopyButton } from '@/components/CopyButton';
 import { ElectionFields } from '@/components/ElectionFields';
-import { closeElection, deleteElection, launchElection, publishElection, updateElection } from '@/lib/actions/elections';
+import { ElectionBrandingForm } from '@/components/ElectionBrandingForm';import { closeElection, deleteElection, launchElection, publishElection, updateElection } from '@/lib/actions/elections';
 import { isSuper, requireElectionPage } from '@/lib/authz';
 import { appUrl } from '@/lib/env';
 
@@ -152,8 +152,7 @@ export default async function Details({ params }: { params: Promise<{ id: string
           <ElectionFields election={election} mode={mode} canSetLive={superAdmin} />
         </ActionForm>
       </section>
-
-      {superAdmin && election.status === 'draft' && (
+      <section className="card">        <h2 className="font-bold text-slate-900">Election branding</h2>        <p className="mb-4 mt-1 text-sm text-slate-600">Set the header used on this election’s nomination form and PDF reports. You can update it at any stage.</p>        <ElectionBrandingForm election={election} />      </section>      {superAdmin && election.status === 'draft' && (
         <section className="card border-red-200 bg-red-50/20">
           <h2 className="mb-2 font-bold text-red-800">Delete election</h2>
           <p className="mb-3 text-sm text-slate-700">

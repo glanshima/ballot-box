@@ -13,6 +13,7 @@ import { sessionMember } from '@/lib/nominations/member';
 import { eligibilityRules } from '@/lib/db/schema';
 import { getDb } from '@/lib/db/client';
 import { eq } from 'drizzle-orm';
+import { ElectionBrandingHeader } from '@/components/ElectionBrandingHeader';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Nomination form' };
@@ -34,6 +35,7 @@ export default async function NominatePage({ params, searchParams }: { params: P
     return (
       <main className="mx-auto max-w-md px-4 py-16">
         <div className="card text-center" role="status">
+          <ElectionBrandingHeader election={e} />
           <h1 className="text-xl font-bold">{poll ? 'Suggestions closed' : 'Nominations closed'}</h1>
           <p className="mt-2 text-slate-700">
             {e.title} is no longer accepting {poll ? 'suggestions' : 'nominations'}.
@@ -67,8 +69,9 @@ export default async function NominatePage({ params, searchParams }: { params: P
 
   return (
     <main className="mx-auto max-w-xl px-4 py-8">
-      <h1 className="text-2xl font-bold">{poll ? 'Suggest a poll item' : memberMode ? 'Nominate a member' : 'Nomination form'}</h1>
-      <p className="mt-1 text-slate-700">{e.title}</p>
+      <ElectionBrandingHeader election={e} />
+      <h1 className="text-center text-lg font-semibold">{e.title}</h1>
+      <p className="mt-1 text-center text-base font-semibold text-indigo-800">{poll ? 'Suggestion Form' : 'Nomination Form'}</p>
       {poll ? (
         <p className="mt-2 text-sm text-slate-600">
           Only verified members can suggest items. A suggestion appears on the poll only after the organisers approve it.

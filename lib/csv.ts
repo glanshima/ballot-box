@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { normalisePhone } from './phone';
+import { normaliseCsvPhone } from './phone';
 import { membershipNumberKey, normalizeMembershipNumber, type MembershipNumberFormat, type MembershipImportRow } from './membership/identity';
 
 /** Minimal RFC-4180 parser (quotes, escaped quotes, CRLF, BOM). Avoids an extra dependency. */
@@ -89,7 +89,7 @@ export function parseVoterCsv(csv: string, existing: Set<string>, defaultCode?: 
     if (email && !emailSchema.safeParse(email).success) return bad('Invalid email');
     let phone: string | null = null;
     if (rawPhone) {
-      const p = normalisePhone(rawPhone, defaultCode);
+      const p = normaliseCsvPhone(rawPhone, defaultCode);
       if (!p.ok) return bad(p.error);
       phone = p.e164;
     }
@@ -155,7 +155,7 @@ export function parseMembershipCsv(
     if (opts.requireEmail && !emailValue) return invalid('Email is required by this election’s verification settings.');
     let phone: string | null = null;
     if (rawPhone) {
-      const parsed = normalisePhone(rawPhone, opts.defaultCode);
+      const parsed = normaliseCsvPhone(rawPhone, opts.defaultCode);
       if (!parsed.ok) return invalid(parsed.error);
       phone = parsed.e164;
     }

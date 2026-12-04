@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { ImageUploader } from '@/components/ImageUploader';
-import { LocalTime } from '@/components/LocalTime';
+import { CountryPhoneInput } from '@/components/CountryPhoneInput';import { LocalTime } from '@/components/LocalTime';
 
 type Up = { url: string; path: string } | null;
 
@@ -99,9 +99,7 @@ export function NominationForm({
           <input id="email" name="email" type="email" className="input" required maxLength={254} autoComplete="email" />
         </div>
         <div>
-          <label htmlFor="phone" className="label">Phone</label>
-          <input id="phone" name="phone" type="tel" className="input" maxLength={40} autoComplete="tel" />
-        </div>
+          <CountryPhoneInput id="phone" label="Phone" />        </div>
       </div>
 
       {positions.length > 0 && (

@@ -3,6 +3,9 @@
 import { useState } from 'react';
 import { SignaturePad } from '@/components/SignaturePad';
 import { LocalTime } from '@/components/LocalTime';
+import { CountryPhoneInput } from '@/components/CountryPhoneInput';
+import { ProgressBar } from '@/components/ProgressBar';
+import { postFormWithProgress } from '@/lib/form-upload-progress';
 import {
   ATTACHMENT_MAX_BYTES,
   PROOF_TYPES,
@@ -51,6 +54,7 @@ export function MemberNominationFlow({
   const [code, setCode] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [proof, setProof] = useState<File | null>(null);
   const [signatureFile, setSignatureFile] = useState<File | null>(null);
@@ -123,16 +127,17 @@ export function MemberNominationFlow({
     else if (signatureData) fd.set('signature', dataUrlToBlob(signatureData), 'signature.png');
 
     setBusy(true);
+    setUploadProgress(0);
     try {
-      const res = await fetch('/api/nominations/member', { method: 'POST', body: fd });
-      const data = (await res.json().catch(() => ({}))) as {
+      const res = await postFormWithProgress<{
         ok?: boolean;
         error?: string;
         status?: string;
         count?: number;
         minNominators?: number;
         maxNominators?: number;
-      };
+      }>('/api/nominations/member', fd, setUploadProgress);
+      const data = res.data;
       if (res.status === 401) {
         setMemberEmail(null);
         setStep('email');
@@ -153,6 +158,7 @@ export function MemberNominationFlow({
       setError('Network problem. Please try again.');
     } finally {
       setBusy(false);
+      setUploadProgress(null);
     }
   }
 
@@ -323,8 +329,7 @@ export function MemberNominationFlow({
           <input id="nomineeEmail" name="email" type="email" className="input" required maxLength={254} autoComplete="off" />
         </div>
         <div>
-          <label htmlFor="nomineePhone" className="label">Nominee&rsquo;s phone</label>
-          <input id="nomineePhone" name="phone" type="tel" className="input" maxLength={40} autoComplete="off" />
+          <CountryPhoneInput id="nomineePhone" name="phone" label="Nominee’s phone" autoComplete="off" />
         </div>
       </div>
 
@@ -419,6 +424,7 @@ export function MemberNominationFlow({
       <button type="submit" className="btn btn-primary w-full" disabled={busy}>
         {busy ? 'Submitting…' : 'Submit nomination'}
       </button>
+      {busy && uploadProgress !== null && <ProgressBar percentage={uploadProgress} label="Uploading nomination and attachments" />}
     </form>
   );
 }

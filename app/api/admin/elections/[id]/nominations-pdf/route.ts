@@ -13,6 +13,7 @@ import {
   type SelfNominationExport,
 } from '@/lib/pdf';
 import { checkLimit } from '@/lib/ratelimit';
+import { loadPdfBranding } from '@/lib/pdf-branding';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -133,6 +134,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       nominations: [],
       exportedBy: user.email,
       exportedAt,
+      branding: await loadPdfBranding(election),
       omittedNominees,
       omittedAttachments,
     });
@@ -170,6 +172,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       nominations: selfNominations,
       exportedBy: user.email,
       exportedAt,
+      branding: await loadPdfBranding(election),
     });
     meta = { mode: 'self', nominations: rows.length };
   }

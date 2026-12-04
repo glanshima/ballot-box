@@ -6,6 +6,9 @@ import { isSuper, requireElectionPage, electionMembershipRoleList } from '@/lib/
 import { getDb } from '@/lib/db/client';
 import { eligibilityRules, ELECTION_MEMBERSHIP_ROLES, voters } from '@/lib/db/schema';
 import { maskPhone } from '@/lib/membership/identity';
+import { CountryPhoneInput } from '@/components/CountryPhoneInput';
+import { MembershipVoterBulkAdd } from '@/components/MembershipVoterBulkAdd';
+import { getEnv } from '@/lib/env';
 
 const roleLabels: Record<(typeof ELECTION_MEMBERSHIP_ROLES)[number], string> = {
   register_viewer: 'View register',
@@ -33,6 +36,9 @@ export default async function MembersTab({ params, searchParams }: {
   const assignedAdmins = superAdmin ? await membershipAdminOptions(id) : [];
   const adminIds = [...new Set(assignedAdmins.map((a) => a.id))];
   const voterRows = canView ? await getDb().select({ id: voters.id, name: voters.name, email: voters.email, phone: voters.phone, membershipRecordId: voters.membershipRecordId }).from(voters).where(eq(voters.electionId, id)) : [];
+  const alreadyVoterMemberIds = members.filter((m) => voterRows.some((v) => v.membershipRecordId === m.id
+    || (!!m.email && v.email?.toLowerCase() === m.email.toLowerCase())
+    || (!!m.phone && v.phone === m.phone))).map((m) => m.id);
   const roleMap = new Map<string, string[]>();
   for (const row of assignedAdmins) {
     if (!row.roles) continue;
@@ -72,19 +78,18 @@ export default async function MembersTab({ params, searchParams }: {
           <div><label className="label" htmlFor="maxCandidatesPerNominator">Maximum candidates per nominator</label><input className="input" id="maxCandidatesPerNominator" name="maxCandidatesPerNominator" type="number" min={1} max={100} defaultValue={election.maxCandidatesPerNominator ?? ''} placeholder="No limit" disabled={election.status !== 'draft'} /></div>
         </div>
         <div><label className="label" htmlFor="eligibilityCriteria">Additional eligibility requirements (one per line)</label><textarea className="input" id="eligibilityCriteria" name="eligibilityCriteria" rows={5} maxLength={6000} defaultValue={criteria.map((r) => r.label).join('\n')} disabled={election.status !== 'draft'} placeholder={'Example: Must have been a member for at least one year'} /><p className="hint">Candidates acknowledge these requirements; admins review them before approval.</p></div>
-        {election.status === 'draft' && <button className="btn btn-primary" type="submit">Save settings</button>}
       </ActionForm>
     </section>}
 
     {canView ? <>
       {canManage && election.status === 'draft' && <div className="grid gap-6 lg:grid-cols-2">
-        <section className="card"><h2 className="mb-3 font-bold">Import membership records</h2><MembershipImport electionId={id} /></section>
+        <section className="card"><h2 className="mb-3 font-bold">Import membership records</h2><MembershipImport electionId={id} defaultCountryCode={getEnv().DEFAULT_COUNTRY_CALLING_CODE ?? '234'} /></section>
         <section className="card"><h2 className="mb-3 font-bold">Add one member</h2>
           <ActionForm action={addMembershipRecord.bind(null, id)} className="space-y-3" submitLabel="Add member" resetOnSuccess>
             <div><label className="label" htmlFor="membershipNumber">Membership number</label><input className="input" id="membershipNumber" name="membershipNumber" required maxLength={election.membershipNumberMaxLength} /></div>
             <div><label className="label" htmlFor="fullName">Full name</label><input className="input" id="fullName" name="fullName" required maxLength={200} /></div>
             <div><label className="label" htmlFor="memberEmail">Email</label><input className="input" id="memberEmail" name="email" type="email" maxLength={254} /></div>
-            <div><label className="label" htmlFor="memberPhone">Phone</label><input className="input" id="memberPhone" name="phone" type="tel" maxLength={32} placeholder="0903… or +234…" /></div>
+            <CountryPhoneInput id="memberPhone" label="Phone" />
           </ActionForm>
         </section>
       </div>}
@@ -97,6 +102,8 @@ export default async function MembersTab({ params, searchParams }: {
           <select className="input" name="voterId" required defaultValue=""><option value="" disabled>Select unlinked voter</option>{voterRows.filter((v) => !v.membershipRecordId).map((v) => <option key={v.id} value={v.id}>{v.name || v.email || v.phone || v.id}</option>)}</select>
         </ActionForm>
       </section>}
+
+      {canManage && election.status === 'draft' && members.length > 0 && <MembershipVoterBulkAdd electionId={id} members={members} existingVoterIds={alreadyVoterMemberIds} />}
 
       {!canManage && !canCorrect && election.status === 'draft' && <p className="hint">You have view-only access to the register.</p>}
       {roles.includes('register_exporter') || superAdmin ? <a className="btn btn-secondary" href={`/api/admin/elections/${id}/membership-export`}>Export register as CSV</a> : null}
@@ -113,7 +120,7 @@ export default async function MembersTab({ params, searchParams }: {
               <input className="input" name="membershipNumber" aria-label="Membership number" defaultValue={m.membershipNumber} required maxLength={election.membershipNumberMaxLength}/>
               <input className="input" name="fullName" aria-label="Full name" defaultValue={m.fullName} required maxLength={200}/>
               <input className="input" name="email" type="email" aria-label="Email" defaultValue={m.email ?? ''}/>
-              <input className="input" name="phone" aria-label="Phone" defaultValue={m.phone ?? ''}/>
+              <CountryPhoneInput label="Phone" defaultValue={m.phone ?? ''} />
               <select className="input" name="status" defaultValue={m.status}><option value="active">Active</option><option value="inactive">Inactive</option><option value="suspended">Suspended</option></select>
               {election.status !== 'draft' && <input className="input" name="reason" aria-label="Correction reason" minLength={5} required placeholder="Reason for correction"/>}
             </ActionForm></details> : null}</td>

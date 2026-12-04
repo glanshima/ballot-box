@@ -64,6 +64,20 @@
       "when": 1796319163955,
       "tag": "0008_loud_slayback",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796327551909,
+      "tag": "0009_election_branding",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796337491942,
+      "tag": "0010_election_letterhead",
+      "breakpoints": true
     }
   ]
 }

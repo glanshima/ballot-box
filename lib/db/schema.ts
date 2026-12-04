@@ -69,6 +69,19 @@ export const elections = pgTable('elections', {
   nominationPositions: text('nomination_positions').array().notNull().default([]),
   requirePurchaseEvidence: boolean('require_purchase_evidence').notNull().default(false),
   nominationInstructions: text('nomination_instructions'),
+  brandingMode: text('branding_mode', { enum: ['none', 'banner', 'logos', 'letterhead'] }).notNull().default('none'),
+  brandingLogoLayout: text('branding_logo_layout', { enum: ['left', 'right', 'both'] }).notNull().default('left'),
+  brandingBannerUrl: text('branding_banner_url'),
+  brandingBannerPath: text('branding_banner_path'),
+  brandingLeftLogoUrl: text('branding_left_logo_url'),
+  brandingLeftLogoPath: text('branding_left_logo_path'),
+  brandingRightLogoUrl: text('branding_right_logo_url'),
+  brandingRightLogoPath: text('branding_right_logo_path'),
+  brandingOrgName: text('branding_org_name'),
+  brandingOrgAddress: text('branding_org_address'),
+  brandingOrgPhone: text('branding_org_phone'),
+  brandingOrgEmail: text('branding_org_email'),
+  brandingOrgWebsite: text('branding_org_website'),
   // Member-nominated mode (opt-in per election; 'self' keeps the original form).
   nominationMode: text('nomination_mode', { enum: ['self', 'member'] })
     .notNull()

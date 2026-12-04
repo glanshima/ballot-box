@@ -6,6 +6,7 @@ import { getDb } from '@/lib/db/client';
 import { voters } from '@/lib/db/schema';
 import { buildInvitationsPdf, invitationPdfRows, PDF_LIMITS, pdfResponseBody } from '@/lib/pdf';
 import { checkLimit } from '@/lib/ratelimit';
+import { loadPdfBranding } from '@/lib/pdf-branding';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -42,6 +43,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     rows: invitationPdfRows(included),
     exportedBy: user.email,
     exportedAt,
+    branding: await loadPdfBranding(election),
     omittedRows: rows.length - included.length,
   });
 

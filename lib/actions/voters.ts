@@ -16,6 +16,12 @@ import { voterSchema } from '@/lib/validators';
 const refresh = (id: string) => revalidatePath(`/admin/elections/${id}`, 'layout');
 const MAX_CSV_CHARS = 500_000;
 
+function csvCallingCode(value?: string) {
+  const code = (value ?? process.env.DEFAULT_COUNTRY_CALLING_CODE ?? '').replace(/\D/g, '');
+  if (code.length > 3) throw new AppError('Select a valid default country calling code for phone numbers in the CSV.');
+  return code || undefined;
+}
+
 async function existingEmails(electionId: string) {
   const rows = await getDb().select({ e: voters.email, p: voters.phone }).from(voters).where(eq(voters.electionId, electionId));
   return new Set(rows.flatMap((r) => [r.e, r.p]).filter((x): x is string => !!x));
@@ -26,12 +32,12 @@ export type PreviewResult =
   | { ok: false; error: string };
 
 /** Step 1 of CSV import: validate + dedupe, write nothing. */
-export async function previewVoters(electionId: string, csv: string): Promise<PreviewResult> {
+export async function previewVoters(electionId: string, csv: string, countryCode?: string): Promise<PreviewResult> {
   try {
     const { election } = await requireElectionAction(electionId);
     assertDraft(election);
     if (csv.length > MAX_CSV_CHARS) throw new AppError('File too large.');
-    const rows = parseVoterCsv(csv, await existingEmails(electionId));
+    const rows = parseVoterCsv(csv, await existingEmails(electionId), csvCallingCode(countryCode));
     const counts = { valid: 0, invalid: 0, duplicate: 0, existing: 0 };
     for (const r of rows) counts[r.status]++;
     return { ok: true, rows, counts };
@@ -41,12 +47,12 @@ export async function previewVoters(electionId: string, csv: string): Promise<Pr
 }
 
 /** Step 2: re-parse on the server (never trust the client's preview) and insert the valid rows. */
-export async function importVoters(electionId: string, csv: string): Promise<{ ok: boolean; message: string }> {
+export async function importVoters(electionId: string, csv: string, countryCode?: string): Promise<{ ok: boolean; message: string }> {
   const res = await run(async () => {
     const { user, election } = await requireElectionAction(electionId);
     assertDraft(election);
     if (csv.length > MAX_CSV_CHARS) throw new AppError('File too large.');
-    const valid = parseVoterCsv(csv, await existingEmails(electionId)).filter((r) => r.status === 'valid');
+    const valid = parseVoterCsv(csv, await existingEmails(electionId), csvCallingCode(countryCode)).filter((r) => r.status === 'valid');
     if (valid.length === 0) throw new AppError('No new valid voters to import.');
     const db = getDb();
     for (let i = 0; i < valid.length; i += 500) {

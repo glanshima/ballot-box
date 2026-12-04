@@ -3,10 +3,12 @@ import { asc, eq } from 'drizzle-orm';
 import { ActionForm } from '@/components/ActionForm';
 import { StatusBadge } from '@/components/StatusBadge';
 import { VoterImport } from '@/components/VoterImport';
+import { CountryPhoneInput } from '@/components/CountryPhoneInput';
 import { addVoter, removeVoter } from '@/lib/actions/voters';
 import { requireElectionPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
 import { voters } from '@/lib/db/schema';
+import { getEnv } from '@/lib/env';
 
 export const metadata = { title: 'Voters' };
 
@@ -40,7 +42,7 @@ export default async function VotersTab({ params }: { params: Promise<{ id: stri
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <section className="card">
             <h2 className="mb-3 font-bold text-slate-900">Import voters from CSV</h2>
-            <VoterImport electionId={id} />
+            <VoterImport electionId={id} defaultCountryCode={getEnv().DEFAULT_COUNTRY_CALLING_CODE ?? '234'} />
           </section>
           <section className="card">
             <h2 className="mb-3 font-bold text-slate-900">Add a single voter</h2>
@@ -50,8 +52,7 @@ export default async function VotersTab({ params }: { params: Promise<{ id: stri
                 <input name="email" type="email" className="input" />
               </div>
               <div>
-                <label className="label">Phone (email or phone required)</label>
-                <input name="phone" type="tel" className="input" placeholder="0803… or +234…" />
+                <CountryPhoneInput label="Phone (email or phone required)" />
               </div>
               <div>
                 <label className="label">Name</label>

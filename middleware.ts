@@ -9,7 +9,14 @@ const SUPER_ONLY = ['/admin/admins', '/admin/elections/new'];
 const PUBLIC_AUTH_PAGES = new Set(['/admin/login', '/admin/forgot', '/admin/reset']);
 
 function isSameOrigin(req: Parameters<Parameters<typeof auth>[0]>[0]) {
-  const rawOrigin = req.headers.get('origin');
+  // Fetch Metadata is browser-generated and avoids false rejections when a
+  // reverse proxy rewrites the request URL seen by Next middleware.
+  if (req.headers.get('sec-fetch-site') === 'same-origin') return true;
+
+  // Browsers normally send Origin on form POSTs. Some proxy/browser combinations
+  // omit it and send Referer instead, so derive the origin from Referer in that case.
+  const headerOrigin = req.headers.get('origin');
+  const rawOrigin = headerOrigin && headerOrigin !== 'null' ? headerOrigin : req.headers.get('referer');
   if (!rawOrigin) return false;
   let origin: string;
   try { origin = new URL(rawOrigin).origin; } catch { return false; }
@@ -20,8 +27,14 @@ function isSameOrigin(req: Parameters<Parameters<typeof auth>[0]>[0]) {
   // only when both forwarded host and protocol are present.
   const forwardedHost = req.headers.get('x-forwarded-host')?.split(',')[0]?.trim();
   const forwardedProto = req.headers.get('x-forwarded-proto')?.split(',')[0]?.trim();
-  if (forwardedHost && forwardedProto && /^[a-z][a-z0-9+.-]*$/i.test(forwardedProto)) {
-    allowed.add(`${forwardedProto.toLowerCase()}://${forwardedHost.toLowerCase()}`);
+  const protocol = forwardedProto && /^[a-z][a-z0-9+.-]*$/i.test(forwardedProto)
+    ? forwardedProto.toLowerCase()
+    : req.nextUrl.protocol.replace(/:$/, '').toLowerCase();
+  // Match the externally visible host Vercel (or another reverse proxy) uses,
+  // even if it supplies only one of the forwarded headers.
+  for (const host of [forwardedHost, req.headers.get('host')]) {
+    if (!host) continue;
+    try { allowed.add(new URL(`${protocol}://${host.toLowerCase()}`).origin); } catch { /* ignore malformed proxy header */ }
   }
   return allowed.has(origin);
 }

@@ -16,6 +16,7 @@ function OptionFields({ election, option }: { election: Election; option?: Optio
       kind="option"
       electionId={election.id}
       label="Image"
+      filenameFieldName="label"
       required={election.requireImages && candidate}
       hint="Optional unless the election requires images. Compressed in your browser; every image is shown as the same square crop."
       initialUrl={option?.imageUrl}

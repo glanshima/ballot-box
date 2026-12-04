@@ -5,6 +5,7 @@ import { reconcileElection } from '@/lib/integrity';
 import { buildResultsPdf, pdfResponseBody } from '@/lib/pdf';
 import { checkLimit } from '@/lib/ratelimit';
 import { loadResultsForViewer, resultsPayloadHash } from '@/lib/results';
+import { loadPdfBranding } from '@/lib/pdf-branding';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -34,6 +35,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     integrity,
     exportedBy: user.email,
     exportedAt,
+    branding: await loadPdfBranding(res.election),
   });
   await logAudit({
     actor: user.email,

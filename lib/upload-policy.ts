@@ -5,9 +5,9 @@ export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
 export const RECEIPT_TYPES = [...IMAGE_TYPES, 'application/pdf'] as const;
 export const MAX_UPLOAD_BYTES = 2 * 1024 * 1024; // 2 MB, enforced by the Blob client token
 
-export type UploadKind = 'option' | 'nomination-photo' | 'nomination-receipt' | 'suggestion';
+export type UploadKind = 'option' | 'nomination-photo' | 'nomination-receipt' | 'suggestion' | 'branding';
 
-export const UPLOAD_KINDS: readonly UploadKind[] = ['option', 'nomination-photo', 'nomination-receipt', 'suggestion'];
+export const UPLOAD_KINDS: readonly UploadKind[] = ['option', 'nomination-photo', 'nomination-receipt', 'suggestion', 'branding'];
 
 export interface UploadPolicy {
   allowedContentTypes: string[];
@@ -17,9 +17,9 @@ export interface UploadPolicy {
 
 export function policyFor(kind: UploadKind): UploadPolicy {
   return {
-    allowedContentTypes: kind === 'nomination-receipt' ? [...RECEIPT_TYPES] : [...IMAGE_TYPES],
+    allowedContentTypes: kind === 'nomination-receipt' ? [...RECEIPT_TYPES] : kind === 'branding' ? ['image/jpeg', 'image/png'] : [...IMAGE_TYPES],
     maximumSizeInBytes: MAX_UPLOAD_BYTES,
-    prefix: kind === 'option' ? 'options' : kind === 'suggestion' ? 'suggestions' : 'nominations',
+    prefix: kind === 'option' ? 'options' : kind === 'suggestion' ? 'suggestions' : kind === 'branding' ? 'branding' : 'nominations',
   };
 }
 
@@ -29,7 +29,7 @@ export function validateFileMeta(kind: UploadKind, contentType: string, size: nu
   if (!p.allowedContentTypes.includes(contentType)) {
     return kind === 'nomination-receipt'
       ? 'Please upload a JPEG, PNG, WebP or PDF file.'
-      : 'Please upload a JPEG, PNG or WebP image.';
+      : kind === 'branding' ? 'Please upload a JPEG or PNG image.' : 'Please upload a JPEG, PNG or WebP image.';
   }
   if (size > p.maximumSizeInBytes) return 'File is too large (maximum 2 MB).';
   return null;
@@ -42,10 +42,19 @@ export const EXT_BY_TYPE: Record<string, string> = {
   'application/pdf': 'pdf',
 };
 
-/** Pathname the CLIENT asks for. The filename is random; the original name is never used. */
-export function requestedPathname(kind: UploadKind, electionId: string, contentType: string): string {
+/** Safe, descriptive Blob filename with a timestamp and random suffix. */
+export function requestedPathname(kind: UploadKind, electionId: string, contentType: string, nameHint?: string): string {
   const ext = EXT_BY_TYPE[contentType] ?? 'bin';
-  return `${policyFor(kind).prefix}/${electionId}/${crypto.randomUUID()}.${ext}`;
+  const fallback = kind === 'branding' ? 'logo' : kind === 'nomination-receipt' ? 'receipt' : kind === 'suggestion' ? 'suggestion' : 'candidate';
+  const descriptive = (nameHint ?? fallback)
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 60) || fallback;
+  const timestamp = new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14);
+  return `${policyFor(kind).prefix}/${electionId}/${descriptive}-${timestamp}-${crypto.randomUUID()}.${ext}`;
 }
 
 /** True when `pathname` sits in the right folder for this kind and election (used before issuing a token). */

@@ -40,7 +40,7 @@ export async function POST(request: Request) {
       onBeforeGenerateToken: async (pathname, clientPayload) => {
         const parsed = payloadSchema.safeParse(JSON.parse(clientPayload ?? '{}'));
         if (!parsed.success) throw new Error('Invalid upload request');
-        const kind = parsed.data.kind as 'option' | 'nomination-photo' | 'nomination-receipt' | 'suggestion';
+        const kind = parsed.data.kind as 'option' | 'nomination-photo' | 'nomination-receipt' | 'suggestion' | 'branding';
         const { electionId } = parsed.data;
         if (!isUuid(electionId) || !pathnameAllowed(kind, electionId, pathname)) throw new Error('Invalid path');
         if (!(await checkLimitClosed('upload', ip))) throw new Error('Rate limited');
@@ -48,10 +48,10 @@ export async function POST(request: Request) {
         const election = await getElection(electionId);
         if (!election) throw new Error('Not found');
 
-        if (kind === 'option') {
+        if (kind === 'option' || kind === 'branding') {
           const user = await getAdminUser(); // verify the admin session here, as required
           if (!user || !(await electionFor(user, electionId))) throw new Error('Unauthorised');
-          if (election.status !== 'draft') throw new Error('Election is locked');
+          if (kind === 'option' && election.status !== 'draft') throw new Error('Election is locked');
         } else if (kind === 'suggestion') {
           const session = await readMemberSession(electionId);
           if (!session || !memberSuggestionsOpen(election, new Date())) throw new Error('Suggestions are closed');

@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { CountryPhoneInput } from './CountryPhoneInput';
 
 type Participant = 'voter' | 'nominator' | 'contestant';
 type Method = 'email' | 'phone' | 'membership_number';
@@ -54,7 +55,7 @@ export function MembershipVerification({
     </form> : <form onSubmit={complete} className="space-y-3">
       {mode === 'match' ? <>
         <p className="text-sm text-slate-700">Registered phone: <strong>{maskedPhone ?? '••••'}</strong></p>
-        <label className="block"><span className="label">Enter the full registered phone number</span><input className="input" type="tel" required maxLength={40} value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel"/></label>
+        <CountryPhoneInput label="Registered phone" onValueChange={setPhone} />
       </> : <>
         <p className="text-sm text-slate-700">A six-digit code was sent to the registered contact{maskedPhone ? ` ending ${maskedPhone}` : ''}. It expires in 10 minutes.</p>
         <label className="block"><span className="label">Verification code</span><input className="input" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={code} onChange={(e) => setCode(e.target.value)}/></label>

@@ -1,7 +1,8 @@
-import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage, type RGB } from 'pdf-lib';
+import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage, type RGB } from 'pdf-lib';
 import type { IntegrityReport } from './integrity';
 import type { ElectionResults } from './results';
 import { resultsPayloadHash } from './results';
+import type { PdfBranding } from './pdf-branding';
 
 const PAGE_WIDTH = 595.28; // A4 portrait
 const PAGE_HEIGHT = 841.89;
@@ -70,6 +71,7 @@ function wrapText(value: string, font: PDFFont, size: number, maxWidth: number):
 }
 
 type Cell = { text: string; width: number; bold?: boolean; color?: RGB };
+type PdfIdentity = { name?: string; address?: string; phone?: string; email?: string; website?: string };
 
 class Writer {
   readonly doc: PDFDocument;
@@ -78,19 +80,68 @@ class Writer {
   private pages: PDFPage[] = [];
   private page: PDFPage;
   private y = PAGE_HEIGHT - MARGIN;
+  private header?: { banner?: PDFImage; left?: PDFImage; right?: PDFImage; letterhead?: PdfIdentity; identity?: PdfIdentity };
 
-  constructor(doc: PDFDocument, regular: PDFFont, bold: PDFFont) {
+  constructor(doc: PDFDocument, regular: PDFFont, bold: PDFFont, header?: { banner?: PDFImage; left?: PDFImage; right?: PDFImage; letterhead?: PdfIdentity; identity?: PdfIdentity }) {
     this.doc = doc;
     this.regular = regular;
     this.bold = bold;
+    this.header = header;
     this.page = doc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
     this.pages.push(this.page);
+    this.drawHeader();
   }
 
   newPage() {
     this.page = this.doc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
     this.pages.push(this.page);
+    this.drawHeader();
+  }
+
+  private drawHeader() {
+    if (this.header?.letterhead) {
+      this.y = this.drawIdentity(this.header.letterhead, PAGE_HEIGHT - MARGIN - 14, CONTENT_WIDTH) - 9;
+      return;
+    }
+    if (this.header?.banner) {
+      const width = CONTENT_WIDTH;
+      const height = width / 4;
+      this.page.drawImage(this.header.banner, { x: MARGIN, y: PAGE_HEIGHT - MARGIN - height, width, height });
+      this.y = PAGE_HEIGHT - MARGIN - height - 12;
+      return;
+    }
+    const logoHeader = this.header;
+    if (logoHeader?.left || logoHeader?.right || logoHeader?.identity?.name) {
+      const boxHeight = 58;
+      for (const [image, side] of [[logoHeader.left, 'left'], [logoHeader.right, 'right']] as const) {
+        if (!image) continue;
+        const scale = Math.min(1, 100 / image.width, boxHeight / image.height);
+        const width = image.width * scale;
+        const height = image.height * scale;
+        const x = side === 'left' ? MARGIN : PAGE_WIDTH - MARGIN - width;
+        this.page.drawImage(image, { x, y: PAGE_HEIGHT - MARGIN - height, width, height });
+      }
+      const identityBottom = logoHeader.identity?.name
+        ? this.drawIdentity(logoHeader.identity, PAGE_HEIGHT - MARGIN - 14, CONTENT_WIDTH * 0.55)
+        : PAGE_HEIGHT - MARGIN - boxHeight;
+      this.y = Math.min(PAGE_HEIGHT - MARGIN - boxHeight - 12, identityBottom - 8);
+      return;
+    }
     this.y = PAGE_HEIGHT - MARGIN;
+  }
+
+  private drawIdentity(identity: PdfIdentity, startY: number, maxWidth: number): number {
+    let y = startY;
+    const drawCentered = (value: string, size: number, font: PDFFont, bold = false) => {
+      const safe = asPdfText(value);
+      this.page.drawText(safe, { x: (PAGE_WIDTH - font.widthOfTextAtSize(safe, size)) / 2, y, size, font: bold ? this.bold : font, color: INK, maxWidth });
+      y -= size + 4;
+    };
+    if (identity.name) drawCentered(identity.name, 15, this.bold, true);
+    if (identity.address) for (const line of wrapText(identity.address, this.regular, 8.5, maxWidth)) drawCentered(line, 8.5, this.regular);
+    const contacts = [identity.phone, identity.email, identity.website].filter(Boolean).join(' · ');
+    if (contacts) for (const line of wrapText(contacts, this.regular, 8.5, maxWidth)) drawCentered(line, 8.5, this.regular);
+    return y;
   }
 
   /** Adds a page if `height` does not fit and reports whether it did. */
@@ -128,7 +179,7 @@ class Writer {
   }
 
   brand() {
-    this.text('BALLOT BOX', { size: 9, font: 'bold', color: INDIGO, gap: 10 });
+    if (!this.header) this.text('BALLOT BOX', { size: 9, font: 'bold', color: INDIGO, gap: 10 });
   }
 
   h1(value: string) {
@@ -272,17 +323,28 @@ class Writer {
   }
 }
 
-async function openDocument(title: string) {
+async function openDocument(title: string, branding?: PdfBranding) {
   const doc = await PDFDocument.create();
   doc.setTitle(title);
   doc.setAuthor('Ballot Box');
   doc.setCreator('Ballot Box');
   doc.setProducer('Ballot Box');
   doc.setCreationDate(new Date());
+  const header = branding ? branding.mode === 'letterhead'
+    ? { letterhead: branding }
+    : branding.mode === 'banner'
+    ? { banner: branding.banner.contentType === 'image/png' ? await doc.embedPng(branding.banner.bytes) : await doc.embedJpg(branding.banner.bytes) }
+    : {
+        left: branding.left ? (branding.left.contentType === 'image/png' ? await doc.embedPng(branding.left.bytes) : await doc.embedJpg(branding.left.bytes)) : undefined,
+        right: branding.right ? (branding.right.contentType === 'image/png' ? await doc.embedPng(branding.right.bytes) : await doc.embedJpg(branding.right.bytes)) : undefined,
+        identity: branding.name ? branding : undefined,
+      }
+    : undefined;
   const writer = new Writer(
     doc,
     await doc.embedFont(StandardFonts.Helvetica),
     await doc.embedFont(StandardFonts.HelveticaBold),
+    header,
   );
   return { doc, w: writer };
 }
@@ -308,12 +370,13 @@ export type ResultsPdfInput = {
   integrity: IntegrityReport;
   exportedBy: string;
   exportedAt: Date;
+  branding?: PdfBranding;
 };
 
 export async function buildResultsPdf(input: ResultsPdfInput): Promise<Uint8Array> {
   const { electionId, title, status, results, integrity, exportedBy, exportedAt } = input;
   const hash = resultsPayloadHash(electionId, results);
-  const { doc, w } = await openDocument(`${title} — Results`);
+  const { doc, w } = await openDocument(`${title} — Results`, input.branding);
 
   w.brand();
   w.h1('Election results');
@@ -441,6 +504,7 @@ export type NominationsPdfInput = {
   exportedAt: Date;
   omittedNominees?: number;
   omittedAttachments?: number;
+  branding?: PdfBranding;
 };
 
 const ATTACHMENT_LABEL: Record<string, string> = {
@@ -477,7 +541,7 @@ async function appendAttachments(w: Writer, nominator: NominatorExport, skipped:
 
 export async function buildNominationsPdf(input: NominationsPdfInput): Promise<Uint8Array> {
   const { electionTitle, electionId, mode, nominees, nominations, exportedBy, exportedAt } = input;
-  const { doc, w } = await openDocument(`${electionTitle} — Nominations`);
+  const { doc, w } = await openDocument(`${electionTitle} — Nominations`, input.branding);
 
   w.brand();
   w.h1('Nominations report');
@@ -588,11 +652,12 @@ export type InvitationsPdfInput = {
   exportedBy: string;
   exportedAt: Date;
   omittedRows?: number;
+  branding?: PdfBranding;
 };
 
 export async function buildInvitationsPdf(input: InvitationsPdfInput): Promise<Uint8Array> {
   const { electionTitle, electionId, rows, exportedBy, exportedAt } = input;
-  const { doc, w } = await openDocument(`${electionTitle} — Invitations status`);
+  const { doc, w } = await openDocument(`${electionTitle} — Invitations status`, input.branding);
 
   const count = (s: string) => rows.filter((r) => r.inviteStatus === s && !r.hasVoted).length;
   const voted = rows.filter((r) => r.hasVoted).length;
