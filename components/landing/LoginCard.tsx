@@ -71,10 +71,10 @@ export function LoginCard({ notice }: { notice: LoginNotice }) {
       </div>
 
       <h2 id="login-heading" className="text-center font-display text-[1.6rem] font-extrabold tracking-[-0.02em] text-brand-navy">
-        Login to BallotBox
+        Organiser sign in
       </h2>
       <p className="mx-auto mt-2 max-w-[19rem] text-center text-[0.9rem] font-medium leading-relaxed text-slate-700">
-        Sign in to create polls, view results and manage your polls.
+        Sign in to create elections, view results and manage your elections.
       </p>
 
       {noticeCopy && !noticeHidden && (
@@ -198,9 +198,9 @@ export function LoginCard({ notice }: { notice: LoginNotice }) {
       </form>
 
       <div className="login-note border-t border-slate-100">
-        <p className="flex items-start justify-center gap-2 text-center text-[0.76rem] font-medium leading-relaxed text-slate-600">
+        <p className="flex items-start justify-center gap-2 rounded-xl bg-brand-sky/40 p-3 text-center text-[0.76rem] font-medium leading-relaxed text-slate-700">
           <ShieldCheckIcon className="mt-px h-4 w-4 shrink-0 text-brand-azure" />
-          <span>Voting? Open the personal link sent to you by your organiser.</span>
+          <span><strong>Voting or nominating?</strong> Use the personal link sent by your organiser. This sign-in is for election organisers and admins.</span>
         </p>
       </div>
     </section>

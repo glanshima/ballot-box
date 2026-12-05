@@ -157,7 +157,7 @@ function MemberNominations({
                         Added <LocalTime iso={n.createdAt.toISOString()} />
                       </p>
                       <p className="mt-1 break-all text-xs text-slate-600">
-                        {n.email}
+                        {n.email ?? 'No email'}
                         {n.phone ? ` · ${n.phone}` : ''}
                       </p>
                       <p className="mt-2 text-sm text-slate-700">{STATUS_COPY[n.status] ?? ''}</p>
@@ -201,7 +201,15 @@ function MemberNominations({
                       {canSendConsent(n.status) && (
                         <ActionForm
                           action={sendConsent.bind(null, election.id, n.id)}
-                          submitLabel={n.status === 'ready' ? 'Send consent link' : 'Send a new consent link'}
+                          submitLabel={n.email
+                            ? n.status === 'ready' ? 'Send consent link' : 'Send a new consent link'
+                            : n.status === 'ready' ? 'Create consent link' : 'Create a new consent link'}
+                          shareLink={{
+                            title: `Consent request: ${election.title}`,
+                            message: `Please review the nomination for ${n.fullName}${n.position ? ` (${n.position})` : ''} in ${election.title} and respond using this link:`,
+                            email: n.email,
+                            phone: n.phone,
+                          }}
                           confirm={
                             n.status === 'ready'
                               ? undefined
@@ -222,6 +230,7 @@ function MemberNominations({
                           className="flex flex-1 gap-2"
                           submitLabel="Reject"
                           submitClass="btn btn-secondary"
+                          confirm="Reject this candidate nomination? This will remove it from consideration for the ballot."
                         >
                           <input
                             name="note"
@@ -352,7 +361,7 @@ export default async function NominationsTab({ params }: { params: Promise<{ id:
                   {n.position ?? 'No position'} · <span className="text-slate-500"><LocalTime iso={n.createdAt.toISOString()} /></span>
                 </p>
                 <p className="mt-1 break-all text-xs text-slate-600">
-                  {n.email}{n.phone ? ` · ${n.phone}` : ''}
+                  {n.email ?? 'No email'}{n.phone ? ` · ${n.phone}` : ''}
                 </p>
               </div>
             </div>
@@ -395,6 +404,7 @@ export default async function NominationsTab({ params }: { params: Promise<{ id:
                     className="flex flex-1 gap-2"
                     submitLabel="Reject"
                     submitClass="btn btn-secondary"
+                    confirm="Reject this nomination? This will remove it from consideration for the ballot."
                   >
                     <input
                       name="note"

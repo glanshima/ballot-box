@@ -44,7 +44,17 @@ export function BallotForm({ token, claim = false, title, description, groups, b
     if (!manifestoModal) return;
     manifestoOpenerRef.current = document.activeElement as HTMLElement | null;
     manifestoCloseRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setManifestoModal(null); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { setManifestoModal(null); return; }
+      if (e.key !== 'Tab') return;
+      const dialog = document.querySelector<HTMLElement>('[role="dialog"][aria-labelledby="manifesto-modal-title"]');
+      const items = dialog ? Array.from(dialog.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])')) : [];
+      if (!items.length) return;
+      const first = items[0], last = items[items.length - 1];
+      if (!first || !last) return;
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    };
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden'; window.addEventListener('keydown', onKey);
     return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = previousOverflow; manifestoOpenerRef.current?.focus(); manifestoOpenerRef.current = null; };
@@ -66,7 +76,7 @@ export function BallotForm({ token, claim = false, title, description, groups, b
         body: JSON.stringify({ ...(claim ? {} : { token }), choices: groups.map((g) => ({ position: g.position, optionId: picked[keyOf(g)] === ABSTAIN ? null : picked[keyOf(g)] })) }),
       });
       if (res.ok) {
-        setRecordedAt(new Date().toLocaleString('en-NG', { timeZone: 'Africa/Lagos', dateStyle: 'medium', timeStyle: 'short' }));
+        setRecordedAt(new Date().toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }));
         goToStep(2); return;
       }
       if (res.status === 429) setError('Too many tries. Wait a few minutes, then try again.');
@@ -95,8 +105,14 @@ export function BallotForm({ token, claim = false, title, description, groups, b
       {step === 2 ? <section className="slip overflow-hidden" role="status" aria-live="polite">
         <div className="p-6 text-center sm:p-8"><div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-stamp-soft text-stamp-ink"><svg className="h-7 w-7" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 6 6 9-13.5" /></svg></div>
           <h2 className="mt-4 text-2xl font-bold text-indigo-950">Vote recorded</h2><p className="mt-2 text-sm text-slate-700">Your vote has been counted. Your choices are not shown on this confirmation.</p>
-        </div><div className="slip-tear" aria-hidden="true" /><div className="space-y-1 p-5 text-center text-sm"><p className="font-semibold text-slate-900">{title}</p>{recordedAt && <p className="text-slate-600">Recorded {recordedAt}</p>}{closesAt && <p className="text-slate-600">Voting closes {new Date(closesAt).toLocaleString('en-NG', { timeZone: 'Africa/Lagos', dateStyle: 'medium', timeStyle: 'short' })}</p>}<p className="pt-2 text-slate-600">You can safely close this page.</p></div>
-      </section> : step === 0 && currentGroup ? <section className="space-y-4" aria-label="Ballot selection">
+        </div><div className="slip-tear" aria-hidden="true" /><div className="space-y-1 p-5 text-center text-sm"><p className="font-semibold text-slate-900">{title}</p>{recordedAt && <p className="text-slate-600">Recorded {recordedAt}</p>}{closesAt && <p className="text-slate-600">Voting closes {new Date(closesAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</p>}<p className="pt-2 text-slate-600">You can safely close this page.</p></div>
+        </section> : step === 0 && currentGroup ? <section className="space-y-4" aria-label="Ballot selection">
+          {groups.length > 1 && <nav aria-label="Ballot positions" className="flex flex-wrap gap-2">{groups.map((g, i) => {
+            const answered = Boolean(picked[keyOf(g)]);
+            return <button key={keyOf(g)} type="button" onClick={() => changePosition(i)} aria-current={i === positionIndex ? 'step' : undefined} className={`min-h-11 rounded-full border px-3 text-sm font-semibold ${i === positionIndex ? 'border-indigo-800 bg-indigo-800 text-white' : answered ? 'border-emerald-300 bg-emerald-50 text-emerald-900' : 'border-slate-300 bg-white text-slate-700'}`}>
+              {g.position ?? `Position ${i + 1}`} <span className="sr-only">{answered ? ', answered' : ', not answered'}</span>{answered ? ' ✓' : ''}
+            </button>;
+          })}</nav>}
         <div className="flex items-center justify-between gap-4"><div><p className="text-sm font-semibold text-indigo-900">{positionIndex + 1} of {groups.length} positions</p><div className="mt-2 flex gap-1" aria-hidden="true">{groups.map((g, i) => <span key={keyOf(g)} className={`h-1.5 flex-1 rounded-full ${i <= positionIndex ? 'bg-indigo-700' : 'bg-slate-300'}`} />)}</div></div><p className="text-right text-xs text-slate-600">{selectedCount} of {groups.length} chosen</p></div>
         <fieldset className="card">
           <legend className="mb-4 w-full text-xl font-bold text-indigo-950">{currentGroup.position ?? 'Choose one option'}</legend>

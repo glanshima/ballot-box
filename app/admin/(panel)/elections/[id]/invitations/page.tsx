@@ -1,5 +1,5 @@
 
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq, ilike, or } from 'drizzle-orm';
 import { ActionForm } from '@/components/ActionForm';
 import { StatusBadge } from '@/components/StatusBadge';
 import { resendInvitation, sendInvitations } from '@/lib/actions/invitations';
@@ -13,12 +13,18 @@ import { HelpTip } from '@/components/HelpTip';
 export const metadata = { title: 'Invitations' };
 export const maxDuration = 60; // a batch of emails is sent sequentially (provider rate limit)
 
-export default async function InvitationsTab({ params }: { params: Promise<{ id: string }> }) {
+export default async function InvitationsTab({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ q?: string; status?: string }> }) {
   const { id } = await params;
+  const { q = '', status = 'all' } = await searchParams;
   const { election } = await requireElectionPage(id);
-  const list = await getDb().select().from(voters).where(eq(voters.electionId, id)).orderBy(asc(voters.email));
+  const conditions = [eq(voters.electionId, id)];
+  if (q.trim()) conditions.push(or(ilike(voters.name, `%${q.trim()}%`), ilike(voters.email, `%${q.trim()}%`), ilike(voters.phone, `%${q.trim()}%`))!);
+  if (status === 'voted') conditions.push(eq(voters.hasVoted, true));
+  else if (['pending', 'sent', 'failed', 'exported'].includes(status)) conditions.push(eq(voters.inviteStatus, status as 'pending' | 'sent' | 'failed' | 'exported'));
+  const list = await getDb().select().from(voters).where(and(...conditions)).orderBy(asc(voters.email));
+  const summary = await getDb().select({ inviteStatus: voters.inviteStatus, hasVoted: voters.hasVoted }).from(voters).where(eq(voters.electionId, id));
   const can = election.status === 'draft' || election.status === 'open';
-  const count = (s: string) => list.filter((v) => v.inviteStatus === s && !v.hasVoted).length;
+  const count = (s: string) => summary.filter((v) => v.inviteStatus === s && !v.hasVoted).length;
   const waiting = count('pending') + count('failed');
 
   const queued = (await outboxStats(id)).filter((r) => r.status === 'queued').reduce((n, r) => n + r.n, 0);
@@ -85,10 +91,16 @@ export default async function InvitationsTab({ params }: { params: Promise<{ id:
 
       <section className="card">
         <h2 className="mb-3 font-bold text-slate-900">Per-voter status</h2>
+        <form method="get" className="mb-4 flex flex-wrap items-end gap-3">
+          <label className="min-w-48 flex-1"><span className="label">Search voters</span><input name="q" defaultValue={q} className="input" placeholder="Name, email or phone" /></label>
+          <label><span className="label">Status</span><select name="status" defaultValue={status} className="input">{[['all', 'All'], ['pending', 'Pending'], ['sent', 'Sent'], ['failed', 'Failed'], ['exported', 'Exported'], ['voted', 'Voted']].map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+          <button className="btn btn-secondary">Filter</button>
+          <p className="text-sm text-slate-600">Showing {list.length} matching voter(s).</p>
+        </form>
         <table className="stack-table text-left">
           <thead>
             <tr className="border-b border-slate-200 text-xs font-semibold uppercase tracking-wider text-slate-500">
-              <th className="py-2.5 pr-3">Email</th>
+                <th className="py-2.5 pr-3">Email or phone</th>
               <th className="py-2.5 pr-3">Status</th>
               <th />
             </tr>
@@ -96,7 +108,7 @@ export default async function InvitationsTab({ params }: { params: Promise<{ id:
           <tbody className="divide-y divide-slate-100">
             {list.map((v) => (
               <tr key={v.id} className="hover:bg-slate-50/70">
-                <td data-label="Email" className="break-all font-medium text-slate-900">{v.email}</td>
+                <td data-label="Email or phone" className="break-all font-medium text-slate-900">{v.email ?? v.phone ?? '—'}</td>
                 <td data-label="Status">
                   {v.hasVoted ? (
                     <span className="badge bg-emerald-50 text-emerald-800 ring-1 ring-inset ring-emerald-200">Voted</span>

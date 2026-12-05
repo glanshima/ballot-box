@@ -14,6 +14,7 @@ import { and, eq } from 'drizzle-orm';
 import { getDb } from '@/lib/db/client';
 import { voters } from '@/lib/db/schema';
 import { MemberPinSetup } from './MemberPinSetup';
+import { LocalTimeWindow } from '@/components/LocalTimeWindow';
 
 export const dynamic = 'force-dynamic'; // never cached: the URL is a capability
 export const metadata: Metadata = { title: 'Vote', robots: { index: false, follow: false } };
@@ -39,10 +40,9 @@ export default async function SharedVotePage({ params }: { params: Promise<{ tok
     orgAddress: election.brandingOrgAddress, orgPhone: election.brandingOrgPhone,
     orgEmail: election.brandingOrgEmail, orgWebsite: election.brandingOrgWebsite,
   };
-  const dateOptions: Intl.DateTimeFormatOptions = { timeZone: 'Africa/Lagos', dateStyle: 'medium', timeStyle: 'short' };
-  const votingWindow = `${election.opensAt.toLocaleString('en-NG', dateOptions)} and ${election.closesAt.toLocaleString('en-NG', dateOptions)}`;
+  const votingWindow = `${election.opensAt.toISOString()} and ${election.closesAt.toISOString()}`;
   if (publicState.phase === 'closed') return <Notice election={{ ...branding, title: election.title }} title="Voting has ended" body={`The voting window for ${election.title} has closed. Contact your election officer if you need assistance.`} />;
-  if (publicState.phase === 'waiting') return <Notice election={{ ...branding, title: election.title }} title="Voting has not opened yet" body={`Come back to this same link when voting opens between ${votingWindow}.`} />;
+  if (publicState.phase === 'waiting') return <main className="mx-auto max-w-md px-4 py-10"><VoterHeader title={election.title} {...branding} /><div className="card text-center"><h1 className="text-xl font-bold">Voting has not opened yet</h1><p className="mt-2 text-slate-700">Come back to this same link when voting opens between <LocalTimeWindow opensAt={election.opensAt.toISOString()} closesAt={election.closesAt.toISOString()} />.</p></div></main>;
 
   const jar = await cookies();
   const session = await validateClaimSession(jar.get(CLAIM_COOKIE)?.value);
@@ -51,10 +51,10 @@ export default async function SharedVotePage({ params }: { params: Promise<{ tok
 
   if (publicState.phase === 'setup') {
     if (!memberMode) return <ClaimFlow token={token} title={election.title} branding={branding} venueNotice={false} setupBeforeOpen pinPattern={election.voterPinPattern} pinLength={election.voterPinLength} votingWindow={votingWindow} />;
-    if (!memberSession) return <main className="mx-auto max-w-md px-4 py-10"><VoterHeader title={election.title} {...branding} /><h1 className="text-xl font-bold">Set up your voting PIN</h1><p className="mt-2 rounded bg-indigo-50 p-3 text-sm text-indigo-950">Verify your membership and set your private PIN now. Ballot choices stay hidden until voting opens between {votingWindow}.</p><MembershipVerification electionId={election.id} participant="voter" method={election.voterVerificationMethod as 'email' | 'phone' | 'membership_number'} phoneCheck={election.membershipPhoneCheck} numberFormat={election.membershipNumberFormat} maxLength={election.membershipNumberMaxLength} /></main>;
+    if (!memberSession) return <main className="mx-auto max-w-md px-4 py-10"><VoterHeader title={election.title} {...branding} /><h1 className="text-xl font-bold">Set up your voting PIN</h1><p className="mt-2 rounded bg-indigo-50 p-3 text-sm text-indigo-950">Verify your membership and set your private PIN now. Ballot choices stay hidden until voting opens between <LocalTimeWindow opensAt={election.opensAt.toISOString()} closesAt={election.closesAt.toISOString()} />.</p><MembershipVerification electionId={election.id} participant="voter" method={election.voterVerificationMethod as 'email' | 'phone' | 'membership_number'} phoneCheck={election.membershipPhoneCheck} numberFormat={election.membershipNumberFormat} maxLength={election.membershipNumberMaxLength} /></main>;
     const [setupVoter] = await getDb().select({ id: voters.id, hasVoted: voters.hasVoted, hasPin: voters.voterPinHash }).from(voters).where(and(eq(voters.electionId, election.id), eq(voters.membershipRecordId, memberSession.membershipRecordId))).limit(1);
     if (!setupVoter || setupVoter.hasVoted) return <Notice election={{ ...branding, title: election.title }} title="Voter record not found" body="Contact your election officer to check your voter registration." />;
-    return <main className="mx-auto max-w-md px-4 py-10"><VoterHeader title={election.title} {...branding} /><h1 className="text-xl font-bold">Set up your voting PIN</h1><p className="mt-2 rounded bg-indigo-50 p-3 text-sm text-indigo-950">Your membership is verified. Set your private {election.voterPinLength}-character PIN. The ballot remains hidden until voting opens between {votingWindow}.</p><MemberPinSetup token={token} beforeOpen alreadySet={!!setupVoter.hasPin} pinPattern={election.voterPinPattern} pinLength={election.voterPinLength} votingWindow={votingWindow} /></main>;
+    return <main className="mx-auto max-w-md px-4 py-10"><VoterHeader title={election.title} {...branding} /><h1 className="text-xl font-bold">Set up your voting PIN</h1><p className="mt-2 rounded bg-indigo-50 p-3 text-sm text-indigo-950">Your membership is verified. Set your private {election.voterPinLength}-character PIN. The ballot remains hidden until voting opens between <LocalTimeWindow opensAt={election.opensAt.toISOString()} closesAt={election.closesAt.toISOString()} />.</p><MemberPinSetup token={token} beforeOpen alreadySet={!!setupVoter.hasPin} pinPattern={election.voterPinPattern} pinLength={election.voterPinLength} votingWindow={votingWindow} /></main>;
   }
 
   // The active-window resolver independently gates ballot data.
@@ -88,7 +88,7 @@ export default async function SharedVotePage({ params }: { params: Promise<{ tok
     const state = await lookupByRef({ voterId: session.voterId });
     if (state.status === 'ok') {
       const groups = groupOptions(state.options).map((g) => ({ position: g.position, options: g.options.map((o) => ({ id: o.id, label: o.label, description: o.description, imageUrl: o.imageUrl })) }));
-      return <BallotForm claim title={state.election.title} description={state.election.description} groups={groups} />;
+      return <BallotForm claim title={state.election.title} description={state.election.description} groups={groups} branding={branding} closesAt={election.closesAt.toISOString()} />;
     }
     if (state.status === 'voted') return <Notice election={{ ...branding, title: election.title }} title="Already voted" body="Your vote has been recorded. Thank you." />;
   }

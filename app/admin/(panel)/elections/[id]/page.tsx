@@ -9,6 +9,7 @@ import { saveElectionSection, launchElection, closeElection, publishElection, de
 import { isSuper, requireElectionPage } from '@/lib/authz';
 import { appUrl } from '@/lib/env';
 import { HelpTip } from '@/components/HelpTip';
+import { LocalTime } from '@/components/LocalTime';
 
 export const metadata = { title: 'Election details' };
 
@@ -60,8 +61,8 @@ export default async function Details({ params, searchParams }: { params: Promis
     <section id="schedule" className="card scroll-mt-36">
       <div className="mb-1 flex items-center gap-2"><h2 className="text-lg font-bold">Schedule</h2><HelpTip label="Election schedule">Voting opens and closes at the saved times. While voting is open, the closing time can only be extended; other schedule changes are locked.</HelpTip></div><p className="mb-4 text-sm text-slate-600">Times use your browser’s local time zone.</p>
       {draft ? <ActionForm action={saveElectionSection.bind(null, id, 'schedule')} className="form-stack" submitLabel="Save schedule" submitClass="btn btn-primary w-full sm:w-auto"><div className="grid gap-4 sm:grid-cols-2"><DateTimeField name="opensAt" label="Voting opens" required defaultValue={iso(election.opensAt)} /><DateTimeField name="closesAt" label="Voting closes" required defaultValue={iso(election.closesAt)} /></div></ActionForm>
-        : open ? <ActionForm action={saveElectionSection.bind(null, id, 'schedule')} className="form-stack" submitLabel="Extend closing time" submitClass="btn btn-primary w-full sm:w-auto"><p className="text-sm">Opening time: {election.opensAt.toLocaleString()}</p><DateTimeField name="closesAt" label="New closing time" required defaultValue={iso(election.closesAt)} /></ActionForm>
-          : <p className="text-sm">Voting ran from {election.opensAt.toLocaleString()} to {election.closesAt.toLocaleString()}.</p>}
+        : open ? <ActionForm action={saveElectionSection.bind(null, id, 'schedule')} className="form-stack" submitLabel="Extend closing time" submitClass="btn btn-primary w-full sm:w-auto"><p className="text-sm">Opening time: <LocalTime iso={election.opensAt.toISOString()} /></p><DateTimeField name="closesAt" label="New closing time" required defaultValue={iso(election.closesAt)} /></ActionForm>
+          : <p className="text-sm">Voting ran from <LocalTime iso={election.opensAt.toISOString()} /> to <LocalTime iso={election.closesAt.toISOString()} />.</p>}
     </section>
 
     <details id="nominations" className="card scroll-mt-36" open={section === 'nominations'}>

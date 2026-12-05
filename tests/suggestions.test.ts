@@ -41,7 +41,7 @@ describe('poll suggestions', () => {
   it('uploads suggestion images into their own folder', () => {
     expect(policyFor('suggestion').prefix).toBe('suggestions');
     const path = requestedPathname('suggestion', E, 'image/png');
-    expect(path).toMatch(new RegExp(`^suggestions/${E}/[0-9a-f-]{36}\\.png$`));
+    expect(path).toMatch(new RegExp(`^suggestions/${E}/suggestion-\\d{14}-[0-9a-f-]{36}\\.png$`));
     expect(pathnameAllowed('suggestion', E, path)).toBe(true);
     expect(pathnameAllowed('suggestion', E, `options/${E}/abc.png`)).toBe(false);
   });

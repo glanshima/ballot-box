@@ -1,4 +1,4 @@
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, isNull, or, sql } from 'drizzle-orm';
 import { getDb, rowsOf } from '@/lib/db/client';
 import { nominees, nominationAttachments, nominators, voters, membershipRecords, type NomineeStatus } from '@/lib/db/schema';
 import { nomineeAcceptsNominators } from './rules';
@@ -31,17 +31,29 @@ export async function sessionMember(electionId: string, membershipRecordId: stri
 }
 
 /**
- * Reuses an existing nominee row for (election, position, lower(email)); creates
- * it otherwise. Names/phones of later nominators never overwrite the first entry.
+ * Reuses an existing nominee row by its available contact address; creates it
+ * otherwise. Names/phones of later nominators never overwrite the first entry.
  */
 async function ensureNominee(args: {
   electionId: string;
   position: string | null;
   fullName: string;
-  email: string;
+  email: string | null;
   phone: string | null;
 }): Promise<string> {
   const db = getDb();
+  const scope = and(
+    eq(nominees.electionId, args.electionId),
+    args.position === null ? isNull(nominees.position) : eq(nominees.position, args.position),
+  );
+  const contactMatch = [
+    args.email ? sql`lower(${nominees.email}) = ${args.email.trim().toLowerCase()}` : undefined,
+    args.phone ? and(isNull(nominees.email), eq(nominees.phone, args.phone)) : undefined,
+  ].filter((condition): condition is NonNullable<typeof condition> => condition !== undefined);
+  const [existingBeforeInsert] = await db.select({ id: nominees.id }).from(nominees)
+    .where(and(scope, or(...contactMatch)!)).limit(1);
+  if (existingBeforeInsert) return existingBeforeInsert.id;
+
   const [created] = await db
     .insert(nominees)
     .values({
@@ -55,11 +67,7 @@ async function ensureNominee(args: {
     .returning({ id: nominees.id });
   if (created) return created.id;
 
-  const where = and(
-    eq(nominees.electionId, args.electionId),
-    args.position === null ? isNull(nominees.position) : eq(nominees.position, args.position),
-    sql`lower(${nominees.email}) = ${args.email.trim().toLowerCase()}`,
-  );
+  const where = and(scope, or(...contactMatch)!);
   const [existing] = await db.select({ id: nominees.id }).from(nominees).where(where).limit(1);
   if (!existing) throw new Error('Could not create the nominee record.');
   return existing.id;
@@ -161,7 +169,7 @@ export async function addMemberNomination(
     voterEmail: string | null;
     position: string | null;
     fullName: string;
-    email: string;
+    email: string | null;
     phone: string | null;
     min: number;
     max: number;

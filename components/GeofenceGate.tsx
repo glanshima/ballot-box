@@ -40,8 +40,7 @@ export function GeofenceGate({ electionId, venueName }: { electionId: string; ve
   }
 
   return (
-    <main className="mx-auto max-w-md px-4 py-16">
-      <div className="card text-center">
+    <section className="card mx-auto max-w-md text-center">
         <h1 className="text-xl font-bold">Confirm you are at the venue</h1>
         <p className="mt-2 text-slate-700">
           This election is voting in person{venueName ? ` at ${venueName}` : ''}. We check your location once to confirm you are there. It is not stored or recorded.
@@ -50,7 +49,6 @@ export function GeofenceGate({ electionId, venueName }: { electionId: string; ve
         <button type="button" onClick={check} disabled={busy} className="btn btn-primary mt-5 w-full">
           {busy ? 'Checking…' : 'Share my location'}
         </button>
-      </div>
-    </main>
+    </section>
   );
 }

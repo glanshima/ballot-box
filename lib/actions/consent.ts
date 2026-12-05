@@ -45,11 +45,11 @@ async function ensureEnoughNominators(election: Election, nominee: Nominee) {
 }
 
 /**
- * Rotates the single-use token, stores only its SHA-256 hash, then emails it.
- * A failed send puts the nominee back to `ready` so the old link stays dead and
- * the admin can retry.
+ * Rotates the single-use token and stores only its SHA-256 hash. It emails the
+ * link when possible; the same link remains available for admin sharing if email
+ * is missing or the email provider fails.
  */
-async function sendOne(election: Election, nominee: Nominee, actor: string): Promise<string | null> {
+async function sendOne(election: Election, nominee: Nominee, actor: string): Promise<{ link: string; emailSent: boolean }> {
   const token = generateToken();
   const link = `${appUrl()}/consent/${token}`;
   const expiresAt = new Date(Date.now() + election.consentHours * 3600_000);
@@ -57,26 +57,25 @@ async function sendOne(election: Election, nominee: Nominee, actor: string): Pro
     .update(nominees)
     .set({ status: 'consent_sent', consentTokenHash: hashToken(token), consentExpiresAt: expiresAt })
     .where(eq(nominees.id, nominee.id));
-  try {
-    await sendConsentEmail({
-      to: nominee.email,
-      name: nominee.fullName,
-      electionTitle: election.title,
-      position: nominee.position,
-      link,
-      expiresAt,
-      hours: election.consentHours,
-    });
-  } catch {
-    await getDb()
-      .update(nominees)
-      .set({ status: 'ready', consentTokenHash: null, consentExpiresAt: null })
-      .where(eq(nominees.id, nominee.id));
-    await logAudit({ actor, action: 'nominee.consent_email_failed', electionId: election.id, meta: { nomineeId: nominee.id } });
-    return null;
+  let emailSent = false;
+  if (nominee.email) {
+    try {
+      await sendConsentEmail({
+        to: nominee.email,
+        name: nominee.fullName,
+        electionTitle: election.title,
+        position: nominee.position,
+        link,
+        expiresAt,
+        hours: election.consentHours,
+      });
+      emailSent = true;
+    } catch {
+      await logAudit({ actor, action: 'nominee.consent_email_failed', electionId: election.id, meta: { nomineeId: nominee.id } });
+    }
   }
-  await logAudit({ actor, action: 'nominee.consent_sent', electionId: election.id, meta: { nomineeId: nominee.id } });
-  return link;
+  await logAudit({ actor, action: emailSent ? 'nominee.consent_sent' : 'nominee.consent_link_created', electionId: election.id, meta: { nomineeId: nominee.id } });
+  return { link, emailSent };
 }
 
 /** Single send or resend. The link is returned so the admin can hand it over if email is unreliable. */
@@ -84,18 +83,22 @@ export async function sendConsent(electionId: string, nomineeId: string, _p: Act
   return run(async () => {
     const { user, election } = await requireElectionAction(electionId);
     assertDraft(election);
-    if (!(await checkLimitClosed('emailSend', user.email))) {
+    const n = await loadNominee(electionId, nomineeId);
+    if (n.email && !(await checkLimitClosed('emailSend', user.email))) {
       throw new AppError('Too many emails were sent recently. Please wait a few minutes.');
     }
-    const n = await loadNominee(electionId, nomineeId);
     if (!canSendConsent(n.status)) {
       throw new AppError('Consent can only be sent once the nominee has enough nominators.');
     }
     await ensureEnoughNominators(election, n);
-    const link = await sendOne(election, n, user.email);
-    if (!link) throw new AppError('The email could not be sent. Check email settings and try again.');
+    const { link, emailSent } = await sendOne(election, n, user.email);
     refresh(electionId);
-    return { message: `Consent link sent to ${n.email}.`, link };
+    const message = emailSent
+      ? `Consent link emailed to ${n.email}. You can also share it directly.`
+      : n.email
+        ? 'Email could not be sent. Share the consent link directly using WhatsApp, SMS, or email.'
+        : 'Consent link created. Share it with the nominee using WhatsApp, SMS, or email.';
+    return { message, link };
   });
 }
 
@@ -114,23 +117,26 @@ export async function sendConsentBulk(electionId: string, _p: ActionState, _fd: 
       .where(and(eq(nominees.electionId, electionId), eq(nominees.status, 'ready')))
       .orderBy(asc(nominees.createdAt));
     if (waiting.length === 0) throw new AppError('No nominees are ready for a consent link.');
+    const withEmail = waiting.filter((n) => n.email);
+    if (withEmail.length === 0) throw new AppError('No ready nominees have an email address. Create and share links from each nominee card.');
 
     let sent = 0;
     let failed = 0;
-    for (const n of waiting.slice(0, CONSENT_BATCH_SIZE)) {
+    for (const n of withEmail.slice(0, CONSENT_BATCH_SIZE)) {
       if (!(await hasEnough(election, n))) continue;
-      const link = await sendOne(election, n, user.email);
-      if (link) sent++;
+      const result = await sendOne(election, n, user.email);
+      if (result.emailSent) sent++;
       else failed++;
       await sleep(550); // Resend free tier allows ~2 requests/second
     }
     refresh(electionId);
-    const [left] = await db
-      .select({ n: count() })
+    const leftRows = await db
+      .select({ email: nominees.email })
       .from(nominees)
       .where(and(eq(nominees.electionId, electionId), eq(nominees.status, 'ready')));
-    const remaining = Number(left?.n ?? 0);
-    return `Sent ${sent}, failed ${failed}${remaining ? `, ${remaining} still ready: send another batch` : ''}.`;
+    const remaining = leftRows.filter((n) => n.email).length;
+    const noEmail = waiting.length - withEmail.length;
+    return `Sent ${sent}, failed ${failed}${remaining ? `, ${remaining} still ready: send another batch` : ''}${noEmail ? `. ${noEmail} without email: create and share links from their nominee cards` : ''}.`;
   });
 }
 

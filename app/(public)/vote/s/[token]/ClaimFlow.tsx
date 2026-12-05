@@ -5,6 +5,7 @@ import { MemberPinSetup } from './MemberPinSetup';
 import { VoterHeader, type VoterBranding } from '@/components/VoterHeader';
 import { HelpTip } from '@/components/HelpTip';
 import { PinCodeInput } from '@/components/PinCodeInput';
+import { LocalTimeWindow } from '@/components/LocalTimeWindow';
 
 type Channel = 'email' | 'sms' | 'whatsapp';
 const LABEL: Record<Channel, string> = { email: 'Email', sms: 'SMS', whatsapp: 'WhatsApp' };
@@ -34,6 +35,8 @@ export function ClaimFlow({ token, title, venueNotice, setupBeforeOpen = false, 
   const [pinAuthorized, setPinAuthorized] = useState(false);
   const [pinIntent, setPinIntent] = useState<'setup' | 'change'>('setup');
   const [resetPin, setResetPin] = useState(false);
+  const [windowStart, windowEnd] = votingWindow.split(' and ');
+  const localWindow = windowStart && windowEnd ? <LocalTimeWindow opensAt={windowStart} closesAt={windowEnd} /> : null;
 
   const fail = (status: number, data: Record<string, unknown>, fallback: string) =>
     setError(status === 429 ? 'Too many attempts. Please wait a few minutes and try again.' : ((data.error as string) ?? fallback));
@@ -97,12 +100,13 @@ export function ClaimFlow({ token, title, venueNotice, setupBeforeOpen = false, 
     setPinAuthorized(true);
   }
 
-  const active = step === 'identify' ? 0 : 1;
+  const active = step === 'identify' ? 0 : setupBeforeOpen ? (pinSet || pinAuthorized ? 2 : 1) : 1;
+  const progressSteps = setupBeforeOpen ? ['Identify', 'Verify', 'Set PIN'] : STEPS;
   return (
     <main className="mx-auto max-w-md px-4 py-10">
       <VoterHeader title={title} {...branding} />
       <ol className="mb-4 flex gap-1 text-xs text-slate-600" aria-label="Progress">
-        {STEPS.map((s, i) => (
+        {progressSteps.map((s, i) => (
           <li key={s} aria-current={i === active ? 'step' : undefined} className={`flex min-h-10 flex-1 items-center justify-center gap-1 rounded-full px-1 py-1 text-center ${i === active ? 'bg-indigo-900 font-semibold text-white' : 'bg-slate-100 text-slate-600'}`}><span className="h-2 w-2 rounded-full bg-current" aria-hidden="true" /><span className={i === active ? '' : 'hidden sm:inline'}>{s}</span></li>
         ))}
       </ol>
@@ -114,23 +118,23 @@ export function ClaimFlow({ token, title, venueNotice, setupBeforeOpen = false, 
         {memberMode && resetPin ? (
           <MemberPinSetup token={token} beforeOpen={false} pinPattern={pinPattern} pinLength={pinLength} votingWindow={votingWindow} />
         ) : pinMode && pinSet ? (
-          <div className="mt-4 space-y-3 rounded bg-green-50 p-3 text-sm text-green-900" role="status"><p>Your PIN is set. Keep it private. {setupBeforeOpen ? `Come back to this same link when voting opens${votingWindow ? ` between ${votingWindow}` : ''}.` : 'Continue with your PIN to enter the ballot.'}</p>{setupBeforeOpen ? <button type="button" className="btn btn-secondary w-full" onClick={() => { setPinSet(false); setPinIntent('change'); setPinAuthorized(false); setCode(''); setPin(''); setPinConfirm(''); setSent(null); }}>Change PIN</button> : <button type="button" className="btn btn-primary w-full" onClick={() => { setPinSet(false); setMethod('code'); setCode(''); setPin(''); setPinConfirm(''); setSent(null); }}>Continue with my PIN</button>}</div>
+          <div className="mt-4 space-y-3 rounded bg-green-50 p-3 text-sm text-green-900" role="status"><p>Your PIN is set. Keep it private. {setupBeforeOpen ? <>Come back to this same link when voting opens{localWindow ? <> between {localWindow}</> : ''}.</> : 'Continue with your PIN to enter the ballot.'}</p>{setupBeforeOpen ? <button type="button" className="btn btn-secondary w-full" onClick={() => { setPinSet(false); setPinIntent('change'); setPinAuthorized(false); setCode(''); setPin(''); setPinConfirm(''); setSent(null); }}>Change PIN</button> : <button type="button" className="btn btn-primary w-full" onClick={() => { setPinSet(false); setMethod('code'); setCode(''); setPin(''); setPinConfirm(''); setSent(null); }}>Continue with my PIN</button>}</div>
         ) : setupBeforeOpen && pinAlreadySet ? (
-          <div className="mt-4 space-y-3 rounded bg-green-50 p-3" role="status"><h2 className="font-semibold text-green-950">PIN setup complete</h2><p className="text-sm text-green-900">Your PIN is already set. Come back to this same link when voting opens{votingWindow ? ` between ${votingWindow}` : ''}.</p><button type="button" className="btn btn-secondary w-full" onClick={() => { setPinAlreadySet(false); setPinAuthorized(false); setPinIntent('change'); setCode(''); setPin(''); setPinConfirm(''); setSent(null); setError(null); }}>Change PIN</button></div>
+          <div className="mt-4 space-y-3 rounded bg-green-50 p-3" role="status"><h2 className="font-semibold text-green-950">PIN setup complete</h2><p className="text-sm text-green-900">Your PIN is already set. Come back to this same link when voting opens{localWindow ? <> between {localWindow}</> : ''}.</p><button type="button" className="btn btn-secondary w-full" onClick={() => { setPinAlreadySet(false); setPinAuthorized(false); setPinIntent('change'); setCode(''); setPin(''); setPinConfirm(''); setSent(null); setError(null); }}>Change PIN</button></div>
         ) : pinMode && step === 'verify' && (setupBeforeOpen || method === 'otp') ? (
           <form onSubmit={setupBeforeOpen && !pinAuthorized ? checkPinOtp : setupPin} className="mt-4 space-y-3">
             {!setupBeforeOpen && <label className="flex items-center gap-2 text-sm"><input type="radio" checked={method === 'code'} onChange={() => { setMethod('code'); setError(null); }} /> I already have a PIN</label>}
             <p className="text-sm text-slate-700">{setupBeforeOpen ? 'Verify your registered contact first. If your PIN is already set, we will show a reminder instead of asking you to set it again.' : 'Enter a verification code sent to your registered contact, then choose a replacement PIN.'}</p>
             {!setupBeforeOpen && otpChannels.length > 1 && <div className="flex gap-3 text-sm">{otpChannels.map((c) => <label key={c} className="flex items-center gap-1"><input type="radio" checked={channel === c} onChange={() => setChannel(c)} />{LABEL[c]}</label>)}</div>}
-            {!pinAuthorized && <>
+              {setupBeforeOpen && !pinAuthorized && <>
               <button type="button" onClick={sendOtp} disabled={busy || !channel} className="btn btn-secondary w-full">{sent ? 'Send code again' : `Send verification code by ${channel ? LABEL[channel] : 'message'}`}</button>
               {sent && <p role="status" className="text-sm text-slate-700">{sent}</p>}
               <div><label htmlFor="code" className="label">Verification code</label><input id="code" className="input tracking-widest" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} required /></div>
             </>}
-            {(!setupBeforeOpen || pinAuthorized) && <>
+              {(!setupBeforeOpen || pinAuthorized) && <>
               {!setupBeforeOpen && <div><label htmlFor="code" className="label">Verification code</label><input id="code" className="input tracking-widest" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} required /></div>}
-              <div><span className="label">Choose a {pinLength}-character PIN</span><PinCodeInput value={pin} onChange={setPin} length={pinLength} pattern={pinPattern} label="New PIN" /></div>
-              <div><span className="label">Confirm your PIN</span><PinCodeInput value={pinConfirm} onChange={setPinConfirm} length={pinLength} pattern={pinPattern} label="Confirm PIN" /></div>
+              <fieldset><legend className="label">Choose a {pinLength}-character PIN</legend><PinCodeInput value={pin} onChange={setPin} length={pinLength} pattern={pinPattern} label="New PIN" masked /></fieldset>
+              <fieldset><legend className="label">Confirm your PIN</legend><PinCodeInput value={pinConfirm} onChange={setPinConfirm} length={pinLength} pattern={pinPattern} label="Confirm PIN" masked /></fieldset>
             </>}
             <button className="btn btn-primary w-full" disabled={busy}>{busy ? (setupBeforeOpen && !pinAuthorized ? 'Checking code…' : 'Saving securely…') : setupBeforeOpen && !pinAuthorized ? 'Verify code' : 'Save PIN'}</button>
             {error && <p role="alert" className="text-sm font-medium text-red-700">{error}</p>}
@@ -141,9 +145,9 @@ export function ClaimFlow({ token, title, venueNotice, setupBeforeOpen = false, 
             {!setupBeforeOpen && !memberMode && <label className="flex items-center gap-2 text-sm"><input type="radio" checked={method === 'otp'} onChange={() => setMethod('otp')} /> Set or reset my PIN using a verification code</label>}
             {memberMode && <p className="text-sm text-slate-700">Membership verified. Enter your private PIN to continue.</p>}
             <span className="label">Your {pinLength}-character PIN</span>
-            <PinCodeInput value={code} onChange={setCode} length={pinLength} pattern={pinPattern} label="Your PIN" autoComplete="one-time-code" />
+              <PinCodeInput value={code.replace(/\s/g, '')} onChange={(next) => setCode(next.replace(/\s/g, ''))} length={pinLength} pattern={pinPattern} label="Your PIN" autoComplete="one-time-code" masked />
             {error && <p role="alert" className="text-sm font-medium text-red-700">{error}</p>}
-            <div className="flex gap-2">{!memberMode && <button type="button" className="btn btn-secondary" onClick={() => { setStep('identify'); setCode(''); setError(null); }}>Back</button>}<button className="btn btn-primary flex-1" disabled={busy}>{busy ? 'Checking…' : 'Continue to vote'}</button></div>
+              <div className="flex gap-2">{!memberMode && <button type="button" className="btn btn-secondary" onClick={() => { setStep('identify'); setPinIntent('setup'); setPinAlreadySet(false); setPinAuthorized(false); setSent(null); setCode(''); setPin(''); setPinConfirm(''); setPinSet(false); setError(null); }}>Back</button>}<button className="btn btn-primary flex-1" disabled={busy}>{busy ? 'Checking…' : 'Continue to vote'}</button></div>
             {memberMode && <button type="button" className="btn btn-secondary w-full" onClick={() => setResetPin(true)}>Forgot PIN? Reset it</button>}
           </form>
         ) : pinMode ? (

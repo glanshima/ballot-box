@@ -21,6 +21,12 @@ const STYLES: Record<string, string> = {
   deactivated: 'bg-slate-100 text-slate-600 ring-1 ring-inset ring-slate-300/70',
 };
 
+const LABELS: Record<string, string> = {
+  consent_sent: 'Consent sent', candidate: 'Candidate election', poll: 'Poll',
+  active: 'Active', deactivated: 'Deactivated',
+};
+
 export function StatusBadge({ value }: { value: string }) {
-  return <span className={`badge ${STYLES[value] ?? STYLES.draft}`}>{value}</span>;
+  const label = LABELS[value] ?? value.replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
+  return <span className={`badge ${STYLES[value] ?? STYLES.draft}`}>{label}</span>;
 }

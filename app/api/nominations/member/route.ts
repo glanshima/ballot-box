@@ -9,6 +9,7 @@ import { readMemberSession } from '@/lib/nominations/session';
 import { readMembershipSession } from '@/lib/membership/session';
 import { checkLimitClosed, getClientIp } from '@/lib/ratelimit';
 import { memberNominationSchema } from '@/lib/validators';
+import { normalisePhone } from '@/lib/phone';
 
 export const dynamic = 'force-dynamic';
 
@@ -59,12 +60,15 @@ export async function POST(request: Request) {
   const parsed = memberNominationSchema.safeParse({
     electionId,
     fullName: str(fd.get('fullName')),
-    email: str(fd.get('email')),
+    email: str(fd.get('email')) || undefined,
     phone: str(fd.get('phone')) || undefined,
     position: str(fd.get('position')) || undefined,
   });
   if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? 'Invalid submission.', 400);
   const v = parsed.data;
+  const nomineePhone = v.phone ? normalisePhone(v.phone) : null;
+  if (nomineePhone && !nomineePhone.ok) return fail(nomineePhone.error, 400);
+  const normalizedNomineePhone = nomineePhone?.ok ? nomineePhone.e164 : null;
 
   const election = await getElection(electionId);
   if (!election || !memberNominationsOpen(election, new Date())) return fail('Nominations are closed.', 403);
@@ -86,7 +90,7 @@ export async function POST(request: Request) {
     if (!member) return fail('Please verify your membership again.', 401);
     membershipRecordId = member.id; nominatorName = member.name; nominatorEmail = member.email ? normalizeEmail(member.email) : null; nominatorPhone = member.phone;
   }
-  if ((nominatorEmail && isSelfNomination(nominatorEmail, v.email)) || (nominatorPhone && v.phone && nominatorPhone === v.phone.replace(/[\s().-]/g, ''))) {
+  if ((nominatorEmail && v.email && isSelfNomination(nominatorEmail, v.email)) || (nominatorPhone && normalizedNomineePhone && nominatorPhone === normalizedNomineePhone)) {
     return fail('You cannot nominate yourself.', 400);
   }
 
@@ -109,8 +113,8 @@ export async function POST(request: Request) {
         voterEmail: nominatorEmail,
         position,
         fullName: v.fullName,
-        email: v.email,
-        phone: v.phone ?? null,
+        email: v.email ?? null,
+        phone: normalizedNomineePhone,
         min: election.minNominators,
         max: election.maxNominators,
         maxCandidates: election.maxCandidatesPerNominator,

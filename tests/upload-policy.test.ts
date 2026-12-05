@@ -28,7 +28,7 @@ describe('upload policy', () => {
     const a = requestedPathname('option', E, 'image/jpeg');
     const b = requestedPathname('option', E, 'image/jpeg');
     expect(a).not.toBe(b);
-    expect(a).toMatch(new RegExp(`^options/${E}/[0-9a-f-]{36}\\.jpg$`));
+    expect(a).toMatch(new RegExp(`^options/${E}/candidate-\\d{14}-[0-9a-f-]{36}\\.jpg$`));
   });
   it('restricts paths to the right folder and election', () => {
     expect(pathnameAllowed('option', E, `options/${E}/abc.jpg`)).toBe(true);

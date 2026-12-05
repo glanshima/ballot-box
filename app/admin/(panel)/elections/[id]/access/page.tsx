@@ -20,6 +20,7 @@ import { canDistributeCodes } from '@/lib/grants';
 import { availableChannels, CHANNEL_LABEL, DEFAULT_MULTICHANNEL_ORDER, planDelivery, presetOf } from '@/lib/messaging/channels';
 import type { Channel } from '@/lib/messaging/types';
 import { HelpTip } from '@/components/HelpTip';
+import { AccessSettingsProvider, AccessSettingPanel } from '@/components/AccessSettingVisibility';
 
 export const metadata = { title: 'Access' };
 
@@ -54,24 +55,26 @@ export default async function AccessTab({ params }: { params: Promise<{ id: stri
         {avail.length === 0 && <p className="mb-3 rounded bg-amber-50 p-3 text-sm text-amber-900">No provider is configured. Set the provider environment variables first.</p>}
         {draft ? (
           <ActionForm action={saveChannels.bind(null, id)} submitLabel="Save channels" className="space-y-3">
+            <AccessSettingsProvider initialPreset={preset} initialPinSetup={election.pinSetupBeforeOpen} initialLocation={election.votingLocation} initialGeofence={election.requireGeofence}>
             <input type="hidden" name="order" value={DEFAULT_MULTICHANNEL_ORDER.join(',')} />
             {(['email', 'sms', 'whatsapp', 'multichannel'] as const).map((p) => (
-              <label key={p} className="flex items-center gap-2 text-sm">
-                <input type="radio" name="preset" value={p} defaultChecked={preset === p} disabled={p === 'multichannel' ? avail.length < 2 : !avail.includes(p as Channel)} />
+              <label key={p} className="flex min-h-11 items-center gap-2 text-sm">
+                <input className="h-5 w-5 accent-indigo-700" type="radio" name="preset" value={p} defaultChecked={preset === p} disabled={p === 'multichannel' ? avail.length < 2 : !avail.includes(p as Channel)} />
                 {p === 'multichannel' ? 'Multichannel (priority: Email, WhatsApp, SMS)' : `${CHANNEL_LABEL[p as Channel]} only`}
               </label>
             ))}
-            <fieldset className="ml-6 flex gap-4 text-sm">
+            <AccessSettingPanel when="multichannel"><fieldset className="ml-6 flex gap-4 text-sm">
               {DEFAULT_MULTICHANNEL_ORDER.map((c) => (
-                <label key={c} className="flex items-center gap-1"><input type="checkbox" name="channels" value={c} defaultChecked={chosen.includes(c)} disabled={!avail.includes(c)} /> {CHANNEL_LABEL[c]}</label>
+                <label key={c} className="flex min-h-11 items-center gap-2"><input className="h-5 w-5 accent-indigo-700" type="checkbox" name="channels" value={c} defaultChecked={chosen.includes(c)} disabled={!avail.includes(c)} /> {CHANNEL_LABEL[c]}</label>
               ))}
-            </fieldset>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="allowOtp" defaultChecked={election.allowOtp} /> Allow one-time codes on the shared link (turn off for access-code-only)</label>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="pinSetupBeforeOpen" defaultChecked={election.pinSetupBeforeOpen} disabled={election.voterVerificationMethod === 'legacy' && !election.allowOtp} /> Let voters set a private PIN before voting opens</label>
-            <div className="ml-6 grid gap-3 sm:grid-cols-2">
+            </fieldset></AccessSettingPanel>
+            <label className="flex min-h-11 items-center gap-2 text-sm"><input className="h-5 w-5 accent-indigo-700" type="checkbox" name="allowOtp" defaultChecked={election.allowOtp} /> Allow one-time codes on the shared link (turn off for access-code-only)</label>
+            <label className="flex min-h-11 items-center gap-2 text-sm"><input className="h-5 w-5 accent-indigo-700" type="checkbox" name="pinSetupBeforeOpen" defaultChecked={election.pinSetupBeforeOpen} disabled={election.voterVerificationMethod === 'legacy' && !election.allowOtp} /> Let voters set a private PIN before voting opens</label>
+            <AccessSettingPanel when="pin"><div className="ml-6 grid gap-3 sm:grid-cols-2">
               <label className="block text-sm">PIN pattern<select name="voterPinPattern" defaultValue={election.voterPinPattern} className="input mt-1"><option value="numeric">Numbers only</option><option value="alphanumeric">Letters and numbers</option></select></label>
               <label className="block text-sm">PIN length<select name="voterPinLength" defaultValue={String(election.voterPinLength)} className="input mt-1">{[4, 5, 6, 7, 8].map((n) => <option key={n} value={n}>{n} characters</option>)}</select></label>
-            </div>
+            </div></AccessSettingPanel>
+            </AccessSettingsProvider>
             <p className="ml-6 text-xs text-slate-600">Choose a PIN 4–8 characters long. When enabled, voters verify using this election&apos;s configured voter method, then set their PIN. No ballot or candidate choices are shown until voting opens. Voters will need the PIN and this same link to enter the ballot.</p>
             {election.voterVerificationMethod === 'legacy' && !election.allowOtp && <p className="ml-6 text-xs text-amber-800">Enable one-time codes above before using PIN setup for email or phone voter verification.</p>}
           </ActionForm>
@@ -154,15 +157,17 @@ export default async function AccessTab({ params }: { params: Promise<{ id: stri
         <div className="mb-1 flex items-center gap-2"><h2 className="font-bold text-slate-900">Voting location</h2><HelpTip label="Venue and location checks">Venue-only voting requires voters to confirm presence using the rotating QR code shown on the venue screen. The optional geofence checks their current location for this request; the app does not store it.</HelpTip></div>
         {draft ? (
           <ActionForm action={saveVenue.bind(null, id)} submitLabel="Save venue settings" className="space-y-3">
-            <label className="flex items-center gap-2 text-sm"><input type="radio" name="votingLocation" value="anywhere" defaultChecked={election.votingLocation === 'anywhere'} /> Anywhere</label>
-            <label className="flex items-center gap-2 text-sm"><input type="radio" name="votingLocation" value="venue_only" defaultChecked={election.votingLocation === 'venue_only'} /> At the venue only (rotating QR on a screen)</label>
-            <div><label className="label">Venue name</label><input name="venueName" className="input" defaultValue={election.venueName ?? ''} /></div>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="requireGeofence" defaultChecked={election.requireGeofence} /> Also check the voter&apos;s location (never stored)</label>
-            <div className="grid grid-cols-3 gap-2">
+            <AccessSettingsProvider initialPreset={preset} initialPinSetup={election.pinSetupBeforeOpen} initialLocation={election.votingLocation} initialGeofence={election.requireGeofence}>
+            <label className="flex min-h-11 items-center gap-2 text-sm"><input className="h-5 w-5 accent-indigo-700" type="radio" name="votingLocation" value="anywhere" defaultChecked={election.votingLocation === 'anywhere'} /> Anywhere</label>
+            <label className="flex min-h-11 items-center gap-2 text-sm"><input className="h-5 w-5 accent-indigo-700" type="radio" name="votingLocation" value="venue_only" defaultChecked={election.votingLocation === 'venue_only'} /> At the venue only (rotating QR on a screen)</label>
+            <AccessSettingPanel when="venue"><div><label className="label">Venue name</label><input name="venueName" className="input" defaultValue={election.venueName ?? ''} /></div>
+            <label className="flex min-h-11 items-center gap-2 text-sm"><input className="h-5 w-5 accent-indigo-700" type="checkbox" name="requireGeofence" defaultChecked={election.requireGeofence} /> Also check the voter&apos;s location (never stored)</label>
+            <AccessSettingPanel when="geofence"><div className="grid grid-cols-3 gap-2">
               <div><label className="label">Latitude</label><input name="venueLat" className="input" defaultValue={election.venueLat ?? ''} inputMode="decimal" /></div>
               <div><label className="label">Longitude</label><input name="venueLng" className="input" defaultValue={election.venueLng ?? ''} inputMode="decimal" /></div>
               <div><label className="label">Radius (m)</label><input name="venueRadiusM" className="input" defaultValue={election.venueRadiusM ?? 150} inputMode="numeric" /></div>
-            </div>
+            </div></AccessSettingPanel></AccessSettingPanel>
+            </AccessSettingsProvider>
           </ActionForm>
         ) : (
           <p className="text-sm text-slate-700">{election.votingLocation === 'venue_only' ? `Venue only${election.venueName ? `: ${election.venueName}` : ''}.` : 'Anywhere.'} Locked after launch.</p>

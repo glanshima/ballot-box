@@ -40,7 +40,7 @@ export function MembershipVerification({
     e.preventDefault(); setBusy(true); setError(null);
     try {
       const res = await fetch('/api/membership/verify/complete', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ electionId, participant, method, credential, phone: mode === 'match' ? phone : undefined, code: mode === 'otp' ? code : undefined }) });
+        body: JSON.stringify({ electionId, participant, method, credential, phone: mode === 'match' ? phone : undefined, code: mode === 'otp' ? code.replace(/\s/g, '') : undefined }) });
       const data = await res.json() as { ok?: boolean; error?: string };
       if (!res.ok || !data.ok) { setError(data.error ?? 'Those details could not be verified. Check them and try again.'); return; }
       router.refresh();
@@ -50,7 +50,7 @@ export function MembershipVerification({
 
   const label = method === 'membership_number' ? 'Membership number' : method === 'email' ? 'Registered email' : 'Registered phone';
   return <section className="card mt-6 space-y-4" aria-labelledby="member-verification-title">
-    <div><div className="flex items-center gap-2"><h2 id="member-verification-title" className="text-lg font-bold">Verify your membership</h2><HelpTip label="Membership verification">Enter the membership number or registered contact selected for this election. Phone confirmation uses either a one-time code or an exact phone-number match, according to the election setting.</HelpTip></div><p className="hint mt-1">Use the details registered with your membership record.</p></div>
+    <div><div className="flex items-center gap-2"><h2 id="member-verification-title" className="text-lg font-bold">Verify your membership</h2><HelpTip label="Membership verification">{`Enter the membership number or registered contact selected for this election. Phone confirmation ${phoneCheck === 'match' ? 'asks you to enter the matching number shown on screen' : 'sends a one-time code'} according to the election setting.`}</HelpTip></div><p className="hint mt-1">Use the details registered with your membership record.</p></div>
     {mode === 'credential' ? <form onSubmit={start} className="form-stack">
       <label className="block"><span className="label">{label}</span><input className="input" required maxLength={method === 'membership_number' ? maxLength : 254} value={credential} onChange={(e) => setCredential(e.target.value)} autoComplete={method === 'email' ? 'email' : method === 'phone' ? 'tel' : 'off'} inputMode={method === 'membership_number' && numberFormat === 'numeric' ? 'numeric' : undefined}/></label>
       <button className="btn btn-primary w-full" type="submit" disabled={busy}>{busy ? 'Checking…' : 'Continue'}</button>
@@ -60,7 +60,7 @@ export function MembershipVerification({
         <CountryPhoneInput label="Registered phone" onValueChange={setPhone} layout="stacked" />
       </> : <>
         <p className="text-sm text-slate-700">A six-digit code was sent to the registered contact{maskedPhone ? ` ending ${maskedPhone}` : ''}. It expires in 10 minutes.</p>
-        <label className="block"><span className="label">Verification code</span><PinCodeInput value={code} onChange={setCode} length={6} pattern="numeric" label="Verification code" autoComplete="one-time-code" /></label>
+        <fieldset><legend className="label">Verification code</legend><PinCodeInput value={code.replace(/\s/g, '')} onChange={(next) => setCode(next.replace(/\s/g, ''))} length={6} pattern="numeric" label="Verification code" autoComplete="one-time-code" /></fieldset>
       </>}
       <div className="space-y-1"><button className="btn btn-primary w-full" type="submit" disabled={busy}>{busy ? 'Verifying…' : 'Verify'}</button><button className="min-h-11 w-full text-sm font-semibold text-indigo-700 underline" type="button" disabled={busy} onClick={() => { setMode('credential'); setCode(''); setPhone(''); setError(null); }}>Start over</button></div>
     </form>}

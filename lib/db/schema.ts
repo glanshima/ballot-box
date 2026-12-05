@@ -313,7 +313,7 @@ export const nominees = pgTable(
       .references(() => elections.id, { onDelete: 'cascade' }),
     position: text('position'),
     fullName: text('full_name').notNull(),
-    email: text('email').notNull(),
+    email: text('email'),
     membershipRecordId: uuid('membership_record_id').references(() => membershipRecords.id, { onDelete: 'set null' }),
     candidateType: text('candidate_type', { enum: ['legacy', 'member', 'external'] }).notNull().default('legacy'),
     eligibilityAccepted: boolean('eligibility_accepted').notNull().default(false),
@@ -336,6 +336,12 @@ export const nominees = pgTable(
     uniqueIndex('nominees_election_email_poll_uq')
       .on(t.electionId, sql`lower(${t.email})`)
       .where(sql`${t.position} is null`),
+    uniqueIndex('nominees_election_position_phone_uq')
+      .on(t.electionId, t.position, t.phone)
+      .where(sql`${t.position} is not null and ${t.email} is null and ${t.phone} is not null`),
+    uniqueIndex('nominees_election_phone_poll_uq')
+      .on(t.electionId, t.phone)
+      .where(sql`${t.position} is null and ${t.email} is null and ${t.phone} is not null`),
     index('nominees_election_status_idx').on(t.electionId, t.status),
   ],
 );

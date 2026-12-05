@@ -122,7 +122,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       nominees: included.map((n) => ({
         position: n.position,
         fullName: n.fullName,
-        email: n.email,
+        email: n.email ?? '',
         phone: n.phone,
         status: n.status,
         bio: n.bio,

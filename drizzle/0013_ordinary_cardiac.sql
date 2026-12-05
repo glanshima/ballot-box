@@ -1,0 +1,3 @@
+ALTER TABLE "nominees" ALTER COLUMN "email" DROP NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX "nominees_election_position_phone_uq" ON "nominees" USING btree ("election_id","position","phone") WHERE "nominees"."position" is not null and "nominees"."email" is null and "nominees"."phone" is not null;--> statement-breakpoint
+CREATE UNIQUE INDEX "nominees_election_phone_poll_uq" ON "nominees" USING btree ("election_id","phone") WHERE "nominees"."position" is null and "nominees"."email" is null and "nominees"."phone" is not null;

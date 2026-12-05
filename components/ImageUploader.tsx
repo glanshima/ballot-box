@@ -6,7 +6,7 @@ import { ProgressBar } from './ProgressBar';
 import { compressBrandingImage, compressImage } from '@/lib/image-compress';
 import { requestedPathname, validateFileMeta, type UploadKind } from '@/lib/upload-policy';
 
-type Uploaded = { url: string; path: string } | null;
+export type Uploaded = { url: string; path: string } | null;
 
 /**
  * Compresses (images) then uploads straight to Vercel Blob using a short-lived

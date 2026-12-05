@@ -95,7 +95,7 @@ export function ConsentForm({ token, electionId, candidateType, eligibilityCrite
       {eligibilityCriteria.length > 0 && <fieldset className="space-y-2 rounded-lg border p-3">
         <legend className="px-1 text-sm font-semibold">Eligibility requirements</legend>
         <ul className="list-disc space-y-1 pl-5 text-sm">{eligibilityCriteria.map((item) => <li key={item}>{item}</li>)}</ul>
-        <label className="flex items-start gap-2 text-sm"><input type="checkbox" required checked={eligibilityAccepted} onChange={(e) => setEligibilityAccepted(e.target.checked)} /><span>I confirm that I meet these requirements.</span></label>
+          <label className="flex min-h-11 items-center gap-2 text-sm"><input className="h-5 w-5 accent-indigo-700" type="checkbox" required checked={eligibilityAccepted} onChange={(e) => setEligibilityAccepted(e.target.checked)} /><span>I confirm that I meet these requirements.</span></label>
       </fieldset>}
 
       <div>

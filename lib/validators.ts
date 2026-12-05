@@ -106,11 +106,16 @@ export const memberNominationSchema = z
   .object({
     electionId: z.string().uuid(),
     fullName: z.string().trim().min(2, 'The nominee\u2019s full name is required.').max(200),
-    email: z.string().trim().toLowerCase().email('Enter a valid email for the nominee.').max(254),
+    email: z.preprocess((value) => typeof value === 'string' && !value.trim() ? undefined : value,
+      z.string().trim().toLowerCase().email('Enter a valid email for the nominee.').max(254).optional()),
     phone: optText(40),
     position: optText(100),
   })
-  .strict();
+  .strict()
+  .refine((value) => Boolean(value.email || value.phone), {
+    message: 'Enter at least one way to contact the nominee: email or phone.',
+    path: ['email'],
+  });
 
 export const suggestionSchema = z
   .object({

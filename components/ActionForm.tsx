@@ -3,6 +3,7 @@
 import { startTransition, useActionState, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { ActionState } from '@/lib/action-utils';
 import { CopyButton } from './CopyButton';
+import { ShareLinkButton } from './ShareLinkButton';
 
 type Props = {
   action: (prev: ActionState, fd: FormData) => Promise<ActionState>;
@@ -14,6 +15,8 @@ type Props = {
   confirm?: string;
   /** clear inputs (and remount children, e.g. image uploaders) after a successful save */
   resetOnSuccess?: boolean;
+  /** Show share actions for a generated consent link. */
+  shareLink?: { title: string; message: string; email?: string | null; phone?: string | null };
 };
 
 /**
@@ -21,7 +24,7 @@ type Props = {
  * Submits via startTransition (not <form action>) so React does not wipe the
  * user's input when the action returns a validation error.
  */
-export function ActionForm({ action, children, className, submitLabel, submitClass = 'btn btn-primary', confirm, resetOnSuccess }: Props) {
+export function ActionForm({ action, children, className, submitLabel, submitClass = 'btn btn-primary', confirm, resetOnSuccess, shareLink }: Props) {
   const [state, formAction, pending] = useActionState(action, null);
   const [resetKey, setResetKey] = useState(0);
   const [dismissed, setDismissed] = useState(false);
@@ -38,12 +41,24 @@ export function ActionForm({ action, children, className, submitLabel, submitCla
   useEffect(() => {
     if (!pendingFd) return;
     confirmBtnRef.current?.focus();
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setPendingFd(null);
+      if (e.key === 'Tab') {
+        const dialog = document.querySelector<HTMLElement>('[role="dialog"][aria-labelledby]');
+        const items = dialog ? Array.from(dialog.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])')) : [];
+        if (items.length) {
+          const first = items[0], last = items[items.length - 1];
+          if (first && last && e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+          else if (first && last && !e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+        }
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('keydown', onKey);
+      document.body.style.overflow = previousOverflow;
       openerRef.current?.focus();
       openerRef.current = null;
     };
@@ -86,9 +101,19 @@ export function ActionForm({ action, children, className, submitLabel, submitCla
           </div>
         )}
         {visible?.ok && visible.link && (
-          <div className="mt-2 flex gap-2">
-            <input readOnly value={visible.link} className="input" aria-label="One-time link" onFocus={(e) => e.currentTarget.select()} />
-            <CopyButton value={visible.link} />
+          <div className="mt-2 space-y-2">
+            <div className="flex gap-2">
+              <input readOnly value={visible.link} className="input min-w-0" aria-label="One-time link" onFocus={(e) => e.currentTarget.select()} />
+              <CopyButton value={visible.link} />
+              {shareLink && <ShareLinkButton url={visible.link} title={shareLink.title} message={shareLink.message} />}
+            </div>
+            {shareLink && (
+              <div className="flex flex-wrap gap-2" aria-label="Share consent link">
+                <a className="btn btn-secondary btn-sm" target="_blank" rel="noreferrer" href={`https://wa.me/${shareLink.phone?.replace(/\D/g, '') ?? ''}?text=${encodeURIComponent(`${shareLink.message}\n${visible.link}`)}`}>WhatsApp</a>
+                <a className="btn btn-secondary btn-sm" href={`sms:${shareLink.phone ?? ''}?body=${encodeURIComponent(`${shareLink.message}\n${visible.link}`)}`}>SMS</a>
+                <a className="btn btn-secondary btn-sm" href={`mailto:${shareLink.email ?? ''}?subject=${encodeURIComponent(shareLink.title)}&body=${encodeURIComponent(`${shareLink.message}\n${visible.link}`)}`}>Email</a>
+              </div>
+            )}
           </div>
         )}
       </form>

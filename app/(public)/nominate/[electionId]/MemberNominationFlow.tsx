@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { SignaturePad } from '@/components/SignaturePad';
 import { LocalTime } from '@/components/LocalTime';
 import { CountryPhoneInput } from '@/components/CountryPhoneInput';
@@ -62,6 +62,8 @@ export function MemberNominationFlow({
   const [signatureData, setSignatureData] = useState<string | null>(null);
   const [padKey, setPadKey] = useState(0);
   const [done, setDone] = useState<Done | null>(null);
+  const proofInputRef = useRef<HTMLInputElement>(null);
+  const signatureInputRef = useRef<HTMLInputElement>(null);
 
   async function requestCode() {
     setError(null);
@@ -175,7 +177,7 @@ export function MemberNominationFlow({
   if (done) {
     return (
       <div className="card mt-6 text-center sm:p-8" role="status">
-        <ol className="mb-5 grid grid-cols-3 gap-2 text-center text-xs" aria-label="Nomination progress">{['Verify', 'Nominate', 'Submit'].map((s) => <li key={s} className="rounded-full bg-stamp-soft px-2 py-2 text-stamp-ink">✓ {s}</li>)}</ol>
+        <ol className="mb-5 grid grid-cols-3 gap-2 text-center text-xs" aria-label="Nomination progress">{['Verify', 'Nominate', 'Done'].map((s) => <li key={s} className="rounded-full bg-stamp-soft px-2 py-2 text-stamp-ink">✓ {s}</li>)}</ol>
         <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
           <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor" aria-hidden="true">
             <path strokeLinecap="round" strokeLinejoin="round" d="m4.5 12.75 6 6 9-13.5" />
@@ -200,7 +202,7 @@ export function MemberNominationFlow({
   if (step === 'email' || step === 'code') {
     return (
       <div className="card mt-6 space-y-5">
-        <ol className="grid grid-cols-3 gap-2 text-center text-xs" aria-label="Nomination progress"><li className="rounded-full bg-indigo-900 px-2 py-2 text-white">Verify</li><li className="rounded-full bg-slate-100 px-2 py-2 text-slate-600">Nominate</li><li className="rounded-full bg-slate-100 px-2 py-2 text-slate-600">Submit</li></ol>
+        <ol className="grid grid-cols-3 gap-2 text-center text-xs" aria-label="Nomination progress"><li className="rounded-full bg-stamp-soft px-2 py-2 text-stamp-ink">✓ Verify</li><li className="rounded-full bg-indigo-900 px-2 py-2 text-white">Nominate</li><li className="rounded-full bg-slate-100 px-2 py-2 text-slate-600">Done</li></ol>
         <div>
           <p className="text-sm text-slate-600">Step {step === 'email' ? 1 : 2} of 2</p>
           <h2 className="text-lg font-semibold text-slate-900">
@@ -299,7 +301,7 @@ export function MemberNominationFlow({
 
   return (
     <form onSubmit={onSubmit} className="card mt-6 space-y-5 pb-24">
-      <ol className="grid grid-cols-3 gap-2 text-center text-xs" aria-label="Nomination progress"><li className="rounded-full bg-stamp-soft px-2 py-2 text-stamp-ink">✓ Verify</li><li className="rounded-full bg-indigo-900 px-2 py-2 text-white">Nominate</li><li className="rounded-full bg-slate-100 px-2 py-2 text-slate-600">Submit</li></ol>
+        <ol className="grid grid-cols-3 gap-2 text-center text-xs" aria-label="Nomination progress"><li className="rounded-full bg-stamp-soft px-2 py-2 text-stamp-ink">✓ Verify</li><li className="rounded-full bg-indigo-900 px-2 py-2 text-white">Nominate</li><li className="rounded-full bg-slate-100 px-2 py-2 text-slate-600">Done</li></ol>
       {closesAt && (
         <div className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-700">
           <span className="font-medium">Nominations close</span>
@@ -329,10 +331,10 @@ export function MemberNominationFlow({
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
-          <label htmlFor="nomineeEmail" className="label">Nominee&rsquo;s email <span aria-hidden="true">*</span></label>
-          <input id="nomineeEmail" name="email" type="email" className="input" required maxLength={254} autoComplete="off" />
+          <label htmlFor="nomineeEmail" className="label">Nominee&rsquo;s email <span className="font-normal text-slate-500">(optional)</span></label>
+          <input id="nomineeEmail" name="email" type="email" className="input" maxLength={254} autoComplete="off" />
         </div>
-        <CountryPhoneInput id="nomineePhone" name="phone" label="Nominee’s phone" autoComplete="off" layout="stacked" />
+        <CountryPhoneInput id="nomineePhone" name="phone" label="Nominee’s phone (required if no email)" autoComplete="off" layout="stacked" />
       </div>
       </section>
 
@@ -364,6 +366,7 @@ export function MemberNominationFlow({
       <div>
         <label htmlFor="proof" className="label">Proof of membership (optional)</label>
         <input
+          ref={proofInputRef}
           id="proof"
           type="file"
           accept="image/jpeg,image/png,image/webp,application/pdf"
@@ -382,7 +385,7 @@ export function MemberNominationFlow({
         />
         <p className="hint">A member card, roster entry or receipt. JPEG, PNG, WebP or PDF, up to 2 MB.</p>
         {proof && (
-          <button type="button" className="mt-1 text-xs text-red-800 underline" onClick={() => setProof(null)}>
+          <button type="button" className="mt-1 text-xs text-red-800 underline" onClick={() => { setProof(null); if (proofInputRef.current) proofInputRef.current.value = ''; }}>
             Remove proof
           </button>
         )}
@@ -396,6 +399,7 @@ export function MemberNominationFlow({
         <details open={!!signatureFile}>
           <summary className="min-h-11 cursor-pointer text-sm font-semibold text-indigo-700 underline">Upload a scan instead</summary>
           <input
+            ref={signatureInputRef}
             id="signatureScan"
             type="file"
             accept="image/png,image/jpeg"
@@ -416,7 +420,7 @@ export function MemberNominationFlow({
             PNG or JPEG, up to 2 MB. {signatureFile ? 'This scan replaces the drawing above.' : 'Leave empty to submit the drawing instead.'}
           </p>
           {signatureFile && (
-            <button type="button" className="mt-1 text-xs text-red-800 underline" onClick={() => setSignatureFile(null)}>
+              <button type="button" className="mt-1 text-xs text-red-800 underline" onClick={() => { setSignatureFile(null); if (signatureInputRef.current) signatureInputRef.current.value = ''; }}>
               Remove scan
             </button>
           )}

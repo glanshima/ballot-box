@@ -1,5 +1,5 @@
 
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq, ilike, or } from 'drizzle-orm';
 import { ActionForm } from '@/components/ActionForm';
 import { StatusBadge } from '@/components/StatusBadge';
 import { VoterImport } from '@/components/VoterImport';
@@ -13,20 +13,27 @@ import { HelpTip } from '@/components/HelpTip';
 
 export const metadata = { title: 'Voters' };
 
-export default async function VotersTab({ params }: { params: Promise<{ id: string }> }) {
+export default async function VotersTab({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ q?: string; status?: string }> }) {
   const { id } = await params;
+  const { q = '', status = 'all' } = await searchParams;
   const { election } = await requireElectionPage(id);
-  const list = await getDb().select().from(voters).where(eq(voters.electionId, id)).orderBy(asc(voters.email));
+  const conditions = [eq(voters.electionId, id)];
+  if (q.trim()) conditions.push(or(ilike(voters.name, `%${q.trim()}%`), ilike(voters.email, `%${q.trim()}%`), ilike(voters.phone, `%${q.trim()}%`))!);
+  if (status === 'voted') conditions.push(eq(voters.hasVoted, true));
+  if (status === 'not_voted') conditions.push(eq(voters.hasVoted, false));
+  const list = await getDb().select().from(voters).where(and(...conditions)).orderBy(asc(voters.email));
+  const summary = await getDb().select({ hasVoted: voters.hasVoted }).from(voters).where(eq(voters.electionId, id));
   const draft = election.status === 'draft';
-  const voted = list.filter((v) => v.hasVoted).length;
-  const pct = list.length ? Math.round((voted / list.length) * 100) : 0;
+  const totalVoters = summary.length;
+  const voted = summary.filter((v) => v.hasVoted).length;
+  const pct = totalVoters ? Math.round((voted / totalVoters) * 100) : 0;
 
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div className="card">
           <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Eligible voters</p>
-          <p className="mt-1 text-3xl font-bold text-slate-900 tabular-nums">{list.length}</p>
+          <p className="mt-1 text-3xl font-bold text-slate-900 tabular-nums">{totalVoters}</p>
         </div>
         <div className="card">
           <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Votes cast</p>
@@ -70,6 +77,12 @@ export default async function VotersTab({ params }: { params: Promise<{ id: stri
 
       <section className="card">
         <h2 className="mb-3 font-bold text-slate-900">Voter list ({list.length})</h2>
+        <form method="get" className="mb-4 flex flex-wrap items-end gap-3">
+          <label className="min-w-48 flex-1"><span className="label">Search voters</span><input name="q" defaultValue={q} className="input" placeholder="Name, email or phone" /></label>
+          <label><span className="label">Voting status</span><select name="status" defaultValue={status} className="input"><option value="all">All</option><option value="voted">Voted</option><option value="not_voted">Not voted</option></select></label>
+          <button className="btn btn-secondary">Filter</button>
+          <p className="text-sm text-slate-600">Showing {list.length} matching voter(s).</p>
+        </form>
         {list.length === 0 ? (
           <p className="text-sm text-slate-600">No voters added yet.</p>
         ) : (

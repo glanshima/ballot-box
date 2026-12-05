@@ -6,6 +6,7 @@ import { TabNav } from '@/components/TabNav';
 import { electionMembershipRoleList, isSuper, requireElectionPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
 import { nominations, nominees, optionSuggestions, options, voters } from '@/lib/db/schema';
+import { launchProblems } from '@/lib/election-rules';
 
 export default async function ElectionLayout({
   children,
@@ -49,13 +50,17 @@ export default async function ElectionLayout({
     { label: 'Delivery', tabs: [{ href: '/invitations', label: 'Invitations' }, { href: '/access', label: 'Access' }, ...(election.votingLocation === 'venue_only' ? [{ href: '/venue-screen', label: 'Venue screen' }] : [])] },
     { label: 'Results', tabs: [{ href: '/results', label: 'Results' }, ...(isSuper(user) ? [{ href: '/admins', label: 'Admins' }] : [])] },
   ];
-  let draftChecklist: { options: number; voters: number } | undefined;
+  let draftChecklist: { options: number; voters: number; optionsReady: boolean; detailsReady: boolean; launchReady: boolean; missingPositions: string[] } | undefined;
   if (election.status === 'draft') {
-    const [optionCount, voterCount] = await Promise.all([
-      getDb().select({ n: count() }).from(options).where(eq(options.electionId, id)),
+    const [optionRows, voterCount] = await Promise.all([
+      getDb().select({ imageUrl: options.imageUrl, position: options.position }).from(options).where(eq(options.electionId, id)),
       getDb().select({ n: count() }).from(voters).where(eq(voters.electionId, id)),
     ]);
-    draftChecklist = { options: Number(optionCount[0]?.n ?? 0), voters: Number(voterCount[0]?.n ?? 0) };
+    const voterTotal = Number(voterCount[0]?.n ?? 0);
+    const missingPositions = election.type === 'candidate' ? election.nominationPositions.filter((position) => !optionRows.some((option) => option.position === position)) : [];
+    const problems = launchProblems({ election, options: optionRows, voterCount: voterTotal, pendingNominations: pendingCount, now: new Date() });
+    const optionsReady = optionRows.length > 0 && !(election.type === 'poll' && optionRows.length < 2) && !(election.requireImages && election.type === 'candidate' && optionRows.some((option) => !option.imageUrl)) && missingPositions.length === 0;
+    draftChecklist = { options: optionRows.length, voters: voterTotal, optionsReady, detailsReady: Boolean(election.title && election.opensAt && election.closesAt), launchReady: problems.length === 0 && missingPositions.length === 0, missingPositions };
   }
 
   return (

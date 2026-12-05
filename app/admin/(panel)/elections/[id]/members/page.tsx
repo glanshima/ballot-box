@@ -147,7 +147,7 @@ export default async function MembersTab({ params, searchParams }: {
       <div className="flex items-center gap-2"><h2 className="text-lg font-bold">Assistant manager roles</h2><HelpTip label="Membership roles">These roles grant access only to this election’s membership tools. Assign each role to an assistant manager already assigned to this election.</HelpTip></div><p className="hint">Assign any combination of election-scoped membership roles to an assistant manager already assigned to this election.</p>
       {adminIds.length === 0 ? <p className="text-sm">No assistant managers are assigned.</p> : assignedAdmins.filter((a, i) => adminIds.indexOf(a.id) === i).map((a) => <ActionForm key={a.id} action={assignMembershipRoles.bind(null, id)} className="border-t pt-3" submitLabel="Save roles">
         <input type="hidden" name="adminId" value={a.id}/><p className="mb-2 text-sm font-semibold">{a.name} · {a.email}</p>
-        <div className="grid gap-2 sm:grid-cols-2">{ELECTION_MEMBERSHIP_ROLES.map((role) => <label key={role} className="flex items-start gap-2 text-sm"><input className="mt-1" type="checkbox" name="roles" value={role} defaultChecked={roleMap.get(a.id)?.includes(role)}/><span>{roleLabels[role]}</span></label>)}</div>
+        <div className="grid gap-2 sm:grid-cols-2">{ELECTION_MEMBERSHIP_ROLES.map((role) => <label key={role} className="flex min-h-11 items-center gap-2 text-sm"><input className="h-5 w-5 accent-indigo-700" type="checkbox" name="roles" value={role} defaultChecked={roleMap.get(a.id)?.includes(role)}/><span>{roleLabels[role]}</span></label>)}</div>
       </ActionForm>)}
     </section>}
   </div>;
