@@ -37,7 +37,18 @@ export default async function AccessTab({ params }: { params: Promise<{ id: stri
   const plan = planDelivery(list, chosen);
   const withCode = list.filter((v) => v.hasCode).length;
   const canCodes = await canDistributeCodes(user, election);
-  const sharedUrl = election.sharedVotingEnabled && election.publicVoteTokenEnc ? `${(process.env.APP_URL ?? '').replace(/\/+$/, '')}/vote/s/${decrypt(election.publicVoteTokenEnc)}` : null;
+  let sharedUrl: string | null = null;
+  let sharedLinkDecryptFailed = false;
+  if (election.sharedVotingEnabled && election.publicVoteTokenEnc) {
+    try {
+      sharedUrl = `${(process.env.APP_URL ?? '').replace(/\/+$/, '')}/vote/s/${decrypt(election.publicVoteTokenEnc)}`;
+    } catch {
+      // Keep Access available when Production's encryption key no longer matches
+      // the key used for this saved token. The super admin can restore the key
+      // or explicitly rotate the link below.
+      sharedLinkDecryptFailed = true;
+    }
+  }
   const managers = superUser
     ? await db
         .select({ id: admins.id, name: admins.name, email: admins.email, grant: electionAdmins.canDistributeAccessCodes })
@@ -87,6 +98,18 @@ export default async function AccessTab({ params }: { params: Promise<{ id: stri
         <div className="mb-1 flex items-center gap-2"><h2 className="font-bold text-slate-900">Shared voting link</h2><HelpTip label="Shared voting link">One link is shared among voters; each voter still verifies with the election’s allowed method. Rotating the link invalidates the old link and all active sessions, as the confirmation states.</HelpTip></div>
         {!superUser ? (
           <p className="text-sm text-slate-700">{election.sharedVotingEnabled ? 'Shared voting is enabled for this election. The link is managed by a super admin.' : 'Shared voting is off.'}</p>
+        ) : sharedLinkDecryptFailed ? (
+          <div className="space-y-3" role="alert">
+            <p className="rounded-control border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+              The saved shared link cannot be decrypted with the current Production <code>APP_ENCRYPTION_KEY</code>. Restore the original key to keep this link. If it is unavailable, rotate the link to create a replacement; this immediately invalidates the old link and active sessions.
+            </p>
+            <ActionForm
+              action={rotateSharedLink.bind(null, id)}
+              submitLabel="Rotate and replace shared link"
+              submitClass="btn btn-danger"
+              confirm="Replace the shared voting link? The old link and every active voter session will stop working immediately."
+            />
+          </div>
         ) : sharedUrl ? (
           <div className="space-y-3">
             <p className="break-all rounded bg-slate-100 p-2 font-mono text-xs">{sharedUrl}</p>
