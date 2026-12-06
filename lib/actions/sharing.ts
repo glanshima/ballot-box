@@ -16,6 +16,33 @@ import { drainOutbox, queueMessages } from '@/lib/messaging/outbox';
 import { generateToken, hashToken } from '@/lib/tokens';
 import { newVenueSecret } from '@/lib/venue';
 
+export const SHARE_CATEGORIES = ['announcement', 'voting', 'nomination', 'contestants', 'results', 'outcome'] as const;
+export type ShareCategory = typeof SHARE_CATEGORIES[number];
+
+/** Sharing configuration can be changed at any lifecycle stage. Managers may share; super admins configure categories. */
+export async function saveSharingCategories(electionId: string, _p: ActionState, fd: FormData) {
+  return run(async () => {
+    const user = await requireSuperAction();
+    const { election } = await requireElectionAction(electionId);
+    const next = Object.fromEntries(SHARE_CATEGORIES.map((category) => [category, fd.get(category) === 'on']));
+    const previous = election.sharingCategories ?? {};
+    await getDb().update(elections).set({ sharingCategories: next }).where(eq(elections.id, electionId));
+    for (const category of SHARE_CATEGORIES) {
+      const was = previous[category] === true;
+      const now = next[category] === true;
+      if (was !== now) await logAudit({ actor: user.email, action: now ? 'sharing.category.enable' : 'sharing.category.disable', electionId, meta: { category, previous: was, next: now } });
+    }
+    refresh(electionId);
+    return 'Sharing settings saved.';
+  });
+}
+
+export async function requireShareCategory(electionId: string, category: ShareCategory) {
+  const { user, election } = await requireElectionAction(electionId);
+  if (election.sharingCategories?.[category] !== true) throw new AppError('Sharing is not enabled for this category.');
+  return { user, election };
+}
+
 const refresh = (id: string) => revalidatePath(`/admin/elections/${id}`, 'layout');
 
 // ---------------- Shared link (super admin only) ----------------

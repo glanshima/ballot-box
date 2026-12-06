@@ -1,0 +1,1 @@
+ALTER TABLE "elections" ADD COLUMN "sharing_categories" jsonb DEFAULT '{}'::jsonb NOT NULL;

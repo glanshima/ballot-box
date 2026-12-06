@@ -102,6 +102,8 @@ export const elections = pgTable('elections', {
   contestantEligibility: text('contestant_eligibility', { enum: ['legacy', 'members_only', 'members_or_external'] }).notNull().default('legacy'),
   // ---- v3: shared claim link, delivery channels, venue-only voting ----
   sharedVotingEnabled: boolean('shared_voting_enabled').notNull().default(false),
+  /** Per-election public share categories; all remain disabled unless explicitly enabled. */
+  sharingCategories: jsonb('sharing_categories').$type<Record<string, boolean>>().notNull().default({}),
   /** Allows voters to set their private PIN from the shared link before the voting window opens. */
   pinSetupBeforeOpen: boolean('pin_setup_before_open').notNull().default(false),
   voterPinPattern: text('voter_pin_pattern', { enum: ['numeric', 'alphanumeric'] }).notNull().default('numeric'),

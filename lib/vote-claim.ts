@@ -33,7 +33,7 @@ export async function resolveSharedElection(rawToken: string): Promise<Election 
       ),
     )
     .limit(1);
-  return e ?? null;
+  return e?.sharingCategories?.voting === true ? e : null;
 }
 
 /** Resolve the shared link for its public page, including the PIN-only setup window. */
@@ -44,7 +44,7 @@ export async function resolveSharedElectionPage(rawToken: string): Promise<{ ele
     eq(elections.sharedVotingEnabled, true),
     sql`(status IN ('draft', 'open', 'closed', 'published'))`,
   )).limit(1);
-  if (!e) return null;
+  if (!e || e.sharingCategories?.voting !== true) return null;
   const [{ now } = {}] = rowsOf<{ now: Date }>(await getDb().execute(sql`SELECT now() AS now`));
   if (!now) return null;
   const current = new Date(now);
@@ -63,7 +63,7 @@ export async function resolveSharedElectionForPinSetup(rawToken: string): Promis
     eq(elections.pinSetupBeforeOpen, true),
     sql`((status = 'draft' AND now() < ${elections.opensAt}) OR (status = 'open' AND now() >= ${elections.opensAt} AND now() < ${elections.closesAt}))`,
   )).limit(1);
-  return e ?? null;
+  return e?.sharingCategories?.voting === true ? e : null;
 }
 
 /** Verification options depend on identifier SYNTAX and election config only, never on whether the voter exists. */

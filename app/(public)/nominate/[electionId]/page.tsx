@@ -24,7 +24,7 @@ export default async function NominatePage({ params, searchParams }: { params: P
   const { candidate } = await searchParams;
   if (!isUuid(electionId)) notFound();
   const e = await getElection(electionId);
-  if (!e || !e.nominationsEnabled) notFound();
+  if (!e || !e.nominationsEnabled || e.sharingCategories?.nomination !== true) notFound();
 
   const poll = e.type === 'poll';
   const memberMode = e.nominationMode === 'member';

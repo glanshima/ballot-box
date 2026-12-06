@@ -11,6 +11,7 @@ import {
   setBlindMode,
   setCodeGrant,
   setSharedVoting,
+  saveSharingCategories,
 } from '@/lib/actions/sharing';
 import { isSuper, requireElectionPage } from '@/lib/authz';
 import { decrypt } from '@/lib/crypto';
@@ -21,6 +22,7 @@ import { availableChannels, CHANNEL_LABEL, DEFAULT_MULTICHANNEL_ORDER, planDeliv
 import type { Channel } from '@/lib/messaging/types';
 import { HelpTip } from '@/components/HelpTip';
 import { AccessSettingsProvider, AccessSettingPanel } from '@/components/AccessSettingVisibility';
+import { ElectionSharePanel } from '@/components/ElectionSharePanel';
 
 export const metadata = { title: 'Access' };
 
@@ -206,6 +208,15 @@ export default async function AccessTab({ params }: { params: Promise<{ id: stri
           </ActionForm>
         )}
       </section>
+
+      {superUser && <section className="card space-y-3">
+        <h2 className="font-bold">Public sharing categories</h2>
+        <p className="text-sm text-slate-700">Choose which public information officers assigned to this election may share. All categories start disabled, including for existing elections. Results remain subject to publication settings.</p>
+        <ActionForm action={saveSharingCategories.bind(null, id)} submitLabel="Save sharing settings">
+          {([['announcement','Election announcement'],['voting','General voting link'],['nomination','Nomination link'],['contestants','Contestant information'],['results','Published election results'],['outcome','Election outcome announcement']] as const).map(([key,label]) => <label key={key} className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" name={key} defaultChecked={election.sharingCategories?.[key] === true} className="h-5 w-5 accent-indigo-700" />{label}</label>)}
+        </ActionForm>
+      </section>}
+      <ElectionSharePanel electionId={id} />
     </div>
   );
 }
