@@ -16,6 +16,7 @@ import {
 import { isSuper, requireElectionPage } from '@/lib/authz';
 import { decrypt } from '@/lib/crypto';
 import { getDb } from '@/lib/db/client';
+import { appUrl } from '@/lib/env';
 import { admins, electionAdmins, voters } from '@/lib/db/schema';
 import { canDistributeCodes } from '@/lib/grants';
 import { availableChannels, CHANNEL_LABEL, DEFAULT_MULTICHANNEL_ORDER, planDelivery, presetOf } from '@/lib/messaging/channels';
@@ -43,7 +44,7 @@ export default async function AccessTab({ params }: { params: Promise<{ id: stri
   let sharedLinkDecryptFailed = false;
   if (election.sharedVotingEnabled && election.publicVoteTokenEnc) {
     try {
-      sharedUrl = `${(process.env.APP_URL ?? '').replace(/\/+$/, '')}/vote/s/${decrypt(election.publicVoteTokenEnc)}`;
+      sharedUrl = `${appUrl()}/vote/s/${decrypt(election.publicVoteTokenEnc)}`;
     } catch {
       // Keep Access available when Production's encryption key no longer matches
       // the key used for this saved token. The super admin can restore the key

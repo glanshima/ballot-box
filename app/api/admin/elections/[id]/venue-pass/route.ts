@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { electionFor, getAdminUser } from '@/lib/authz';
 import { decrypt } from '@/lib/crypto';
+import { appUrl } from '@/lib/env';
 import { makePass } from '@/lib/venue';
 
 export const dynamic = 'force-dynamic';
@@ -15,6 +16,5 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   if (election.votingLocation !== 'venue_only' || !election.venueSecretEnc) return NextResponse.json({ error: 'Venue-only voting is not enabled.' }, { status: 409 });
   if (election.status !== 'open') return NextResponse.json({ error: 'The election is not open.' }, { status: 409 });
   const { pass, expiresInSeconds } = makePass(decrypt(election.venueSecretEnc), election.id);
-  const base = (process.env.APP_URL ?? '').replace(/\/+$/, '');
-  return NextResponse.json({ url: `${base}/vote/p/${pass}`, expiresInSeconds }, { headers: { 'Cache-Control': 'no-store' } });
+  return NextResponse.json({ url: `${appUrl()}/vote/p/${pass}`, expiresInSeconds }, { headers: { 'Cache-Control': 'no-store' } });
 }

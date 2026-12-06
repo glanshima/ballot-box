@@ -50,4 +50,11 @@ export function getEnv(): Env {
   return cached;
 }
 
-export const appUrl = () => getEnv().APP_URL.replace(/\/+$/, '');
+export function appUrl() {
+  const env = getEnv();
+  // Preview links must stay on the deployment that created them instead of
+  // inheriting the Production custom domain from the shared APP_URL setting.
+  const previewHost = process.env.VERCEL_URL?.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+  if (process.env.VERCEL_ENV === 'preview' && previewHost) return `https://${previewHost}`;
+  return env.APP_URL.replace(/\/+$/, '');
+}
