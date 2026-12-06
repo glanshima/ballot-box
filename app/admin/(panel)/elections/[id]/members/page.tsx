@@ -50,7 +50,7 @@ export default async function MembersTab({ params, searchParams }: {
 
   const memberTabs = [
     ...(canView ? [{ id: 'register', label: 'Register' }] : []),
-    ...(canManage ? [{ id: 'import', label: 'Import and add' }] : []),
+    ...(canManage && election.status === 'draft' ? [{ id: 'import', label: 'Import and add' }] : []),
     ...(canConfigure ? [{ id: 'rules', label: 'Rules' }] : []),
     ...(superAdmin ? [{ id: 'roles', label: 'Roles' }] : []),
   ];
@@ -66,6 +66,15 @@ export default async function MembersTab({ params, searchParams }: {
     </section>
 
     </>}
+
+    {section === 'import' && election.status !== 'draft' && <section className="card" role="status">
+      <h2 className="font-bold">Import and add are unavailable</h2>
+      <p className="mt-2 text-sm text-slate-700">The membership register is frozen after an election leaves Draft. Imports and adding members are available while the election is in Draft.</p>
+    </section>}
+    {section === 'import' && election.status === 'draft' && !canManage && <section className="card" role="status">
+      <h2 className="font-bold">Import access is restricted</h2>
+      <p className="mt-2 text-sm text-slate-700">Ask the super admin to assign you the membership register manager role for this election.</p>
+    </section>}
 
     {section === 'rules' && canConfigure && <section className="card space-y-4">
       <div className="flex items-center gap-2"><h2 className="text-lg font-bold">Verification and eligibility settings</h2><HelpTip label="Verification and eligibility">Choose independent verification methods for voters, nominators, and contestants. Membership-number checks also confirm the registered phone, either with an OTP or by matching the full number; eligibility requirements are shown for acknowledgment and reviewed by admins.</HelpTip></div>
