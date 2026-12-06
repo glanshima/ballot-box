@@ -26,6 +26,9 @@ export function membershipNumberHash(electionId: string, value: string, format: 
 
 export const encryptMembershipNumber = (value: string) => encrypt(value);
 export const decryptMembershipNumber = (value: string) => decrypt(value);
+export function tryDecryptMembershipNumber(value: string): string | null {
+  try { return decryptMembershipNumber(value); } catch { return null; }
+}
 
 export function maskPhone(phone: string): string {
   const compact = phone.replace(/[^+0-9]/g, '');

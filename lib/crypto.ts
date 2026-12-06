@@ -105,12 +105,22 @@ export function hashVoterPin(pin: string, policy: VoterPinPolicy): Promise<strin
 
 // ---------- AES-256-GCM (shared link re-display, venue secret) ----------
 
-function aesKey(): Buffer {
-  const raw = secret('APP_ENCRYPTION_KEY');
+function decodeAesKey(raw: string, name: string): Buffer {
   // Accept 64 hex chars, or base64 of 32 bytes.
   const key = /^[0-9a-f]{64}$/i.test(raw) ? Buffer.from(raw, 'hex') : Buffer.from(raw, 'base64');
-  if (key.length !== 32) throw new Error('APP_ENCRYPTION_KEY must decode to exactly 32 bytes.');
+  if (key.length !== 32) throw new Error(`${name} must decode to exactly 32 bytes.`);
   return key;
+}
+
+function aesKey(): Buffer {
+  return decodeAesKey(secret('APP_ENCRYPTION_KEY'), 'APP_ENCRYPTION_KEY');
+}
+
+/** Previous key is decryption-only, allowing ciphertext to survive a planned key rotation. */
+function previousAesKeys(): Buffer[] {
+  const raw = process.env.APP_ENCRYPTION_KEY_PREVIOUS;
+  if (!raw) return [];
+  return raw.split(',').map((candidate) => decodeAesKey(candidate.trim(), 'APP_ENCRYPTION_KEY_PREVIOUS'));
 }
 
 /** Output: base64url(iv).base64url(tag).base64url(ciphertext) */
@@ -121,12 +131,21 @@ export function encrypt(plain: string, key: Buffer = aesKey()): string {
   return [iv, c.getAuthTag(), ct].map((b) => b.toString('base64url')).join('.');
 }
 
-export function decrypt(blob: string, key: Buffer = aesKey()): string {
+export function decrypt(blob: string, key?: Buffer): string {
   const [iv, tag, ct] = blob.split('.').map((p) => Buffer.from(p ?? '', 'base64url'));
   if (!iv || !tag || !ct || iv.length !== 12 || tag.length !== 16) throw new Error('Malformed ciphertext.');
-  const d = createDecipheriv('aes-256-gcm', key, iv);
-  d.setAuthTag(tag);
-  return Buffer.concat([d.update(ct), d.final()]).toString('utf8');
+  const keys = key ? [key] : [aesKey(), ...previousAesKeys()];
+  let lastError: unknown;
+  for (const candidate of keys) {
+    try {
+      const d = createDecipheriv('aes-256-gcm', candidate, iv);
+      d.setAuthTag(tag);
+      return Buffer.concat([d.update(ct), d.final()]).toString('utf8');
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('Unable to decrypt data.');
 }
 
 export { secret as requireSecret };

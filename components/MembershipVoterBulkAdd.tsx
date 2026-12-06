@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { addMembersAsVoters } from '@/lib/actions/membership';
 
-type Member = { id: string; membershipNumber: string; fullName: string; email: string | null; phone: string | null; status: string };
+type Member = { id: string; membershipNumber: string | null; fullName: string; email: string | null; phone: string | null; status: string };
 
 export function MembershipVoterBulkAdd({ electionId, members, existingVoterIds }: {
   electionId: string; members: Member[]; existingVoterIds: string[];
@@ -47,7 +47,7 @@ export function MembershipVoterBulkAdd({ electionId, members, existingVoterIds }
           return <label key={member.id} className={`flex items-center gap-2 rounded px-2 py-1.5 text-sm ${disabled ? 'text-slate-500' : 'hover:bg-slate-50'}`}>
             <input type="checkbox" checked={checked} disabled={disabled}
               onChange={(e) => setSelected((current) => e.target.checked ? [...current, member.id] : current.filter((id) => id !== member.id))} />
-            <span className="font-mono">{member.membershipNumber}</span><span>{member.fullName}</span>
+            <span className="font-mono">{member.membershipNumber ?? 'Number unavailable'}</span><span>{member.fullName}</span>
             {already ? <span className="ml-auto text-xs">Already on voter list</span>
               : member.status !== 'active' ? <span className="ml-auto text-xs">Inactive</span>
                 : !member.email && !member.phone ? <span className="ml-auto text-xs">Needs email or phone</span> : null}

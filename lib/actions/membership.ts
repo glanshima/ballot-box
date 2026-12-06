@@ -13,7 +13,7 @@ import {
 import { assertDraft } from '@/lib/election-rules';
 import { parseMembershipCsv } from '@/lib/csv';
 import type { MembershipImportRow } from '@/lib/membership/identity';
-import { decryptMembershipNumber, encryptMembershipNumber, membershipNumberHash, normalizeMembershipNumber } from '@/lib/membership/identity';
+import { encryptMembershipNumber, membershipNumberHash, normalizeMembershipNumber, tryDecryptMembershipNumber } from '@/lib/membership/identity';
 import { normalisePhone } from '@/lib/phone';
 import { getEnv } from '@/lib/env';
 import { isUuid } from '@/lib/db/queries';
@@ -241,7 +241,11 @@ export async function saveMembershipSettings(electionId: string, _prev: ActionSt
     if (register.length && membershipNumberFormat !== election.membershipNumberFormat) {
       throw new AppError('Membership number format cannot change after records have been added.');
     }
-    if (register.some((r) => decryptMembershipNumber(r.number).length > membershipNumberMaxLength)) {
+    const existingNumbers = register.map((record) => tryDecryptMembershipNumber(record.number));
+    if (existingNumbers.some((number) => number === null)) {
+      throw new AppError('Some stored membership numbers cannot be decrypted with the configured encryption keys. Restore the key used to encrypt those records before changing the maximum length.');
+    }
+    if (existingNumbers.some((number) => number!.length > membershipNumberMaxLength)) {
       throw new AppError('Maximum length cannot be shorter than a number already in the register.');
     }
     const requirements = contactRequirements({ voterVerificationMethod, nominatorVerificationMethod, contestantVerificationMethod });
@@ -381,9 +385,10 @@ export async function membershipRowsForAdmin(electionId: string, query = '') {
   const db = getDb();
   const rows = await db.select().from(membershipRecords).where(eq(membershipRecords.electionId, electionId)).orderBy(asc(membershipRecords.fullName)).limit(1000);
   const q = query.trim().toLowerCase();
-  return rows.filter((r) => !q || r.fullName.toLowerCase().includes(q) || r.email?.toLowerCase().includes(q) || r.phone?.includes(q) || decryptMembershipNumber(r.membershipNumberEnc).toLowerCase().includes(q))
-    .map((r) => ({ id: r.id, electionId: r.electionId, membershipNumber: decryptMembershipNumber(r.membershipNumberEnc), fullName: r.fullName,
-      email: r.email, phone: r.phone, status: r.status, importSource: r.importSource, createdAt: r.createdAt, updatedAt: r.updatedAt }));
+  return rows.map((r) => ({ row: r, membershipNumber: tryDecryptMembershipNumber(r.membershipNumberEnc) }))
+    .filter(({ row, membershipNumber }) => !q || row.fullName.toLowerCase().includes(q) || row.email?.toLowerCase().includes(q) || row.phone?.includes(q) || membershipNumber?.toLowerCase().includes(q))
+    .map(({ row, membershipNumber }) => ({ id: row.id, electionId: row.electionId, membershipNumber, fullName: row.fullName,
+      email: row.email, phone: row.phone, status: row.status, importSource: row.importSource, createdAt: row.createdAt, updatedAt: row.updatedAt }));
 }
 
 export async function exportMembershipRows(electionId: string) {

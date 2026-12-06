@@ -34,6 +34,7 @@ export default async function MembersTab({ params, searchParams }: {
   const canCorrect = superAdmin || roles.includes('correction_officer');
   const canConfigure = superAdmin || roles.includes('eligibility_manager');
   const members = canView ? await membershipRowsForAdmin(id, q) : [];
+  const unreadableMembershipNumbers = members.filter((member) => member.membershipNumber === null).length;
   const criteria = canConfigure ? await getDb().select().from(eligibilityRules).where(eq(eligibilityRules.electionId, id)).orderBy(asc(eligibilityRules.sortOrder)) : [];
   const assignedAdmins = superAdmin ? await membershipAdminOptions(id) : [];
   const adminIds = [...new Set(assignedAdmins.map((a) => a.id))];
@@ -126,12 +127,13 @@ export default async function MembersTab({ params, searchParams }: {
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3"><div><h2 className="font-bold">Members ({members.length}{members.length === 1000 ? '+' : ''})</h2><p className="hint">Phone numbers are masked in this view.</p></div>
           <form method="get" className="flex gap-2"><input className="input min-w-48" name="q" defaultValue={q} placeholder="Search name or number"/><button className="btn btn-secondary" type="submit">Search</button></form>
         </div>
+        {unreadableMembershipNumbers > 0 && <p className="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" role="alert">{unreadableMembershipNumbers} membership number(s) could not be decrypted with the configured key(s). The member records remain available, but these numbers cannot be displayed, searched, or exported until the original encryption key is restored as <code>APP_ENCRYPTION_KEY_PREVIOUS</code>. Unreadable numbers appear as “Unavailable” below.</p>}
         {members.length === 0 ? <p className="text-sm text-slate-600">No matching members.</p> : <table className="stack-table text-left">
           <thead><tr className="border-b text-xs uppercase text-slate-500"><th className="py-2 pr-3">Membership no.</th><th className="py-2 pr-3">Name</th><th className="py-2 pr-3">Email</th><th className="py-2 pr-3">Phone</th><th className="py-2 pr-3">Status</th><th /></tr></thead>
           <tbody className="divide-y">{members.map((m) => <tr key={m.id}>
-            <td data-label="Membership no." className="font-mono">{m.membershipNumber}</td><td data-label="Name">{m.fullName}</td><td data-label="Email" className="break-all">{m.email ?? '—'}</td><td data-label="Phone">{m.phone ? maskPhone(m.phone) : '—'}</td><td data-label="Status">{m.status}</td>
+            <td data-label="Membership no." className="font-mono">{m.membershipNumber ?? 'Unavailable'}</td><td data-label="Name">{m.fullName}</td><td data-label="Email" className="break-all">{m.email ?? '—'}</td><td data-label="Phone">{m.phone ? maskPhone(m.phone) : '—'}</td><td data-label="Status">{m.status}</td>
             <td data-label="Actions" className="text-right">{(canManage && election.status === 'draft') || (canCorrect && election.status !== 'draft') ? <details className="text-left"><summary className="cursor-pointer text-indigo-700">Edit</summary><ActionForm action={updateMembershipRecord.bind(null, id, m.id)} className="mt-2 min-w-64 space-y-2" submitLabel={election.status === 'draft' ? 'Save' : 'Record correction'}>
-              <input className="input" name="membershipNumber" aria-label="Membership number" defaultValue={m.membershipNumber} required maxLength={election.membershipNumberMaxLength}/>
+              <input className="input" name="membershipNumber" aria-label="Membership number" defaultValue={m.membershipNumber ?? ''} required maxLength={election.membershipNumberMaxLength}/>
               <input className="input" name="fullName" aria-label="Full name" defaultValue={m.fullName} required maxLength={200}/>
               <input className="input" name="email" type="email" aria-label="Email" defaultValue={m.email ?? ''}/>
               <CountryPhoneInput label="Phone" defaultValue={m.phone ?? ''} />
