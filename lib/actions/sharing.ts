@@ -16,7 +16,7 @@ import { drainOutbox, queueMessages } from '@/lib/messaging/outbox';
 import { generateToken, hashToken } from '@/lib/tokens';
 import { newVenueSecret } from '@/lib/venue';
 
-export const SHARE_CATEGORIES = ['announcement', 'voting', 'nomination', 'contestants', 'results', 'outcome'] as const;
+const SHARE_CATEGORIES = ['announcement', 'voting', 'nomination', 'contestants', 'results', 'outcome'] as const;
 export type ShareCategory = typeof SHARE_CATEGORIES[number];
 
 /** Sharing configuration can be changed at any lifecycle stage. Managers may share; super admins configure categories. */
