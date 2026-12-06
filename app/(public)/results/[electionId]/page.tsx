@@ -33,7 +33,7 @@ export default async function PublicResults({ params }: { params: Promise<{ elec
         orgEmail={res.election.brandingOrgEmail}
         orgWebsite={res.election.brandingOrgWebsite}
       />
-      <ResultsView results={res.results} published />
+      <ResultsView results={res.results} published viewer="public" />
       <div className="mt-6">
         <ResultsImageExport
           title={res.election.title}

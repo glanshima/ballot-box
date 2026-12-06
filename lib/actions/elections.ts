@@ -38,6 +38,7 @@ function electionInput(fd: FormData) {
     nominationsEnabled: getBool(fd, 'nominationsEnabled'),
     nominationsCloseAt: getStr(fd, 'nominationsCloseAt'),
     nominationPositions: candidate ? [...new Set(positions)] : [],
+    positionSeats: (() => { try { return JSON.parse(getStr(fd, 'positionSeats') ?? '{}') as Record<string, number>; } catch { return {}; } })(),
     requirePurchaseEvidence: candidate && getBool(fd, 'requirePurchaseEvidence'),
     nominationInstructions: getStr(fd, 'nominationInstructions'),
     nominationMode: getStr(fd, 'nominationMode') === 'member' ? ('member' as const) : ('self' as const),
@@ -151,6 +152,7 @@ export async function createElection(_p: ActionState, fd: FormData) {
         nominationsEnabled: v.nominationsEnabled,
         nominationsCloseAt: v.nominationsCloseAt ?? null,
         nominationPositions: v.nominationPositions,
+        positionSeats: v.positionSeats,
         requirePurchaseEvidence: v.requirePurchaseEvidence,
         nominationInstructions: v.nominationInstructions ?? null,
         nominationMode: v.nominationMode,
@@ -223,6 +225,7 @@ export async function updateElection(electionId: string, _p: ActionState, fd: Fo
           nominationsEnabled: v.nominationsEnabled,
           nominationsCloseAt: v.nominationsCloseAt ?? null,
           nominationPositions: v.nominationPositions,
+          positionSeats: v.positionSeats,
           requirePurchaseEvidence: v.requirePurchaseEvidence,
           nominationInstructions: v.nominationInstructions ?? null,
           nominationMode: v.nominationMode,
@@ -272,8 +275,11 @@ export async function saveElectionSection(electionId: string, section: 'basics' 
         title: getStr(fd, 'title'), description: getStr(fd, 'description'), type: getStr(fd, 'type'),
         requireImages: getBool(fd, 'requireImages'), liveResults: getBool(fd, 'liveResults'),
       });
+      const positions = [...new Set((getStr(fd, 'nominationPositions') ?? '').split(/[\n,]/).map((x) => x.trim()).filter(Boolean))];
+      const seats = z.record(z.string().min(1).max(100), z.number().int().min(1).max(100)).parse(JSON.parse(getStr(fd, 'positionSeats') ?? '{}'));
+      if (positions.length > 30 || Object.keys(seats).some((position) => !positions.includes(position))) throw new AppError('Seat counts must match the selected positions.');
       if (data.type !== election.type && (await getOptions(electionId)).length > 0) throw new AppError('Remove all options before changing the election type.');
-      await db.update(elections).set({ title: data.title, description: data.description || null, type: data.type, requireImages: data.type === 'candidate' && data.requireImages, ...(user.role === 'super_admin' ? { liveResults: data.liveResults ?? false } : {}) }).where(eq(elections.id, electionId));
+      await db.update(elections).set({ title: data.title, description: data.description || null, type: data.type, requireImages: data.type === 'candidate' && data.requireImages, nominationPositions: data.type === 'candidate' ? positions : [], positionSeats: data.type === 'candidate' ? seats : {}, ...(user.role === 'super_admin' ? { liveResults: data.liveResults ?? false } : {}) }).where(eq(elections.id, electionId));
       await logAudit({ actor: user.email, action: 'election.update_basics', electionId, meta: { title: data.title, type: data.type } });
     } else if (section === 'schedule') {
       const opensAt = dateSchema.parse(getStr(fd, 'opensAt'));
@@ -286,22 +292,21 @@ export async function saveElectionSection(electionId: string, section: 'basics' 
       await logAudit({ actor: user.email, action: 'election.update_schedule', electionId, meta: { opensAt: opensAt.toISOString(), closesAt: closesAt.toISOString() } });
     } else {
       const parseDate = (value: string | undefined) => value ? dateSchema.parse(value) : undefined;
-      const positions = [...new Set((getStr(fd, 'nominationPositions') ?? '').split(/[\n,]/).map((x) => x.trim()).filter(Boolean))];
       const data = z.object({
-        nominationsEnabled: z.boolean(), nominationsCloseAt: z.date().optional(), nominationPositions: z.array(z.string().min(1).max(100)).max(30),
+        nominationsEnabled: z.boolean(), nominationsCloseAt: z.date().optional(),
         requirePurchaseEvidence: z.boolean(), nominationInstructions: z.string().trim().max(2000).optional(),
         nominationMode: z.enum(['self', 'member']), minNominators: z.number().int().min(1).max(10), maxNominators: z.number().int().min(1).max(10),
         consentHours: z.number().int().min(1).max(720), maxOptionSuggestions: z.number().int().min(1).max(50),
       }).refine((v) => v.minNominators <= v.maxNominators, { message: 'Minimum nominators cannot exceed the maximum.' }).parse({
         nominationsEnabled: getBool(fd, 'nominationsEnabled'), nominationsCloseAt: parseDate(getStr(fd, 'nominationsCloseAt')),
-        nominationPositions: election.type === 'candidate' ? positions : [], requirePurchaseEvidence: election.type === 'candidate' && getBool(fd, 'requirePurchaseEvidence'),
+        requirePurchaseEvidence: election.type === 'candidate' && getBool(fd, 'requirePurchaseEvidence'),
         nominationInstructions: getStr(fd, 'nominationInstructions'), nominationMode: getStr(fd, 'nominationMode') === 'member' ? 'member' : 'self',
         minNominators: Number(getStr(fd, 'minNominators') ?? 2), maxNominators: Number(getStr(fd, 'maxNominators') ?? 3),
         consentHours: Number(getStr(fd, 'consentHours') ?? 72), maxOptionSuggestions: Number(getStr(fd, 'maxOptionSuggestions') ?? 10),
       });
       if (data.nominationsEnabled && data.nominationsCloseAt && data.nominationsCloseAt >= election.opensAt) throw new AppError('Nominations must close before voting opens.');
       await db.update(elections).set({ ...data, nominationInstructions: data.nominationInstructions || null }).where(eq(elections.id, electionId));
-      await logAudit({ actor: user.email, action: 'election.update_nominations', electionId, meta: { enabled: data.nominationsEnabled, positions: data.nominationPositions.length } });
+      await logAudit({ actor: user.email, action: 'election.update_nominations', electionId, meta: { enabled: data.nominationsEnabled } });
     }
     refresh(electionId);
     return 'Section saved.';

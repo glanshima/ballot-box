@@ -22,6 +22,11 @@ describe('validateChoices', () => {
   it('rejects two choices for one position', () => {
     expect(validateChoices(opts, [{ position: 'President', optionId: A }, { position: 'President', optionId: B }, { position: 'Secretary', optionId: C }])).toMatch(/more than one/i);
   });
+  it('allows up to the configured seat count in a multi-seat position', () => {
+    const multi = [...opts, { id: OTHER_ELECTION, position: 'President' }];
+    expect(validateChoices(multi, [{ position: 'President', optionId: A }, { position: 'President', optionId: B }, { position: 'Secretary', optionId: C }], { President: 2 })).toBeNull();
+    expect(validateChoices(multi, [{ position: 'President', optionId: A }, { position: 'President', optionId: B }, { position: 'President', optionId: OTHER_ELECTION }, { position: 'Secretary', optionId: C }], { President: 2 })).toMatch(/no more than 2/i);
+  });
   it('rejects an option from another election', () => {
     expect(validateChoices(opts, [{ position: 'President', optionId: OTHER_ELECTION }, { position: 'Secretary', optionId: C }])).toMatch(/does not belong/i);
   });

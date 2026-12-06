@@ -4,6 +4,10 @@ import { ResultsView } from '@/components/ResultsView';
 import { requireElectionPage } from '@/lib/authz';
 import { loadResultsForViewer, resultsPayloadHash } from '@/lib/results';
 import { HelpTip } from '@/components/HelpTip';
+import { TieManagement } from '@/components/TieManagement';
+import { getDb } from '@/lib/db/client';
+import { runoffRounds, tieResolutions } from '@/lib/db/schema';
+import { eq } from 'drizzle-orm';
 
 export const metadata = { title: 'Results' };
 export const dynamic = 'force-dynamic';
@@ -26,11 +30,17 @@ export default async function ResultsTab({ params }: { params: Promise<{ id: str
     );
   }
 
+  const [resolutions, rounds] = await Promise.all([
+    getDb().select().from(tieResolutions).where(eq(tieResolutions.electionId, id)),
+    getDb().select().from(runoffRounds).where(eq(runoffRounds.electionId, id)).orderBy(runoffRounds.roundNumber),
+  ]);
+
   return (
     <div className="space-y-6">
       {election.status === 'open' && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Live view: voting is still open, so these numbers are not final.</p>}
-      <div className="flex items-center gap-2"><h2 className="text-lg font-bold">Results</h2><HelpTip label="Results and outcome">While voting remains open, leaders are provisional. A published result is final; tied top options are marked as tied and no single winner is declared.</HelpTip></div>
+      <div className="flex items-center gap-2"><h2 className="text-lg font-bold">Results</h2><HelpTip label="Results and outcome">While voting remains open, leaders are provisional. A tie at the available-seat cutoff does not produce a winner; assigned election managers can record a permitted resolution or run a separate runoff, then publish that position’s outcome.</HelpTip></div>
       <ResultsView results={res.results} published={election.status === 'published'} />
+      <TieManagement election={election} results={res.results} resolutions={resolutions} rounds={rounds} />
       <ExportResults electionId={id} />
       <ResultsImageExport title={res.election.title} results={res.results} hash={resultsPayloadHash(id, res.results)} orgName={res.election.brandingOrgName} />
     </div>

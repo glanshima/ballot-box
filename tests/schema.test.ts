@@ -11,7 +11,7 @@ describe('ballot secrecy (schema)', () => {
     }
     const cols = cfg.columns.map((c) => c.name);
     expect(cols.filter((c) => /voter|token|email/i.test(c))).toEqual([]);
-    expect(cols.sort()).toEqual(['cast_bucket', 'election_id', 'id', 'option_id', 'position']);
+    expect(cols.sort()).toEqual(['cast_bucket', 'election_id', 'id', 'option_id', 'position', 'runoff_round_id']);
   });
   it('voters does not reference ballots either', () => {
     const ballotsName = getTableConfig(ballots).name;

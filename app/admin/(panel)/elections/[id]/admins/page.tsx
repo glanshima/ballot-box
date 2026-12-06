@@ -17,9 +17,9 @@ export default async function ElectionAdminsTab({ params }: { params: Promise<{ 
 
   return (
     <section className="card max-w-xl">
-      <div className="mb-1 flex items-center gap-2"><h2 className="font-semibold">Who can manage this election</h2><HelpTip label="Election manager assignments">Assigned managers can edit draft setup and view results, but they cannot publish results or change public visibility. Access-code distribution is granted separately on the Access tab.</HelpTip></div>
+      <div className="mb-1 flex items-center gap-2"><h2 className="font-semibold">Who can manage this election</h2><HelpTip label="Election manager assignments">Assigned managers can edit draft setup, review results, resolve position ties, and publish a resolved position outcome. Election-wide publication and public visibility remain super-admin controls. Access-code distribution is granted separately on the Access tab.</HelpTip></div>
       <p className="mb-4 text-sm text-slate-700">
-        Assigned admins can edit the title, times, options, nominations, voters and invitations while it is a draft. They can view results but cannot publish, hide or change them.
+        Assigned election managers can edit draft setup and review results. They can approve and publish resolved position outcomes. The super admin still controls election-wide publication and public visibility.
       </p>
       {all.length === 0 ? <p className="text-sm text-slate-700">No admins exist yet. Create them on the Admins page.</p> : (
         <ActionForm action={setElectionAdmins.bind(null, id)} className="form-stack" submitLabel="Save assignments" submitClass="btn btn-primary sticky-bar w-full sm:w-auto">

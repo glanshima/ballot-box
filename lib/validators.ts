@@ -20,6 +20,7 @@ export const electionSchema = z
     nominationsEnabled: z.boolean(),
     nominationsCloseAt: isoDate.optional(),
     nominationPositions: z.array(z.string().trim().min(1).max(100)).max(30),
+    positionSeats: z.record(z.string().min(1).max(100), z.number().int().min(1).max(100)).default({}),
     requirePurchaseEvidence: z.boolean(),
     nominationInstructions: optText(2000),
     nominationMode: z.enum(['self', 'member']),
@@ -31,6 +32,7 @@ export const electionSchema = z
   })
   .strict()
   .refine((v) => v.closesAt > v.opensAt, { message: 'Closing time must be after the opening time.', path: ['closesAt'] })
+  .refine((v) => Object.keys(v.positionSeats).every((position) => v.nominationPositions.includes(position)), { message: 'Seat counts must match the selected positions.', path: ['positionSeats'] })
   .refine((v) => v.minNominators <= v.maxNominators, {
     message: 'Minimum nominators cannot exceed the maximum.',
     path: ['minNominators'],
@@ -69,7 +71,7 @@ export const passwordSchema = z.string().min(12, 'Password must be at least 12 c
 export const choiceSchema = z.object({ position: z.string().max(200).nullable(), optionId: z.string().uuid().nullable() }).strict();
 
 export const voteSchema = z
-  .object({ token: z.string().min(20).max(100), choices: z.array(choiceSchema).min(1).max(100) })
+  .object({ token: z.string().min(20).max(100), choices: z.array(choiceSchema).min(1).max(3000) })
   .strict();
 
 export const nominationSchema = z

@@ -10,7 +10,7 @@ export type VoterState =
   | {
       status: 'ok';
       voterId: string;
-      election: { id: string; title: string; description: string | null; type: 'candidate' | 'poll'; closesAt: Date };
+      election: { id: string; title: string; description: string | null; type: 'candidate' | 'poll'; closesAt: Date; positionSeats: Record<string, number> };
       options: Option[];
     };
 
@@ -37,6 +37,7 @@ export async function lookupByRef(ref: VoterRef): Promise<VoterState> {
       status: elections.status,
       opensAt: elections.opensAt,
       closesAt: elections.closesAt,
+      positionSeats: elections.positionSeats,
       now: sql<string>`now()`,
     })
     .from(voters)
@@ -62,6 +63,7 @@ export async function lookupByRef(ref: VoterRef): Promise<VoterState> {
       description: row.description,
       type: row.type,
       closesAt: row.closesAt,
+      positionSeats: row.positionSeats,
     },
     options: await getOptions(row.electionId),
   };
@@ -74,14 +76,14 @@ export async function lookupVoter(rawToken: string): Promise<VoterState> {
 
 // ---------- ballot structure & validation (pure) ----------
 
-export type BallotGroup<T> = { position: string | null; options: T[] };
+export type BallotGroup<T> = { position: string | null; options: T[]; seats: number };
 
 /** Group options by position, preserving order of first appearance. Polls = one group (position null). */
-export function groupOptions<T extends { position: string | null }>(opts: T[]): BallotGroup<T>[] {
+export function groupOptions<T extends { position: string | null }>(opts: T[], positionSeats: Record<string, number> = {}): BallotGroup<T>[] {
   const map = new Map<string, BallotGroup<T>>();
   for (const o of opts) {
     const key = o.position ?? '';
-    if (!map.has(key)) map.set(key, { position: o.position ?? null, options: [] });
+    if (!map.has(key)) map.set(key, { position: o.position ?? null, options: [], seats: Math.max(1, positionSeats[key] ?? 1) });
     map.get(key)!.options.push(o);
   }
   return [...map.values()];
@@ -92,22 +94,29 @@ export function groupOptions<T extends { position: string | null }>(opts: T[]): 
  * exactly one entry (an option or an explicit abstain) per position, and every
  * chosen option belongs to this election AND to that position.
  */
-export function validateChoices(opts: { id: string; position: string | null }[], choices: Choice[]): string | null {
+export function validateChoices(opts: { id: string; position: string | null }[], choices: Choice[], positionSeats: Record<string, number> = {}): string | null {
   const byId = new Map(opts.map((o) => [o.id, o]));
   const positions = new Set(opts.map((o) => o.position ?? ''));
-  const seen = new Set<string>();
+  const byPosition = new Map<string, Choice[]>();
   for (const c of choices) {
     const key = c.position ?? '';
     if (!positions.has(key)) return 'Unknown position.';
-    if (seen.has(key)) return 'More than one choice for a position.';
-    seen.add(key);
+    const list = byPosition.get(key) ?? [];
+    list.push(c); byPosition.set(key, list);
     if (c.optionId !== null) {
       const o = byId.get(c.optionId);
       if (!o) return 'Option does not belong to this election.';
       if ((o.position ?? '') !== key) return 'Option does not belong to this position.';
     }
   }
-  if (seen.size !== positions.size) return 'Every position needs a choice or an explicit abstain.';
+  if (byPosition.size !== positions.size) return 'Choose at least one candidate or abstain for every position.';
+  for (const [position, list] of byPosition) {
+    const seats = Math.max(1, positionSeats[position] ?? 1);
+    if (list.length > seats) return seats === 1 ? 'More than one choice for a position.' : `Choose no more than ${seats} candidate(s) for ${position || 'this poll'}.`;
+    if (list.some((choice) => choice.optionId === null) && (list.length !== 1 || list[0]?.optionId !== null)) return 'Abstain cannot be combined with a candidate choice.';
+    const ids = list.flatMap((c) => c.optionId ? [c.optionId] : []);
+    if (new Set(ids).size !== ids.length) return 'A candidate cannot be selected more than once.';
+  }
   return null;
 }
 
@@ -139,7 +148,7 @@ export const castVoteForVoter = (voterId: string, choices: Choice[]) => castVote
 export async function castVoteFor(ref: VoterRef, choices: Choice[]): Promise<CastResult> {
   const state = await lookupByRef(ref);
   if (state.status !== 'ok') return { ok: false, code: state.status };
-  if (validateChoices(state.options, choices) !== null) return { ok: false, code: 'invalid_choice' };
+  if (validateChoices(state.options, choices, state.election.positionSeats) !== null) return { ok: false, code: 'invalid_choice' };
   const byToken = 'tokenHash' in ref;
   const match = byToken ? sql`v.token_hash = ${ref.tokenHash}` : sql`v.id = ${ref.voterId}`;
   const notExpired = byToken ? sql`AND v.token_expires_at > now()` : sql``;

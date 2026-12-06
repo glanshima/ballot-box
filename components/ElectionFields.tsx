@@ -54,6 +54,11 @@ export function ElectionFields({ election, mode = 'full', canSetLive }: {
         </div>
       </div>
 
+      {type === 'candidate' && <fieldset className="space-y-4 rounded-lg border border-slate-200 p-4" disabled={locked}>
+        <legend className="px-1 text-sm font-semibold">Positions and seats</legend>
+        <PositionsPicker initialPositions={election?.nominationPositions ?? []} initialSeats={election?.positionSeats ?? {}} />
+      </fieldset>}
+
       <fieldset className="space-y-4 rounded-lg border border-slate-200 p-4" disabled={locked}>
         <legend className="px-1 text-sm font-semibold">Public form</legend>
         <HelpTip label="Public forms">The public form can collect candidate nominations or poll suggestions until the configured deadline. Candidate nominations may use self-submission or verified-member nominators.</HelpTip>
@@ -62,7 +67,6 @@ export function ElectionFields({ election, mode = 'full', canSetLive }: {
           Accept nominations or poll suggestions while the election is a draft
         </label>
         <div hidden={!nominationsEnabled}><DateTimeField name="nominationsCloseAt" label="Nominations close (optional)" defaultValue={iso(election?.nominationsCloseAt)} /></div>
-        <div hidden={!nominationsEnabled || type !== 'candidate'}><PositionsPicker initialPositions={election?.nominationPositions ?? []} /></div>
         {nominationsEnabled && <div>
           <label htmlFor="nominationMode" className="label">Who can nominate?</label>
           <select id="nominationMode" name="nominationMode" className="input" value={nominationMode} onChange={(event) => setNominationMode(event.target.value as 'self' | 'member')}>

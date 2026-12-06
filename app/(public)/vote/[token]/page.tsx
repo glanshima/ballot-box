@@ -65,8 +65,9 @@ export default async function VotePage({ params }: { params: Promise<{ token: st
     if (gate === 'geo') return <main className="mx-auto max-w-md px-4 py-10"><VoterHeader title={state.election.title} {...branding} /><GeofenceGate electionId={election.id} venueName={election.venueName} /></main>;
   }
 
-  const groups = groupOptions(state.options).map((g) => ({
+  const groups = groupOptions(state.options, state.election.positionSeats).map((g) => ({
     position: g.position,
+    seats: g.seats,
     options: g.options.map((o) => ({ id: o.id, label: o.label, description: o.description, imageUrl: o.imageUrl })),
   }));
   const branding: VoterBranding | undefined = election ? { brandingMode: election.brandingMode, logoLayout: election.brandingLogoLayout, bannerUrl: election.brandingBannerUrl, leftLogoUrl: election.brandingLeftLogoUrl, rightLogoUrl: election.brandingRightLogoUrl, orgName: election.brandingOrgName, orgAddress: election.brandingOrgAddress, orgPhone: election.brandingOrgPhone, orgEmail: election.brandingOrgEmail, orgWebsite: election.brandingOrgWebsite } : undefined;

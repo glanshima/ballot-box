@@ -87,7 +87,7 @@ export default async function SharedVotePage({ params }: { params: Promise<{ tok
     if (gate === 'scan') return <Notice election={{ ...branding, title: election.title }} title="Scan the venue code" body="Scan the code on the venue screen to continue." />;
     const state = await lookupByRef({ voterId: session.voterId });
     if (state.status === 'ok') {
-      const groups = groupOptions(state.options).map((g) => ({ position: g.position, options: g.options.map((o) => ({ id: o.id, label: o.label, description: o.description, imageUrl: o.imageUrl })) }));
+      const groups = groupOptions(state.options, state.election.positionSeats).map((g) => ({ position: g.position, seats: g.seats, options: g.options.map((o) => ({ id: o.id, label: o.label, description: o.description, imageUrl: o.imageUrl })) }));
       return <BallotForm claim title={state.election.title} description={state.election.description} groups={groups} branding={branding} closesAt={election.closesAt.toISOString()} />;
     }
     if (state.status === 'voted') return <Notice election={{ ...branding, title: election.title }} title="Already voted" body="Your vote has been recorded. Thank you." />;

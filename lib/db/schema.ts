@@ -67,6 +67,8 @@ export const elections = pgTable('elections', {
   nominationsEnabled: boolean('nominations_enabled').notNull().default(false),
   nominationsCloseAt: timestamp('nominations_close_at', { withTimezone: true }),
   nominationPositions: text('nomination_positions').array().notNull().default([]),
+  /** Number of available seats for each candidate position; immutable after launch. */
+  positionSeats: jsonb('position_seats').$type<Record<string, number>>().notNull().default({}),
   requirePurchaseEvidence: boolean('require_purchase_evidence').notNull().default(false),
   nominationInstructions: text('nomination_instructions'),
   brandingMode: text('branding_mode', { enum: ['none', 'banner', 'logos', 'letterhead'] }).notNull().default('none'),
@@ -256,12 +258,76 @@ export const ballots = pgTable(
     electionId: uuid('election_id')
       .notNull()
       .references(() => elections.id, { onDelete: 'cascade' }),
+    /** Null for the original election; set for a separately tallied runoff round. */
+    runoffRoundId: uuid('runoff_round_id').references(() => runoffRounds.id, { onDelete: 'cascade' }),
     optionId: uuid('option_id').references(() => options.id, { onDelete: 'cascade' }),
     position: text('position'),
     castBucket: timestamp('cast_bucket', { withTimezone: true }),
   },
-  (t) => [index('ballots_election_idx').on(t.electionId)],
+  (t) => [index('ballots_election_idx').on(t.electionId), index('ballots_runoff_round_idx').on(t.runoffRoundId)],
 );
+
+/** Auditable position tie-resolution lifecycle. Ballot rows never reference this record. */
+export const tieResolutions = pgTable('tie_resolutions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  electionId: uuid('election_id').notNull().references(() => elections.id, { onDelete: 'cascade' }),
+  position: text('position').notNull(),
+  seats: integer('seats').notNull().default(1),
+  status: text('status', { enum: ['pending', 'runoff', 'resolved', 'vacant', 'unresolved'] }).notNull().default('pending'),
+  resolutionMethod: text('resolution_method', { enum: ['runoff', 'constitution', 'manual', 'vacant'] }),
+  tiedOptionIds: jsonb('tied_option_ids').$type<string[]>().notNull(),
+  fixedWinnerOptionIds: jsonb('fixed_winner_option_ids').$type<string[]>().notNull().default([]),
+  winnerOptionIds: jsonb('winner_option_ids').$type<string[]>().notNull().default([]),
+  reason: text('reason'),
+  createdBy: text('created_by').notNull(),
+  approvedBy: text('approved_by'),
+  approvedAt: timestamp('approved_at', { withTimezone: true }),
+  publishedBy: text('published_by'),
+  publishedAt: timestamp('published_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  check('tie_resolutions_status_check', sql`${t.status} IN ('pending','runoff','resolved','vacant','unresolved')`),
+  check('tie_resolutions_method_check', sql`${t.resolutionMethod} IS NULL OR ${t.resolutionMethod} IN ('runoff','constitution','manual','vacant')`),
+  check('tie_resolutions_seats_check', sql`${t.seats} BETWEEN 1 AND 100`),
+  index('tie_resolutions_election_idx').on(t.electionId),
+  uniqueIndex('tie_resolutions_active_position_uq').on(t.electionId, t.position).where(sql`${t.status} IN ('pending','runoff')`),
+]);
+
+/** Separate runoff schedule and electorate policy for a tied position. */
+export const runoffRounds = pgTable('runoff_rounds', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  tieResolutionId: uuid('tie_resolution_id').notNull().references(() => tieResolutions.id, { onDelete: 'cascade' }),
+  electionId: uuid('election_id').notNull().references(() => elections.id, { onDelete: 'cascade' }),
+  roundNumber: integer('round_number').notNull(),
+  eligibility: text('eligibility', { enum: ['original_nonvoters', 'all_voters'] }).notNull(),
+  opensAt: timestamp('opens_at', { withTimezone: true }).notNull(),
+  closesAt: timestamp('closes_at', { withTimezone: true }).notNull(),
+  instructions: text('instructions'),
+  eligibleVoterCount: integer('eligible_voter_count').notNull(),
+  status: text('status', { enum: ['scheduled', 'open', 'closed', 'cancelled'] }).notNull().default('scheduled'),
+  createdBy: text('created_by').notNull(),
+  closedBy: text('closed_by'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  check('runoff_round_eligibility_check', sql`${t.eligibility} IN ('original_nonvoters','all_voters')`),
+  check('runoff_round_status_check', sql`${t.status} IN ('scheduled','open','closed','cancelled')`),
+  check('runoff_round_schedule_check', sql`${t.closesAt} > ${t.opensAt}`),
+  check('runoff_round_count_check', sql`${t.eligibleVoterCount} > 0`),
+  check('runoff_round_number_check', sql`${t.roundNumber} > 0`),
+  unique('runoff_round_number_uq').on(t.tieResolutionId, t.roundNumber), index('runoff_round_election_idx').on(t.electionId),
+]);
+
+/** Frozen electorate and one-vote-per-round participation. No ballot foreign key points here. */
+export const runoffParticipants = pgTable('runoff_participants', {
+  runoffRoundId: uuid('runoff_round_id').notNull().references(() => runoffRounds.id, { onDelete: 'cascade' }),
+  voterId: uuid('voter_id').notNull().references(() => voters.id, { onDelete: 'cascade' }),
+  tokenHash: text('token_hash').notNull().unique(),
+  tokenEnc: text('token_enc').notNull(),
+  hasVoted: boolean('has_voted').notNull().default(false),
+  votedAt: timestamp('voted_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.runoffRoundId, t.voterId] }), index('runoff_participants_token_idx').on(t.tokenHash)]);
 
 export const auditLog = pgTable('audit_log', {
   id: uuid('id').primaryKey().defaultRandom(),
@@ -600,6 +666,8 @@ export const presenceOverrides = pgTable('presence_overrides', {
 
 export type Admin = typeof admins.$inferSelect;
 export type Election = typeof elections.$inferSelect;
+export type TieResolution = typeof tieResolutions.$inferSelect;
+export type RunoffRound = typeof runoffRounds.$inferSelect;
 export type Option = typeof options.$inferSelect;
 export type Nomination = typeof nominations.$inferSelect;
 export type Voter = typeof voters.$inferSelect;
