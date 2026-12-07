@@ -19,7 +19,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     if (!round) return new Response('Not found', { status: 404 });
     if (round.status === 'cancelled') return new Response('Not found', { status: 404 });
     const rows = await getDb().select({ tokenEnc: runoffParticipants.tokenEnc, name: voters.name, email: voters.email, phone: voters.phone }).from(runoffParticipants)
-      .innerJoin(voters, eq(voters.id, runoffParticipants.voterId)).where(eq(runoffParticipants.runoffRoundId, round.id));
+      .innerJoin(voters, eq(voters.id, runoffParticipants.voterId)).where(and(eq(runoffParticipants.runoffRoundId, round.id), eq(runoffParticipants.hasVoted, false)));
     const csv = toCsv([['name', 'email', 'phone', 'runoff_link'], ...rows.map((row) => [row.name, row.email, row.phone, `${appUrl()}/vote/runoff/${decrypt(row.tokenEnc)}`])]);
     await logAudit({ actor: user.email, action: 'tie.runoff.links_export', electionId: id, meta: { runoffRoundId: round.id, linkCount: rows.length } });
     return new NextResponse(csv, { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="runoff-round-${round.number}-links.csv"`, 'Cache-Control': 'no-store' } });

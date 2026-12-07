@@ -2,13 +2,16 @@
 
 import { useState } from 'react';
 import { ShareLinkButton } from './ShareLinkButton';
+import { toCsv } from '@/lib/csv';
 
-type Invitation = { name: string; email: string | null; phone: string | null; link: string };
+type Invitation = { voterId: string; name: string; email: string | null; phone: string | null; hasVoted: boolean; link: string | null };
 
 export function RunoffInvitationShares({ electionId, roundId, roundNumber }: { electionId: string; roundId: string; roundNumber: number }) {
   const [invitations, setInvitations] = useState<Invitation[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [scope, setScope] = useState<'unvoted' | 'all' | 'voted'>('unvoted');
+  const [selected, setSelected] = useState<string[]>([]);
 
   async function loadInvitations() {
     setLoading(true);
@@ -18,11 +21,34 @@ export function RunoffInvitationShares({ electionId, roundId, roundNumber }: { e
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Could not load invitation links.');
       setInvitations(data.invitations as Invitation[]);
+      setSelected([]);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not load invitation links.');
     } finally {
       setLoading(false);
     }
+  }
+
+  function downloadSelected() {
+    if (!invitations) return;
+    const chosen = invitations.filter((invite) => selected.includes(invite.voterId) && !invite.hasVoted && invite.link);
+    if (!chosen.length) return;
+    const csv = toCsv([
+      ['name', 'email', 'phone', 'voted', 'runoff_link'],
+      ...chosen.map((invite) => [invite.name, invite.email, invite.phone, invite.hasVoted ? 'yes' : 'no', invite.link]),
+    ]);
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `runoff-round-${roundNumber}-selected-links.csv`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function selectAllUnvoted() {
+    if (!invitations) return;
+    setSelected(invitations.filter((invite) => !invite.hasVoted).map((invite) => invite.voterId));
+    setScope('unvoted');
   }
 
   if (!invitations) return <div className="mt-3">
@@ -34,25 +60,35 @@ export function RunoffInvitationShares({ electionId, roundId, roundNumber }: { e
 
   return <section className="mt-3 space-y-3" aria-label={`Share runoff round ${roundNumber} invitations`}>
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <p className="text-sm text-slate-700">Share each voter’s personal link. Email, SMS and WhatsApp open a message for you to send.</p>
+      <p className="text-sm text-slate-700">Each voter has a personal link. Share links individually; don’t post a list of personal links in a group.</p>
       <button type="button" className="btn btn-secondary btn-sm" onClick={() => setInvitations(null)}>Hide links</button>
     </div>
-    {invitations.length === 0 ? <p className="text-sm text-slate-600">No eligible voter links are available.</p> : <ul className="space-y-3">
-      {invitations.map((invite) => {
+    {invitations.length === 0 ? <p className="text-sm text-slate-600">No eligible voter links are available.</p> : <>
+      <div className="flex flex-wrap items-end gap-3 rounded-lg border border-slate-200 p-3">
+        <label className="min-w-40 flex-1"><span className="label">Show</span><select className="input" value={scope} onChange={(event) => setScope(event.target.value as typeof scope)}><option value="unvoted">Not yet voted</option><option value="all">All eligible voters</option><option value="voted">Already voted</option></select></label>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={selectAllUnvoted}>Select all not yet voted</button>
+        <button type="button" className="btn btn-primary btn-sm" disabled={!selected.length} onClick={downloadSelected}>Download selected links ({selected.length})</button>
+      </div>
+      <p className="text-sm text-slate-600">Bulk download contains personal links for one-to-one delivery. It does not send messages.</p>
+      {invitations.filter((invite) => scope === 'all' || (scope === 'voted' ? invite.hasVoted : !invite.hasVoted)).length === 0
+        ? <p className="text-sm text-slate-600">No voters match this filter.</p>
+        : <ul className="space-y-3">
+      {invitations.filter((invite) => scope === 'all' || (scope === 'voted' ? invite.hasVoted : !invite.hasVoted)).map((invite) => {
         const message = `You are invited to vote in runoff round ${roundNumber}. Use your personal voting link:`;
         const sharedText = `${message}\n${invite.link}`;
         return <li key={invite.link} className="rounded-lg border border-slate-200 p-3">
-          <div className="mb-2"><strong>{invite.name}</strong><span className="ml-2 text-sm text-slate-600">{invite.email ?? invite.phone ?? 'No contact details'}</span></div>
-          <div className="flex flex-wrap gap-2">
+          <label className="mb-2 flex min-h-11 items-center gap-3"><input type="checkbox" className="h-5 w-5 accent-indigo-700" checked={selected.includes(invite.voterId)} disabled={invite.hasVoted} onChange={(event) => setSelected((current) => event.target.checked ? [...new Set([...current, invite.voterId])] : current.filter((id) => id !== invite.voterId))} /><span><strong>{invite.name}</strong><span className="ml-2 text-sm text-slate-600">{invite.email ?? invite.phone ?? 'No contact details'} · {invite.hasVoted ? 'Voted' : 'Not voted'}</span></span></label>
+          {invite.hasVoted || !invite.link ? <p className="text-sm text-slate-600">This voter has already voted; their link is not available to share again.</p> : <div className="flex flex-wrap gap-2">
             <ShareLinkButton url={invite.link} title={`Runoff round ${roundNumber}`} message={message} />
             {invite.phone && <>
               <a className="btn btn-secondary btn-sm" target="_blank" rel="noreferrer" href={`https://wa.me/${invite.phone.replace(/\D/g, '')}?text=${encodeURIComponent(sharedText)}`}>WhatsApp</a>
               <a className="btn btn-secondary btn-sm" href={`sms:${invite.phone}?body=${encodeURIComponent(sharedText)}`}>SMS</a>
             </>}
             {invite.email && <a className="btn btn-secondary btn-sm" href={`mailto:${invite.email}?subject=${encodeURIComponent(`Runoff round ${roundNumber} voting link`)}&body=${encodeURIComponent(sharedText)}`}>Email</a>}
-          </div>
+          </div>}
         </li>;
       })}
     </ul>}
+    </>}
   </section>;
 }

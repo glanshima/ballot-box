@@ -49,6 +49,7 @@ export default async function ResultsTab({ params }: { params: Promise<{ id: str
         <LiveResultsRefresh />
       </div>}
       <div className="flex items-center gap-2"><h2 className="text-lg font-bold">Results</h2><HelpTip label="Results and outcome">While voting remains open, leaders are provisional. A tie at the available-seat cutoff does not produce a winner; assigned election managers can record a permitted resolution or run a separate runoff, then publish that position’s outcome.</HelpTip></div>
+      {resolutions.some((resolution) => resolution.resolutionMethod === 'runoff') && <p className="rounded-lg border border-indigo-200 bg-indigo-50 p-3 text-sm text-indigo-950">The totals below are from the original election. Runoff round totals are listed separately under Tie resolution.</p>}
       <ResultsView results={res.results} published={election.status === 'published'} />
       <TieManagement election={election} results={res.results} resolutions={resolutions} rounds={rounds} />
       <ExportResults electionId={id} />

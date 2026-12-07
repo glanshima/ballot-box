@@ -161,7 +161,8 @@ async function deliverOne(row: OutboxRow, summary: DrainSummary): Promise<'ok' |
   const db = getDb();
   const [e] = await db.select().from(elections).where(eq(elections.id, row.electionId)).limit(1);
   const [v] = row.voterId ? await db.select().from(voters).where(eq(voters.id, row.voterId)).limit(1) : [];
-  if (!e || !v || (v.hasVoted && row.type !== 'blind_code') || e.status === 'closed' || e.status === 'published') {
+  const dbNow = rowsOf<{ now: string }>(await db.execute(sql`SELECT now() AS now`))[0]?.now;
+  if (!e || !v || (v.hasVoted && row.type !== 'blind_code') || e.status === 'closed' || e.status === 'published' || !dbNow || new Date(dbNow) >= e.closesAt) {
     await db.update(messageOutbox).set({ status: 'expired' }).where(eq(messageOutbox.id, row.id));
     return 'ok';
   }

@@ -1,9 +1,9 @@
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 import { toCsv } from '@/lib/csv';
 import { logAudit } from '@/lib/audit';
 import { electionFor, getAdminUser } from '@/lib/authz';
-import { getDb } from '@/lib/db/client';
+import { getDb, rowsOf } from '@/lib/db/client';
 import { voters } from '@/lib/db/schema';
 import { issueToken } from '@/lib/invitations';
 
@@ -24,6 +24,10 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
   if (!election) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   if (election.status !== 'draft' && election.status !== 'open') {
     return NextResponse.json({ error: 'Voting is no longer open for this election.' }, { status: 409 });
+  }
+  const dbNow = rowsOf<{ now: string }>(await getDb().execute(sql`SELECT now() AS now`))[0]?.now;
+  if (!dbNow || new Date(dbNow) >= election.closesAt) {
+    return NextResponse.json({ error: 'The scheduled voting window has ended. No new voting links can be issued.' }, { status: 409 });
   }
 
   const form = await request.formData().catch(() => null);

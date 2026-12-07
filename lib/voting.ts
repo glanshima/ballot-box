@@ -71,7 +71,10 @@ export async function lookupByRef(ref: VoterRef): Promise<VoterState> {
   const now = new Date(row.now);
   if (row.hasVoted) return { status: 'voted' };
   // The personal-token expiry only applies to the personal path; a claim session has its own TTL.
-  if ('tokenHash' in ref && (!row.expiresAt || row.expiresAt <= now)) return { status: 'expired' };
+  // Election schedule is authoritative: when an open election's close time was extended,
+  // an older expiry timestamp must not make its still-current (unrotated) link expire early.
+  const tokenExpiresAt = row.expiresAt && row.expiresAt < row.closesAt ? row.closesAt : row.expiresAt;
+  if ('tokenHash' in ref && (!tokenExpiresAt || tokenExpiresAt <= now)) return { status: 'expired' };
   if (row.status === 'closed' || row.status === 'published' || now >= row.closesAt) return { status: 'closed' };
   if (row.status !== 'open' || now < row.opensAt) return {
     status: 'not_open',

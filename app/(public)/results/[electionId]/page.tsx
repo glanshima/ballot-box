@@ -6,6 +6,7 @@ import { VoterHeader } from '@/components/VoterHeader';
 import { isUuid } from '@/lib/db/queries';
 import { loadResultsForViewer, resultsPayloadHash } from '@/lib/results';
 import { getElection } from '@/lib/db/queries';
+import { PublicRunoffResults } from '@/components/PublicRunoffResults';
 
 // Published results are immutable, so cache the page (ISR). publishElection()
 // calls revalidatePath() so a previously cached "not available" page is replaced.
@@ -38,6 +39,7 @@ export default async function PublicResults({ params, searchParams }: { params: 
         orgWebsite={res.election.brandingOrgWebsite}
       />
       <ResultsView results={res.results} published viewer="public" />
+      <PublicRunoffResults electionId={electionId} />
       <div className="mt-6">
         <ResultsImageExport
           title={res.election.title}

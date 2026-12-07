@@ -16,8 +16,10 @@ import { checkLimitClosed } from '@/lib/ratelimit';
 // is exported from the invitations page instead.
 const refresh = (id: string) => revalidatePath(`/admin/elections/${id}`, 'layout');
 
-function assertInvitable(e: Election) {
+async function assertInvitable(e: Election) {
   if (e.status !== 'draft' && e.status !== 'open') throw new AppError('Invitations can only be sent before voting closes.');
+  const now = rowsOf<{ now: string }>(await getDb().execute(sql`SELECT now() AS now`))[0]?.now;
+  if (!now || new Date(now) >= e.closesAt) throw new AppError('The scheduled voting window has ended. No new voting links can be issued.');
 }
 
 /** Next idempotency round for a voter+type, so a deliberate re-send is a new logical message but a double-click is not. */
@@ -37,7 +39,7 @@ async function nextRound(electionId: string, voterIds: string[], type: string): 
 export async function sendInvitations(electionId: string, _p: ActionState, _fd: FormData) {
   return run(async () => {
     const { user, election } = await requireElectionAction(electionId);
-    assertInvitable(election);
+    await assertInvitable(election);
     if (!(await checkLimitClosed('emailSend', user.email))) throw new AppError('Too many send requests. Please wait a few minutes.');
     const avail = availableChannels();
     if (!(election.deliveryChannels as string[]).every((c) => avail.includes(c as never))) {
@@ -61,7 +63,7 @@ export async function sendInvitations(electionId: string, _p: ActionState, _fd: 
 export async function resendInvitation(electionId: string, voterId: string, _p: ActionState, _fd: FormData) {
   return run(async () => {
     const { user, election } = await requireElectionAction(electionId);
-    assertInvitable(election);
+    await assertInvitable(election);
     if (!(await checkLimitClosed('emailSend', user.email))) throw new AppError('Too many send requests. Please wait a few minutes.');
     if (!isUuid(voterId)) throw new AppError('Voter not found.');
     const [v] = await getDb()
@@ -85,7 +87,7 @@ export async function resendInvitation(electionId: string, voterId: string, _p: 
 export async function sendNextBatch(electionId: string, _p: ActionState, _fd: FormData) {
   return run(async () => {
     const { election } = await requireElectionAction(electionId);
-    assertInvitable(election);
+    await assertInvitable(election);
     const d = await drainOutbox({ electionId, batch: 20 });
     refresh(electionId);
     const hit = d.quotaHit.length ? ` Daily limit reached on ${d.quotaHit.join(', ')}; resumes tomorrow.` : '';

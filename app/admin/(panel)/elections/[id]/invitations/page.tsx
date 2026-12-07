@@ -1,11 +1,11 @@
 
-import { and, asc, eq, ilike, or } from 'drizzle-orm';
+import { and, asc, eq, ilike, or, sql } from 'drizzle-orm';
 import { ActionForm } from '@/components/ActionForm';
 import { StatusBadge } from '@/components/StatusBadge';
 import { resendInvitation, sendInvitations } from '@/lib/actions/invitations';
 import { SendingPanel } from '@/components/SendingPanel';
 import { requireElectionPage } from '@/lib/authz';
-import { getDb } from '@/lib/db/client';
+import { getDb, rowsOf } from '@/lib/db/client';
 import { voters } from '@/lib/db/schema';
 import { outboxStats } from '@/lib/messaging/outbox';
 import { HelpTip } from '@/components/HelpTip';
@@ -23,7 +23,9 @@ export default async function InvitationsTab({ params, searchParams }: { params:
   else if (['pending', 'sent', 'failed', 'exported'].includes(status)) conditions.push(eq(voters.inviteStatus, status as 'pending' | 'sent' | 'failed' | 'exported'));
   const list = await getDb().select().from(voters).where(and(...conditions)).orderBy(asc(voters.email));
   const summary = await getDb().select({ inviteStatus: voters.inviteStatus, hasVoted: voters.hasVoted }).from(voters).where(eq(voters.electionId, id));
-  const can = election.status === 'draft' || election.status === 'open';
+  const dbNow = rowsOf<{ now: string }>(await getDb().execute(sql`SELECT now() AS now`))[0]?.now;
+  const windowEnded = !dbNow || new Date(dbNow) >= election.closesAt;
+  const can = (election.status === 'draft' || election.status === 'open') && !windowEnded;
   const count = (s: string) => summary.filter((v) => v.inviteStatus === s && !v.hasVoted).length;
   const waiting = count('pending') + count('failed');
 
@@ -43,7 +45,7 @@ export default async function InvitationsTab({ params, searchParams }: { params:
 
       {!can ? (
         <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
-          Invitations can only be sent before voting closes.
+          {windowEnded ? 'The scheduled voting window has ended. New invitations and links cannot be issued.' : 'Invitations can only be sent before voting closes.'}
         </p>
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
