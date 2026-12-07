@@ -154,7 +154,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       .orderBy(desc(nominations.createdAt));
     const selfNominations: SelfNominationExport[] = rows.map((n) => ({
       fullName: n.fullName,
-      email: n.email,
+      email: n.email ?? '',
       phone: n.phone,
       position: n.position,
       status: n.status,

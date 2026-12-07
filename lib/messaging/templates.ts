@@ -1,4 +1,5 @@
 import type { Channel } from './types';
+import { renderElectionEmailBranding, type ElectionEmailBranding } from '@/lib/email-branding';
 
 /** Fixed templates only: managers can never send free-text bodies. */
 export type TemplateKey = 'invitation' | 'reminder' | 'otp' | 'access_code_notice' | 'blind_code';
@@ -6,7 +7,7 @@ export const TEMPLATE_KEYS: TemplateKey[] = ['invitation', 'reminder', 'otp', 'a
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-export type Vars = { name?: string; electionTitle: string; link?: string; code?: string; closes?: string; minutes?: string };
+export type Vars = { name?: string; electionTitle: string; link?: string; code?: string; closes?: string; minutes?: string; branding?: ElectionEmailBranding };
 
 export type Rendered = { subject?: string; text: string; html?: string; whatsappVars: Record<string, string> };
 
@@ -57,7 +58,8 @@ export function renderTemplate(key: TemplateKey, channel: Channel, v: Vars): Ren
   const text = channel === 'email' ? [hello, ...lines.filter(Boolean)].join('\n\n') + '\n' : sms;
   const html =
     channel === 'email'
-      ? `<p>${esc(hello)}</p>` + lines.filter(Boolean).map((l) => `<p>${esc(l).replace(/\n/g, '<br>')}</p>`).join('')
+      ? `<div style="max-width:600px;margin:0 auto;padding:24px;font-family:Arial,sans-serif;color:#0f172a;">${v.branding ? renderElectionEmailBranding(v.branding) : ''}` +
+        `<p>${esc(hello)}</p>` + lines.filter(Boolean).map((l) => `<p>${esc(l).replace(/\n/g, '<br>')}</p>`).join('') + '</div>'
       : undefined;
   return { subject: channel === 'email' ? subject : undefined, text, html, whatsappVars: wa };
 }

@@ -169,7 +169,12 @@ async function deliverOne(row: OutboxRow, summary: DrainSummary): Promise<'ok' |
   const p = row.payload as { name?: string; electionTitle: string; closes?: string };
   const key = row.type as TemplateKey;
   const channel = row.channel as Channel;
-  const vars: Parameters<typeof renderTemplate>[2] = { name: p.name, electionTitle: p.electionTitle, closes: p.closes };
+  const vars: Parameters<typeof renderTemplate>[2] = {
+    name: p.name,
+    electionTitle: p.electionTitle,
+    closes: p.closes,
+    branding: e,
+  };
 
   // Secrets are created NOW, used for this one send, and never stored in plaintext.
   if (key === 'invitation' || key === 'reminder') {

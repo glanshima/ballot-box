@@ -13,14 +13,16 @@ import { readMembershipSession } from '@/lib/membership/session';
 import { sessionMember } from '@/lib/nominations/member';
 import { eligibilityRules } from '@/lib/db/schema';
 import { asc } from 'drizzle-orm';
+import { VoterHeader, type VoterBranding } from '@/components/VoterHeader';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Nomination consent', robots: { index: false, follow: false } };
 
-function Notice({ title, body, tone = 'neutral' }: { title: string; body: string; tone?: 'neutral' | 'done' }) {
+function Notice({ title, body, tone = 'neutral', branding }: { title: string; body: string; tone?: 'neutral' | 'done'; branding?: VoterBranding & { title: string } }) {
   return (
     <main className="mx-auto max-w-md px-4 py-16">
       <div className="card text-center" role="status">
+        {branding && <VoterHeader {...branding} />}
         {tone === 'done' && (
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
             <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor" aria-hidden="true">
@@ -56,6 +58,16 @@ export default async function ConsentPage({ params, searchParams }: { params: Pr
       now: sql<string>`now()`,
       electionId: elections.id,
       electionTitle: elections.title,
+      brandingMode: elections.brandingMode,
+      brandingLogoLayout: elections.brandingLogoLayout,
+      brandingBannerUrl: elections.brandingBannerUrl,
+      brandingLeftLogoUrl: elections.brandingLeftLogoUrl,
+      brandingRightLogoUrl: elections.brandingRightLogoUrl,
+      brandingOrgName: elections.brandingOrgName,
+      brandingOrgAddress: elections.brandingOrgAddress,
+      brandingOrgPhone: elections.brandingOrgPhone,
+      brandingOrgEmail: elections.brandingOrgEmail,
+      brandingOrgWebsite: elections.brandingOrgWebsite,
       electionStatus: elections.status,
       nominationMode: elections.nominationMode,
       contestantEligibility: elections.contestantEligibility,
@@ -74,6 +86,19 @@ export default async function ConsentPage({ params, searchParams }: { params: Pr
   }
 
   const now = new Date(row.now);
+  const branding: VoterBranding & { title: string } = {
+    title: row.electionTitle,
+    brandingMode: row.brandingMode,
+    logoLayout: row.brandingLogoLayout,
+    bannerUrl: row.brandingBannerUrl,
+    leftLogoUrl: row.brandingLeftLogoUrl,
+    rightLogoUrl: row.brandingRightLogoUrl,
+    orgName: row.brandingOrgName,
+    orgAddress: row.brandingOrgAddress,
+    orgPhone: row.brandingOrgPhone,
+    orgEmail: row.brandingOrgEmail,
+    orgWebsite: row.brandingOrgWebsite,
+  };
   if (row.status === 'consent_sent' && (!row.expiresAt || row.expiresAt <= now)) {
     await db
       .update(nominees)
@@ -84,21 +109,22 @@ export default async function ConsentPage({ params, searchParams }: { params: Pr
       <Notice
         title="Link expired"
         body="This consent link has expired, so this nomination cannot go on the ballot. Contact the election organiser if you still want to stand."
+        branding={branding}
       />
     );
   }
 
   if (row.status === 'accepted') {
-    return <Notice tone="done" title="Consent already given" body={`You have accepted the nomination for ${row.electionTitle}. The organisers will add you to the ballot when it opens.`} />;
+    return <Notice tone="done" title="Consent already given" body={`You have accepted the nomination for ${row.electionTitle}. The organisers will add you to the ballot when it opens.`} branding={branding} />;
   }
   if (row.status === 'declined') {
-    return <Notice title="Nomination declined" body={`You declined the nomination for ${row.electionTitle}. You will not appear on the ballot.`} />;
+    return <Notice title="Nomination declined" body={`You declined the nomination for ${row.electionTitle}. You will not appear on the ballot.`} branding={branding} />;
   }
   if (row.status === 'expired') {
-    return <Notice title="Link expired" body="This consent link has expired, so this nomination cannot go on the ballot." />;
+    return <Notice title="Link expired" body="This consent link has expired, so this nomination cannot go on the ballot." branding={branding} />;
   }
   if (row.status !== 'consent_sent' || row.electionStatus !== 'draft' || row.nominationMode !== 'member') {
-    return <Notice title="Consent closed" body="This consent request is no longer active." />;
+    return <Notice title="Consent closed" body="This consent request is no longer active." branding={branding} />;
   }
 
   const rules = await db.select({ label: eligibilityRules.label }).from(eligibilityRules)
@@ -106,7 +132,7 @@ export default async function ConsentPage({ params, searchParams }: { params: Pr
   const eligibility = row.contestantEligibility;
   const candidateType = eligibility === 'legacy' ? 'legacy' : eligibility === 'members_only' ? 'member' : candidate;
   if (eligibility === 'members_or_external' && candidateType !== 'member' && candidateType !== 'external') {
-    return <main className="mx-auto max-w-xl px-4 py-8"><h1 className="text-2xl font-bold">Choose how you are standing</h1><p className="mt-2">{row.electionTitle}</p><div className="mt-5 grid gap-3 sm:grid-cols-2"><a className="card" href={`/consent/${token}?candidate=member`}>Registered member</a><a className="card" href={`/consent/${token}?candidate=external`}>External candidate</a></div></main>;
+    return <main className="mx-auto max-w-xl px-4 py-8"><VoterHeader {...branding} /><h1 className="text-2xl font-bold">Choose how you are standing</h1><p className="mt-2">{row.electionTitle}</p><div className="mt-5 grid gap-3 sm:grid-cols-2"><a className="card" href={`/consent/${token}?candidate=member`}>Registered member</a><a className="card" href={`/consent/${token}?candidate=external`}>External candidate</a></div></main>;
   }
   let verifiedMember = false;
   if (candidateType === 'member') {
@@ -116,6 +142,7 @@ export default async function ConsentPage({ params, searchParams }: { params: Pr
 
   return (
     <main className="mx-auto max-w-xl px-4 py-8">
+      <VoterHeader {...branding} />
       <div className="flex items-center gap-2"><h1 className="text-2xl font-bold">Consent to nomination</h1><HelpTip label="Candidate consent">Review the nomination and confirm whether you accept it. You can add a short bio that may be shown to voters if organisers approve your candidacy; consent does not itself add you to the ballot.</HelpTip></div>
       <p className="mt-1 text-slate-700">{row.electionTitle}</p>
       <p className="mt-1 text-sm text-slate-600">

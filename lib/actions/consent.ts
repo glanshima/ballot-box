@@ -68,6 +68,7 @@ async function sendOne(election: Election, nominee: Nominee, actor: string): Pro
         link,
         expiresAt,
         hours: election.consentHours,
+        branding: election,
       });
       emailSent = true;
     } catch {

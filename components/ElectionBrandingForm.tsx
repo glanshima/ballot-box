@@ -51,16 +51,16 @@ export function ElectionBrandingForm({ election }: { election: Election }) {
           <label className="label" htmlFor="brandingOrgWebsite">Website (optional)</label>
           <input className="input" id="brandingOrgWebsite" name="brandingOrgWebsite" maxLength={200} value={orgWebsite} onChange={(event) => setOrgWebsite(event.target.value)} placeholder="https://example.org" />
         </div>
-        <p className="hint sm:col-span-2">With logo branding, these details appear centered between the logos. Letterhead branding displays them centered above the election and form titles.</p>
+        <p className="hint sm:col-span-2">With one logo, it is centered; with two, they sit at the top left and right. The organization name and optional contact details are centered beneath, followed by a brand-color divider.</p>
       </div>
       <div hidden={mode !== 'logos'}>
         <label className="label" htmlFor="brandingLogoLayout">Logo placement</label>
         <select className="input" id="brandingLogoLayout" name="brandingLogoLayout" value={layout} onChange={(event) => setLayout(event.target.value as typeof layout)}>
-          <option value="left">One logo, top left</option>
-          <option value="right">One logo, top right</option>
+          <option value="left">One logo, centered</option>
+          <option value="right">One logo, centered</option>
           <option value="both">Two logos, left and right</option>
         </select>
-        <p className="hint">Choose a logo branding style above to use this placement.</p>
+        <p className="hint">Choose “Two logos, left and right” to place separate logos at both top corners. A single selected logo is centered.</p>
       </div>
       <div className="grid gap-5 lg:grid-cols-2">
         <div hidden={mode !== 'banner'}>

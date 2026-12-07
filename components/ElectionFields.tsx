@@ -67,6 +67,15 @@ export function ElectionFields({ election, mode = 'full', canSetLive }: {
           Accept nominations or poll suggestions while the election is a draft
         </label>
         <div hidden={!nominationsEnabled}><DateTimeField name="nominationsCloseAt" label="Nominations close (optional)" defaultValue={iso(election?.nominationsCloseAt)} /></div>
+        <div hidden={!nominationsEnabled || type !== 'candidate'}>
+          <label htmlFor="nomineeContactRequirement" className="label">Candidate contact required</label>
+          <select id="nomineeContactRequirement" name="nomineeContactRequirement" className="input" defaultValue={election?.nomineeContactRequirement ?? 'either'}>
+            <option value="email">Email required</option>
+            <option value="phone">Phone number required</option>
+            <option value="either">Email or phone required</option>
+          </select>
+          <p className="hint">Candidates may provide both email and phone. This rule applies to self-nominations and member-nominated candidates.</p>
+        </div>
         {nominationsEnabled && <div>
           <label htmlFor="nominationMode" className="label">Who can nominate?</label>
           <select id="nominationMode" name="nominationMode" className="input" value={nominationMode} onChange={(event) => setNominationMode(event.target.value as 'self' | 'member')}>

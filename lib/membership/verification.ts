@@ -9,6 +9,7 @@ import { channelBudget, otpReservePct, recordSent, sentToday } from '@/lib/messa
 import { remainingBudget } from '@/lib/messaging/channels';
 import type { MembershipParticipant } from './session';
 import { getEnv } from '@/lib/env';
+import { renderElectionEmailBranding } from '@/lib/email-branding';
 
 export type MembershipMethod = 'email' | 'phone' | 'membership_number';
 export type VerificationIdentity = { record: typeof membershipRecords.$inferSelect; target: string; channel: 'email' | 'sms' };
@@ -76,7 +77,7 @@ export async function startMembershipOtp(args: {
     to: identity.target,
     subject: `Your verification code for ${election.title}`,
     text: `Your Ballot Box verification code is ${code}. It expires in 10 minutes. Do not share it.`,
-    html: `<p>Your Ballot Box verification code is <strong>${code}</strong>.</p><p>It expires in 10 minutes. Do not share it.</p>`,
+    html: `<div style="max-width:600px;margin:0 auto;padding:24px;font-family:Arial,sans-serif;color:#0f172a;">${renderElectionEmailBranding(election)}<p>Your Ballot Box verification code is <strong>${code}</strong>.</p><p>It expires in 10 minutes. Do not share it.</p></div>`,
     templateKey: 'otp',
   });
   if (!sent.ok) {

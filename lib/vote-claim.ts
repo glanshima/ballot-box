@@ -131,7 +131,7 @@ export async function requestOtp(
   if (!voter) return { result: { status: 'accepted' } }; // dummy path: same shape, nothing is sent
 
   const deliver = async () => {
-    const r = renderTemplate('otp', channel, { electionTitle: election.title, code, minutes: '10' });
+    const r = renderTemplate('otp', channel, { electionTitle: election.title, code, minutes: '10', branding: election });
     const res = await sendMessage(channel, { to: id.value, subject: r.subject, text: r.text, html: r.html, templateKey: 'otp', vars: r.whatsappVars });
     if (res.ok) await recordSent(channel, true); // counted against the channel budget; no voter reference stored
   };

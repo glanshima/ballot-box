@@ -254,6 +254,9 @@ export async function saveMembershipSettings(electionId: string, _prev: ActionSt
     if (contestantEligibility !== 'legacy' && contestantVerificationMethod === 'legacy') {
       throw new AppError('Configure contestant verification before enabling a new contestant eligibility policy.');
     }
+    if (contestantEligibility === 'members_only' && contestantVerificationMethod !== 'membership_number') {
+      throw new AppError('Members-only candidates must verify their membership number. Choose “Membership number + registered phone” for contestant verification.');
+    }
     if (contestantEligibility === 'legacy' && contestantVerificationMethod !== 'legacy') {
       throw new AppError('Choose a contestant eligibility policy before enabling register-based contestant verification.');
     }

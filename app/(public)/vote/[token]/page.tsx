@@ -13,6 +13,8 @@ import { readMembershipSession } from '@/lib/membership/session';
 import { presenceState, PRESENCE_COOKIE } from '@/lib/vote-claim';
 import { BallotForm } from './BallotForm';
 import { VoterHeader, type VoterBranding } from '@/components/VoterHeader';
+import { ElectionCountdown } from '@/components/ElectionCountdown';
+import { LocalTimeWindow } from '@/components/LocalTimeWindow';
 
 export const dynamic = 'force-dynamic'; // never cached: the URL contains a secret
 export const metadata: Metadata = { title: 'Vote', robots: { index: false, follow: false } };
@@ -47,6 +49,11 @@ export default async function VotePage({ params }: { params: Promise<{ token: st
   if (!(await checkLimit('tokenPage', ip))) return <Notice kind="limited" />;
 
   const state = await lookupVoter(token);
+  if (state.status === 'not_open') {
+    const e = state.election;
+    const branding: VoterBranding = { brandingMode: e.brandingMode, logoLayout: e.brandingLogoLayout, bannerUrl: e.brandingBannerUrl, leftLogoUrl: e.brandingLeftLogoUrl, rightLogoUrl: e.brandingRightLogoUrl, orgName: e.brandingOrgName, orgAddress: e.brandingOrgAddress, orgPhone: e.brandingOrgPhone, orgEmail: e.brandingOrgEmail, orgWebsite: e.brandingOrgWebsite };
+    return <main className="mx-auto max-w-md px-4 py-10"><VoterHeader title={e.title} {...branding} /><div className="card text-center"><h1 className="text-xl font-bold">Voting has not opened yet</h1><p className="mt-2 text-slate-700">Come back to your link when voting opens between <LocalTimeWindow opensAt={e.opensAt.toISOString()} closesAt={e.closesAt.toISOString()} />.</p><ElectionCountdown className="mt-3" opensAt={e.opensAt.toISOString()} closesAt={e.closesAt.toISOString()} status="draft" /></div></main>;
+  }
   if (state.status !== 'ok') return <Notice kind={state.status} />;
 
   const election = await getElection(state.election.id);

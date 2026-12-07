@@ -92,6 +92,7 @@ export default async function MembersTab({ params, searchParams }: {
             </select>
           </div>)}
         </div>
+        <p className="hint">When contestant eligibility is “Registered members only”, contestant verification must be set to membership number. The verified membership record is linked to the candidate’s application; the ID is not copied into a second field.</p>
         <div className="grid gap-4 md:grid-cols-3">
           <div><label className="label" htmlFor="membershipPhoneCheck">Membership phone check</label><select className="input" id="membershipPhoneCheck" name="membershipPhoneCheck" defaultValue={election.membershipPhoneCheck} disabled={election.status !== 'draft'}><option value="otp">Send OTP to registered phone</option><option value="match">Confirm full phone number, no OTP</option></select></div>
           <div><label className="label" htmlFor="membershipNumberFormat">Membership number format</label><select className="input" id="membershipNumberFormat" name="membershipNumberFormat" defaultValue={election.membershipNumberFormat} disabled={election.status !== 'draft'}><option value="numeric">Numbers only</option><option value="alphanumeric">Letters and numbers</option></select></div>

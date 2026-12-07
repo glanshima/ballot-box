@@ -3,6 +3,8 @@ import Link from 'next/link';
 import { LocalTime } from '@/components/LocalTime';
 import { StatusBadge } from '@/components/StatusBadge';
 import { HelpTip } from '@/components/HelpTip';
+import { ElectionCountdown } from '@/components/ElectionCountdown';
+import { LiveResultsRefresh } from '@/components/LiveResultsRefresh';
 import { isSuper, requireAdminPage } from '@/lib/authz';
 import { listAllElections, listElectionsForAdmin } from '@/lib/db/queries';
 import { getDb } from '@/lib/db/client';
@@ -48,6 +50,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       <nav aria-label="Filter elections" className="flex flex-wrap gap-2">
         {([['all', 'All', counts.all], ['open', 'Open', counts.open], ['draft', 'Draft', counts.draft], ['closed', 'Closed & Published', counts.closed]] as const).map(([key, label, total]) => <Link key={key} href={key === 'all' ? '/admin' : `/admin?status=${key}`} aria-current={status === key ? 'page' : undefined} className={`min-h-11 rounded-full border px-4 py-2 text-sm font-semibold ${status === key ? 'border-indigo-800 bg-indigo-800 text-white' : 'border-slate-300 bg-white text-slate-700'}`}>{label} <span className="tabular-nums">{total}</span></Link>)}
       </nav>
+      {list.some((e) => e.status === 'open') && <div className="flex justify-end"><LiveResultsRefresh label="Dashboard updates in" /></div>}
       {list.length === 0 ? (
         <div className="card border-dashed py-12 text-center">
           <p className="text-sm font-medium text-slate-800">
@@ -90,6 +93,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                   <span className="font-medium text-slate-700">Window:</span>{' '}
                   <LocalTime iso={e.opensAt.toISOString()} /> → <LocalTime iso={e.closesAt.toISOString()} />
                 </p>
+                <ElectionCountdown className="mt-1" opensAt={e.opensAt.toISOString()} closesAt={e.closesAt.toISOString()} status={e.status} />
                 <p className="mt-1 text-xs text-slate-600">{participation.get(e.id)?.total ?? 0} eligible · {participation.get(e.id)?.cast ?? 0} votes cast{(e.nominationsEnabled || e.nominationMode === 'member') ? ` · ${pending.get(e.id) ?? 0} pending nomination(s) or suggestions` : ''}</p>
               </Link>
             </li>

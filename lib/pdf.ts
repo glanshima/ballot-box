@@ -100,34 +100,51 @@ class Writer {
 
   private drawHeader() {
     if (this.header?.letterhead) {
-      this.y = this.drawIdentity(this.header.letterhead, PAGE_HEIGHT - MARGIN - 14, CONTENT_WIDTH) - 9;
+      const identityBottom = this.drawIdentity(this.header.letterhead, PAGE_HEIGHT - MARGIN - 14, CONTENT_WIDTH);
+      this.drawBrandDivider(identityBottom - 3);
+      this.y = identityBottom - 15;
       return;
     }
     if (this.header?.banner) {
       const width = CONTENT_WIDTH;
       const height = width / 4;
       this.page.drawImage(this.header.banner, { x: MARGIN, y: PAGE_HEIGHT - MARGIN - height, width, height });
-      this.y = PAGE_HEIGHT - MARGIN - height - 12;
+      const dividerY = PAGE_HEIGHT - MARGIN - height - 8;
+      this.drawBrandDivider(dividerY);
+      this.y = dividerY - 14;
       return;
     }
     const logoHeader = this.header;
     if (logoHeader?.left || logoHeader?.right || logoHeader?.identity?.name) {
       const boxHeight = 58;
-      for (const [image, side] of [[logoHeader.left, 'left'], [logoHeader.right, 'right']] as const) {
+      const hasTwoLogos = !!logoHeader.left && !!logoHeader.right;
+      for (const [image, side] of [[logoHeader.left, hasTwoLogos ? 'left' : 'center'], [logoHeader.right, 'right']] as const) {
         if (!image) continue;
         const scale = Math.min(1, 100 / image.width, boxHeight / image.height);
         const width = image.width * scale;
         const height = image.height * scale;
-        const x = side === 'left' ? MARGIN : PAGE_WIDTH - MARGIN - width;
+        const x = !hasTwoLogos ? MARGIN + (CONTENT_WIDTH - width) / 2 : side === 'left' ? MARGIN : PAGE_WIDTH - MARGIN - width;
         this.page.drawImage(image, { x, y: PAGE_HEIGHT - MARGIN - height, width, height });
       }
+      const identityStart = PAGE_HEIGHT - MARGIN - boxHeight - 8;
       const identityBottom = logoHeader.identity?.name
-        ? this.drawIdentity(logoHeader.identity, PAGE_HEIGHT - MARGIN - 14, CONTENT_WIDTH * 0.55)
-        : PAGE_HEIGHT - MARGIN - boxHeight;
-      this.y = Math.min(PAGE_HEIGHT - MARGIN - boxHeight - 12, identityBottom - 8);
+        ? this.drawIdentity(logoHeader.identity, identityStart, CONTENT_WIDTH)
+        : identityStart;
+      const dividerY = identityBottom - 5;
+      this.drawBrandDivider(dividerY);
+      this.y = dividerY - 14;
       return;
     }
     this.y = PAGE_HEIGHT - MARGIN;
+  }
+
+  private drawBrandDivider(y: number) {
+    this.page.drawLine({
+      start: { x: MARGIN, y },
+      end: { x: MARGIN + CONTENT_WIDTH, y },
+      thickness: 2,
+      color: INDIGO,
+    });
   }
 
   private drawIdentity(identity: PdfIdentity, startY: number, maxWidth: number): number {
@@ -168,6 +185,27 @@ class Writer {
       this.ensure(size * 1.35);
       this.page.drawText(line, {
         x: MARGIN + (opts.indent ?? 0),
+        y: this.y - size,
+        size,
+        font,
+        color: opts.color ?? INK,
+      });
+      this.y -= size * 1.35;
+    }
+    this.y -= opts.gap ?? 4;
+  }
+
+  centeredText(
+    value: string,
+    opts: { size?: number; font?: 'regular' | 'bold'; color?: RGB; gap?: number } = {},
+  ) {
+    const size = opts.size ?? 10;
+    const font = opts.font === 'bold' ? this.bold : this.regular;
+    for (const line of wrapText(value, font, size, CONTENT_WIDTH)) {
+      this.ensure(size * 1.35);
+      const width = font.widthOfTextAtSize(line, size);
+      this.page.drawText(line, {
+        x: MARGIN + (CONTENT_WIDTH - width) / 2,
         y: this.y - size,
         size,
         font,
@@ -379,8 +417,8 @@ export async function buildResultsPdf(input: ResultsPdfInput): Promise<Uint8Arra
   const { doc, w } = await openDocument(`${title} — Results`, input.branding);
 
   w.brand();
-  w.h1('Election results');
-  w.text(title, { size: 14, font: 'bold', gap: 2 });
+  w.centeredText(title, { size: 14, font: 'bold', gap: 2 });
+  w.centeredText('Election results', { size: 12, font: 'bold', gap: 2 });
   const statusLabel =
     status === 'open' ? 'Open (live view — not final)' : status === 'published' ? 'Published (final)' : 'Closed (awaiting publication)';
   w.text(statusLabel, { size: 10, color: MUTED, gap: 2 });
@@ -449,6 +487,46 @@ export async function buildResultsPdf(input: ResultsPdfInput): Promise<Uint8Arra
   }
 
   w.finish(footerFor(exportedBy, exportedAt));
+  return doc.save();
+}
+
+// ---------- Ballot options ----------
+
+export type BallotOptionPdfInput = {
+  electionTitle: string;
+  electionType: 'candidate' | 'poll';
+  positions: string[];
+  options: { label: string; position: string | null }[];
+  branding?: PdfBranding;
+};
+
+/** Public-facing ballot preview. Contains only the labels and positions voters see. */
+export async function buildBallotOptionsPdf(input: BallotOptionPdfInput): Promise<Uint8Array> {
+  const { doc, w } = await openDocument(`${input.electionTitle} — Ballot options`, input.branding);
+  w.brand();
+  w.centeredText(input.electionTitle, { size: 14, font: 'bold', gap: 2 });
+  w.centeredText(input.electionType === 'candidate' ? 'Ballot options' : 'Poll choices', { size: 12, font: 'bold', gap: 8 });
+  w.rule();
+
+  if (input.electionType === 'poll') {
+    w.h2('Choices');
+    if (input.options.length === 0) w.text('No choices have been added.');
+    input.options.forEach((option, index) => w.text(`${index + 1}. ${option.label}`, { size: 11, gap: 5 }));
+  } else {
+    const positions = [...new Set([...input.positions, ...input.options.map((option) => option.position).filter((position): position is string => !!position)])];
+    if (input.options.some((option) => !option.position)) positions.push('Unassigned candidates');
+    if (positions.length === 0) positions.push('Candidates');
+    for (const position of positions) {
+      w.ensure(44);
+      w.h2(position);
+      const candidates = input.options.filter((option) => position === 'Unassigned candidates' ? !option.position : (option.position || 'Candidates') === position);
+      if (candidates.length === 0) w.text('No candidates listed.');
+      else candidates.forEach((option, index) => w.text(`${index + 1}. ${option.label}`, { size: 11, gap: 5 }));
+      w.gap(5);
+    }
+  }
+
+  w.finish(`Ballot options · ${input.electionTitle}`);
   return doc.save();
 }
 
@@ -544,9 +622,9 @@ export async function buildNominationsPdf(input: NominationsPdfInput): Promise<U
   const { doc, w } = await openDocument(`${electionTitle} — Nominations`, input.branding);
 
   w.brand();
-  w.h1('Nominations report');
-  w.text(electionTitle, { size: 14, font: 'bold', gap: 2 });
-  w.text(mode === 'member' ? 'Verified-member nominations' : 'Self nominations', { size: 10, color: MUTED, gap: 2 });
+  w.centeredText(electionTitle, { size: 14, font: 'bold', gap: 2 });
+  w.centeredText('Nominations report', { size: 12, font: 'bold', gap: 2 });
+  w.centeredText(mode === 'member' ? 'Verified-member nominations' : 'Self nominations', { size: 9, color: MUTED, gap: 2 });
   w.text(`Exported: ${exportedAt.toISOString()}`, { size: 9, color: MUTED, gap: 1 });
   w.text(`Exported by: ${exportedBy}`, { size: 9, color: MUTED, gap: 1 });
   w.text(`Election reference: ${electionId}`, { size: 9, color: MUTED, gap: 6 });

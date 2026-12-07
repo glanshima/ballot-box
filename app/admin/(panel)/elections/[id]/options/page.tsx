@@ -7,6 +7,7 @@ import { requireElectionPage } from '@/lib/authz';
 import { getOptions } from '@/lib/db/queries';
 import type { Election, Option } from '@/lib/db/schema';
 import { HelpTip } from '@/components/HelpTip';
+import { CopyButton } from '@/components/CopyButton';
 
 export const metadata = { title: 'Options' };
 
@@ -79,10 +80,21 @@ export default async function OptionsTab({ params }: { params: Promise<{ id: str
   const { election } = await requireElectionPage(id);
   const list = await getOptions(id);
   const locked = election.status !== 'draft';
+  const publicPdfPath = `/api/election/${id}/options-pdf`;
 
   return (
     <div className="space-y-6">
       <div className="flex items-start gap-2"><h2 className="text-lg font-bold">{election.type === 'candidate' ? 'Candidates and positions' : 'Poll choices'}</h2><HelpTip label="Ballot options">Add and edit options while the election is a draft. Candidate options can include a position, image, and manifesto; voters see candidates grouped by position. Poll choices use their description as supporting text. The up and down controls change display order; required candidate images must be uploaded before launch.</HelpTip></div>
+      <section className="rounded-xl border border-slate-200 bg-white p-4">
+        <h3 className="font-semibold text-slate-900">Share ballot options</h3>
+        <p className="mt-1 text-sm text-slate-600">The PDF includes only public position and option names. It excludes candidate contact details and admin-only fields.</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <a className="btn btn-secondary" href={`/api/admin/elections/${id}/options-pdf`}>Download options PDF</a>
+          {election.sharingCategories?.contestants === true
+            ? <CopyButton value={publicPdfPath} resolveCurrentOrigin label="Copy shareable PDF link" />
+            : <p className="self-center text-xs text-slate-500">Enable “Contestant information” sharing in Access to create a public PDF link.</p>}
+        </div>
+      </section>
       {locked && (
         <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
           This election is locked: options can no longer be changed.

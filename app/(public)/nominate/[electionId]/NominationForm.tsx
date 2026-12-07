@@ -3,20 +3,19 @@
 import { useState } from 'react';
 import { ImageUploader } from '@/components/ImageUploader';
 import { HelpTip } from '@/components/HelpTip';import { CountryPhoneInput } from '@/components/CountryPhoneInput';import { LocalTime } from '@/components/LocalTime';
-
-type Up = { url: string; path: string } | null;
+import { nomineeContactError, type NomineeContactRequirement } from '@/lib/nomination-contact';type Up = { url: string; path: string } | null;
 
 export function NominationForm({
   electionId,
   positions,
   requireEvidence,
   closesAt,
-  candidateType = 'legacy',  eligibilityCriteria = [],}: {
+  contactRequirement,  candidateType = 'legacy',  eligibilityCriteria = [],}: {
   electionId: string;
   positions: string[];
   requireEvidence: boolean;
   closesAt: string | null;
-  candidateType?: 'legacy' | 'member' | 'external';  eligibilityCriteria?: string[];}) {
+  contactRequirement: NomineeContactRequirement;  candidateType?: 'legacy' | 'member' | 'external';  eligibilityCriteria?: string[];}) {
   const [photo, setPhoto] = useState<Up>(null);
   const [receipt, setReceipt] = useState<Up>(null);
   const [manifestoLen, setManifestoLen] = useState(0);
@@ -27,10 +26,9 @@ export function NominationForm({
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError(null);
-    if (!photo) return setError('Please upload your photo.');
+    const formData = new FormData(e.currentTarget);    const contactError = nomineeContactError(contactRequirement, String(formData.get('email') ?? ''), String(formData.get('phone') ?? ''));    if (contactError) return setError(contactError);    if (!photo) return setError('Please upload your photo.');
     if (requireEvidence && !receipt) return setError('Please upload evidence of form purchase.');
-    const fd = new FormData(e.currentTarget);
-    const s = (k: string) => {
+    const fd = formData;    const s = (k: string) => {
       const v = String(fd.get(k) ?? '').trim();
       return v === '' ? undefined : v;
     };
@@ -90,9 +88,9 @@ export function NominationForm({
       <section className="space-y-4"><h2 className="text-lg font-bold">Nominee</h2>      <div>        <label htmlFor="fullName" className="label">Full name <span aria-hidden="true">*</span></label>        <input id="fullName" name="fullName" className="input" required maxLength={200} autoComplete="name" />
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2">        <div>          <label htmlFor="email" className="label">Email <span aria-hidden="true">*</span></label>          <input id="email" name="email" type="email" className="input" required maxLength={254} autoComplete="email" />
-        </div>
-        <CountryPhoneInput id="phone" label="Phone" layout="stacked" />      </div>
+      <div className="grid gap-4 sm:grid-cols-2">        <div>          <label htmlFor="email" className="label">Email {contactRequirement === 'email' ? <span aria-hidden="true">*</span> : <span className="font-normal text-slate-500">(optional)</span>}</label>          <input id="email" name="email" type="email" className="input" required={contactRequirement === 'email'} maxLength={254} autoComplete="email" />        </div>
+        <CountryPhoneInput id="phone" label={`Phone${contactRequirement === 'phone' ? ' *' : ''}`} required={contactRequirement === 'phone'} layout="stacked" />      </div>
+      {contactRequirement === 'either' && <p className="hint">Provide an email address or phone number. You may enter both.</p>}
       </section>
       <section className="space-y-4"><h2 className="text-lg font-bold">Position</h2>      {positions.length > 0 && (        <div>          <label htmlFor="position" className="label">Position <span aria-hidden="true">*</span></label>          <select id="position" name="position" className="input" required defaultValue="">
             <option value="" disabled>Select a position</option>

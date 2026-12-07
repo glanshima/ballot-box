@@ -37,6 +37,7 @@ function electionInput(fd: FormData) {
     closesAt: getStr(fd, 'closesAt'),
     nominationsEnabled: getBool(fd, 'nominationsEnabled'),
     nominationsCloseAt: getStr(fd, 'nominationsCloseAt'),
+    nomineeContactRequirement: getStr(fd, 'nomineeContactRequirement') ?? 'either',
     nominationPositions: candidate ? [...new Set(positions)] : [],
     positionSeats: (() => { try { return JSON.parse(getStr(fd, 'positionSeats') ?? '{}') as Record<string, number>; } catch { return {}; } })(),
     requirePurchaseEvidence: candidate && getBool(fd, 'requirePurchaseEvidence'),
@@ -151,6 +152,7 @@ export async function createElection(_p: ActionState, fd: FormData) {
         liveResults: v.liveResults ?? false,
         nominationsEnabled: v.nominationsEnabled,
         nominationsCloseAt: v.nominationsCloseAt ?? null,
+        nomineeContactRequirement: v.nomineeContactRequirement,
         nominationPositions: v.nominationPositions,
         positionSeats: v.positionSeats,
         requirePurchaseEvidence: v.requirePurchaseEvidence,
@@ -224,6 +226,7 @@ export async function updateElection(electionId: string, _p: ActionState, fd: Fo
           liveResults,
           nominationsEnabled: v.nominationsEnabled,
           nominationsCloseAt: v.nominationsCloseAt ?? null,
+          nomineeContactRequirement: v.nomineeContactRequirement,
           nominationPositions: v.nominationPositions,
           positionSeats: v.positionSeats,
           requirePurchaseEvidence: v.requirePurchaseEvidence,
@@ -294,11 +297,13 @@ export async function saveElectionSection(electionId: string, section: 'basics' 
       const parseDate = (value: string | undefined) => value ? dateSchema.parse(value) : undefined;
       const data = z.object({
         nominationsEnabled: z.boolean(), nominationsCloseAt: z.date().optional(),
+        nomineeContactRequirement: z.enum(['email', 'phone', 'either']),
         requirePurchaseEvidence: z.boolean(), nominationInstructions: z.string().trim().max(2000).optional(),
         nominationMode: z.enum(['self', 'member']), minNominators: z.number().int().min(1).max(10), maxNominators: z.number().int().min(1).max(10),
         consentHours: z.number().int().min(1).max(720), maxOptionSuggestions: z.number().int().min(1).max(50),
       }).refine((v) => v.minNominators <= v.maxNominators, { message: 'Minimum nominators cannot exceed the maximum.' }).parse({
         nominationsEnabled: getBool(fd, 'nominationsEnabled'), nominationsCloseAt: parseDate(getStr(fd, 'nominationsCloseAt')),
+        nomineeContactRequirement: getStr(fd, 'nomineeContactRequirement') ?? election.nomineeContactRequirement,
         requirePurchaseEvidence: election.type === 'candidate' && getBool(fd, 'requirePurchaseEvidence'),
         nominationInstructions: getStr(fd, 'nominationInstructions'), nominationMode: getStr(fd, 'nominationMode') === 'member' ? 'member' : 'self',
         minNominators: Number(getStr(fd, 'minNominators') ?? 2), maxNominators: Number(getStr(fd, 'maxNominators') ?? 3),

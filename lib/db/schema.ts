@@ -66,6 +66,8 @@ export const elections = pgTable('elections', {
   // Nomination form (candidate elections only; only accepts submissions while status = 'draft')
   nominationsEnabled: boolean('nominations_enabled').notNull().default(false),
   nominationsCloseAt: timestamp('nominations_close_at', { withTimezone: true }),
+  /** Contact required from candidates; either permits email, phone, or both. */
+  nomineeContactRequirement: text('nominee_contact_requirement', { enum: ['email', 'phone', 'either'] }).notNull().default('email'),
   nominationPositions: text('nomination_positions').array().notNull().default([]),
   /** Number of available seats for each candidate position; immutable after launch. */
   positionSeats: jsonb('position_seats').$type<Record<string, number>>().notNull().default({}),
@@ -178,7 +180,7 @@ export const nominations = pgTable(
       .notNull()
       .references(() => elections.id, { onDelete: 'cascade' }),
     fullName: text('full_name').notNull(),
-    email: text('email').notNull(),
+    email: text('email'),
     membershipRecordId: uuid('membership_record_id').references(() => membershipRecords.id, { onDelete: 'set null' }),
     candidateType: text('candidate_type', { enum: ['legacy', 'member', 'external'] }).notNull().default('legacy'),
     eligibilityAccepted: boolean('eligibility_accepted').notNull().default(false),
@@ -200,6 +202,9 @@ export const nominations = pgTable(
   },
   (t) => [
     unique('nominations_election_email_uq').on(t.electionId, t.email),
+    uniqueIndex('nominations_election_phone_no_email_uq')
+      .on(t.electionId, t.phone)
+      .where(sql`${t.email} is null and ${t.phone} is not null`),
     index('nominations_election_idx').on(t.electionId),
   ],
 );

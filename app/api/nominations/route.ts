@@ -11,6 +11,7 @@ import { readMembershipSession } from '@/lib/membership/session';
 import { sessionMember } from '@/lib/nominations/member';
 import { and, eq } from 'drizzle-orm';
 import { normalisePhone } from '@/lib/phone';
+import { nomineeContactError } from '@/lib/nomination-contact';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,6 +31,11 @@ export async function POST(request: Request) {
 
   const election = await getElection(v.electionId);
   if (!election || !nominationsOpen(election, new Date())) return fail('Nominations are closed.', 403);
+  const suppliedPhone = v.phone ? normalisePhone(v.phone) : null;
+  if (suppliedPhone && !suppliedPhone.ok) return fail(suppliedPhone.error, 400);
+  const phone = suppliedPhone?.ok ? suppliedPhone.e164 : null;
+  const contactError = nomineeContactError(election.nomineeContactRequirement, v.email, phone);
+  if (contactError) return fail(contactError, 400);
   const candidateType = v.candidateType ?? 'legacy';
   let membershipRecordId: string | null = null;
   if (election.contestantEligibility === 'members_only' && candidateType !== 'member') return fail('Only verified registered members may contest this election.', 403);
@@ -41,10 +47,9 @@ export async function POST(request: Request) {
     const member = await sessionMember(election.id, session.membershipRecordId);
     if (!member) return fail('Verify your membership before submitting.', 401);
     if (member.name.trim().toLowerCase() !== v.fullName.trim().toLowerCase()) return fail('Use the full name on your membership record.', 400);
-    if (member.email && member.email.toLowerCase() !== v.email.toLowerCase()) return fail('Use the email address on your membership record.', 400);
-    if (member.phone) {
-      const submittedPhone = v.phone ? normalisePhone(v.phone) : null;
-      if (!submittedPhone?.ok || submittedPhone.e164 !== member.phone) return fail('Use the phone number on your membership record.', 400);
+    if (member.email && v.email && member.email.toLowerCase() !== v.email.toLowerCase()) return fail('Use the email address on your membership record.', 400);
+    if (member.phone && phone) {
+      if (phone !== member.phone) return fail('Use the phone number on your membership record.', 400);
     }
     membershipRecordId = member.id;
   } else if (candidateType === 'external' && election.contestantEligibility !== 'members_or_external') {
@@ -71,11 +76,11 @@ export async function POST(request: Request) {
     .values({
       electionId: election.id,
       fullName: v.fullName,
-      email: v.email,
+      email: v.email ?? null,
       membershipRecordId,
       candidateType,
       eligibilityAccepted: v.eligibilityAccepted ?? false,
-      phone: v.phone ?? null,
+      phone,
       position: v.position ?? null,
       manifesto: v.manifesto ?? null,
       photoUrl: v.photoUrl,
@@ -84,10 +89,10 @@ export async function POST(request: Request) {
       receiptPath: v.receiptPath ?? null,
       receiptReference: v.receiptReference ?? null,
     })
-    .onConflictDoNothing({ target: [nominations.electionId, nominations.email] })
+    .onConflictDoNothing()
     .returning({ id: nominations.id });
 
-  if (!row) return fail('A nomination with this email has already been submitted.', 409);
+  if (!row) return fail('A nomination using this email or phone has already been submitted.', 409);
   await logAudit({ actor: 'public', action: 'nomination.submitted', electionId: election.id, meta: { nominationId: row.id } });
   return NextResponse.json({ ok: true });
 }

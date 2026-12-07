@@ -85,6 +85,7 @@ export async function POST(request: Request) {
         electionTitle: election.title,
         code,
         minutes: OTP_TTL_MINUTES,
+        branding: election,
       });
     } catch {
       await logAudit({ actor: 'public', action: 'nomination.otp_email_failed', electionId, meta: { emailHash } });

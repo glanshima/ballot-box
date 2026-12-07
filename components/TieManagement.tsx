@@ -1,6 +1,7 @@
 import { ActionForm } from './ActionForm';
 import { DateTimeField } from './DateTimeField';
 import { LocalTime } from './LocalTime';
+import { ElectionCountdown } from './ElectionCountdown';
 import { approveRunoff, cancelRunoff, closeRunoff, publishTieResolution, resolveTie, rescheduleRunoff, scheduleRunoff } from '@/lib/actions/ties';
 import { computeRunoffResult } from '@/lib/runoff-results';
 import { RunoffInvitationShares } from './RunoffInvitationShares';
@@ -45,6 +46,7 @@ export async function TieManagement({ election, results, resolutions, rounds }: 
             <p className="mt-1 text-sm text-slate-700">{round.eligibility === 'all_voters' ? 'All voters on original register' : 'Original-election non-voters'} · {round.eligibleVoterCount} eligible · {result?.participation ?? 0} voted</p>
             {round.status !== 'cancelled' && <RunoffInvitationShares electionId={election.id} roundId={round.id} roundNumber={round.roundNumber} />}
             <p className="text-sm text-slate-700"><LocalTime iso={round.opensAt.toISOString()} /> – <LocalTime iso={round.closesAt.toISOString()} /> · {roundStatus}</p>
+            {round.status === 'scheduled' && <ElectionCountdown opensAt={round.opensAt.toISOString()} closesAt={round.closesAt.toISOString()} status="scheduled" />}
             {result && <ul className="mt-2 space-y-1 text-sm">{result.options.map((option) => <li key={option.id} className="flex justify-between gap-3"><span>{option.label}</span><strong>{option.votes} vote(s)</strong></li>)}</ul>}
             {round.status === 'closed' && result && <p className="mt-1 text-sm font-medium">{result.noResult ? 'No result in this round.' : result.tied ? 'This round is tied; schedule another round with a fresh eligibility choice.' : `Provisional outcome: ${result.winners.map((w) => w.label).join(', ')}`}</p>}
             <div className="mt-3 flex flex-wrap gap-2">

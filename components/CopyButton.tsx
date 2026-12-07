@@ -2,11 +2,12 @@
 
 import { useEffect, useRef, useState } from 'react';
 
-export function CopyButton({ value, label = 'Copy', className = 'btn btn-secondary btn-sm', onCopy }: {
+export function CopyButton({ value, label = 'Copy', className = 'btn btn-secondary btn-sm', onCopy, resolveCurrentOrigin = false }: {
   value: string;
   label?: string;
   className?: string;
   onCopy?: () => void;
+  resolveCurrentOrigin?: boolean;
 }) {
   const [status, setStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
   const timer = useRef<number | null>(null);
@@ -18,7 +19,8 @@ export function CopyButton({ value, label = 'Copy', className = 'btn btn-seconda
   async function handleCopy() {
     if (timer.current) window.clearTimeout(timer.current);
     try {
-      await navigator.clipboard.writeText(value);
+      const copyValue = resolveCurrentOrigin ? new URL(value, window.location.origin).toString() : value;
+      await navigator.clipboard.writeText(copyValue);
       setStatus('copied');
       onCopy?.();
     } catch {

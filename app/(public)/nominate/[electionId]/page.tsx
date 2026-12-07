@@ -101,6 +101,7 @@ export default async function NominatePage({ params, searchParams }: { params: P
           minNominators={e.minNominators}
           maxNominators={e.maxNominators}
           closesAt={e.nominationsCloseAt ? e.nominationsCloseAt.toISOString() : null}
+          contactRequirement={e.nomineeContactRequirement}
           initialEmail={verifiedEmail}
           alreadyVerified={membershipVerified}
         /> : <MembershipVerification electionId={e.id} participant="nominator" method={e.nominatorVerificationMethod as 'email' | 'phone' | 'membership_number'} phoneCheck={e.membershipPhoneCheck} numberFormat={e.membershipNumberFormat} maxLength={e.membershipNumberMaxLength} />
@@ -116,7 +117,7 @@ async function CandidateNominationContent({ election, candidateChoice, memberVer
 }) {
   const criteria = await getDb().select({ label: eligibilityRules.label }).from(eligibilityRules).where(eq(eligibilityRules.electionId, election.id)).orderBy(eligibilityRules.sortOrder);
   const requirements = criteria.map((r) => r.label);
-  if (election.contestantEligibility === 'legacy') return <NominationForm electionId={election.id} positions={election.nominationPositions} requireEvidence={election.requirePurchaseEvidence} closesAt={election.nominationsCloseAt?.toISOString() ?? null} eligibilityCriteria={requirements} />;
+  if (election.contestantEligibility === 'legacy') return <NominationForm electionId={election.id} positions={election.nominationPositions} requireEvidence={election.requirePurchaseEvidence} closesAt={election.nominationsCloseAt?.toISOString() ?? null} contactRequirement={election.nomineeContactRequirement} eligibilityCriteria={requirements} />;
 
   const memberOnly = election.contestantEligibility === 'members_only';
   if (!memberOnly && !['member', 'external'].includes(candidateChoice ?? '')) return <div className="mt-6 grid gap-4 sm:grid-cols-2">
@@ -127,7 +128,11 @@ async function CandidateNominationContent({ election, candidateChoice, memberVer
   const candidateType = memberOnly || candidateChoice === 'member' ? 'member' : 'external';
   if (candidateType === 'member' && !memberVerified) return <div>
     {!memberOnly && <p className="mt-4 text-sm">Applying as a registered member. <a className="text-indigo-700 underline" href={`/nominate/${election.id}?candidate=external`}>Apply as an external candidate</a>.</p>}
+    {memberOnly && <p className="mt-4 text-sm text-slate-700">Enter your member ID number below. We verify it against this election’s register before you continue.</p>}
     <MembershipVerification electionId={election.id} participant="contestant" method={election.contestantVerificationMethod as 'email' | 'phone' | 'membership_number'} phoneCheck={election.membershipPhoneCheck} numberFormat={election.membershipNumberFormat} maxLength={election.membershipNumberMaxLength} />
   </div>;
-  return <NominationForm electionId={election.id} positions={election.nominationPositions} requireEvidence={election.requirePurchaseEvidence} closesAt={election.nominationsCloseAt?.toISOString() ?? null} candidateType={candidateType} eligibilityCriteria={requirements} />;
+  return <div className="space-y-4">
+    {candidateType === 'member' && memberVerified && memberId && <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-950" role="status">Membership ID verified. This nomination will be linked to your verified member record.</p>}
+    <NominationForm electionId={election.id} positions={election.nominationPositions} requireEvidence={election.requirePurchaseEvidence} closesAt={election.nominationsCloseAt?.toISOString() ?? null} contactRequirement={election.nomineeContactRequirement} candidateType={candidateType} eligibilityCriteria={requirements} />
+  </div>;
 }

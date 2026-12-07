@@ -8,6 +8,8 @@ import { TieManagement } from '@/components/TieManagement';
 import { getDb } from '@/lib/db/client';
 import { runoffRounds, tieResolutions } from '@/lib/db/schema';
 import { eq } from 'drizzle-orm';
+import { LiveResultsRefresh } from '@/components/LiveResultsRefresh';
+import { ElectionCountdown } from '@/components/ElectionCountdown';
 
 export const metadata = { title: 'Results' };
 export const dynamic = 'force-dynamic';
@@ -34,10 +36,18 @@ export default async function ResultsTab({ params }: { params: Promise<{ id: str
     getDb().select().from(tieResolutions).where(eq(tieResolutions.electionId, id)),
     getDb().select().from(runoffRounds).where(eq(runoffRounds.electionId, id)).orderBy(runoffRounds.roundNumber),
   ]);
+  const now = new Date();
+  const liveRunoff = rounds.find((round) => round.status === 'scheduled' && now >= round.opensAt && now < round.closesAt);
+  const shouldAutoRefresh = (election.status === 'open' && election.liveResults) || !!liveRunoff;
 
   return (
     <div className="space-y-6">
       {election.status === 'open' && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Live view: voting is still open, so these numbers are not final.</p>}
+      {shouldAutoRefresh && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-200 bg-indigo-50 p-3">
+        {liveRunoff ? <div><p className="text-sm font-semibold text-indigo-950">Runoff voting is live; its results are provisional.</p><ElectionCountdown opensAt={liveRunoff.opensAt.toISOString()} closesAt={liveRunoff.closesAt.toISOString()} status="scheduled" /></div>
+          : <ElectionCountdown opensAt={election.opensAt.toISOString()} closesAt={election.closesAt.toISOString()} status={election.status} />}
+        <LiveResultsRefresh />
+      </div>}
       <div className="flex items-center gap-2"><h2 className="text-lg font-bold">Results</h2><HelpTip label="Results and outcome">While voting remains open, leaders are provisional. A tie at the available-seat cutoff does not produce a winner; assigned election managers can record a permitted resolution or run a separate runoff, then publish that position’s outcome.</HelpTip></div>
       <ResultsView results={res.results} published={election.status === 'published'} />
       <TieManagement election={election} results={res.results} resolutions={resolutions} rounds={rounds} />

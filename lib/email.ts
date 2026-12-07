@@ -1,5 +1,6 @@
 import { Resend } from 'resend';
 import { getEnv } from './env';
+import { renderElectionEmailBranding, type ElectionEmailBranding } from './email-branding';
 
 const esc = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -11,6 +12,7 @@ export async function sendInvitationEmail(args: {
   electionTitle: string;
   link: string;
   closesAt: Date;
+  branding?: ElectionEmailBranding;
 }) {
   const env = getEnv();
   if (!env.RESEND_API_KEY || !env.EMAIL_FROM) {
@@ -27,9 +29,10 @@ export async function sendInvitationEmail(args: {
       `${args.name ? `Hello ${args.name},` : 'Hello,'}\n\nYou are invited to vote in "${args.electionTitle}".\n\n` +
       `Your personal link (works once, do not share it):\n${args.link}\n\nVoting closes: ${closes}\n`,
     html:
+      `<div style="max-width:600px;margin:0 auto;padding:24px;font-family:Arial,sans-serif;color:#0f172a;">${renderElectionEmailBranding(args.branding ?? {})}` +
       `<p>${greeting}</p><p>You are invited to vote in <strong>${esc(args.electionTitle)}</strong>.</p>` +
       `<p><a href="${esc(args.link)}">Open your personal voting link</a></p>` +
-      `<p style="color:#555">This link works once. Please do not share it.<br>Voting closes: ${esc(closes)}</p>`,
+      `<p style="color:#555">This link works once. Please do not share it.<br>Voting closes: ${esc(closes)}</p></div>`,
   });
   if (error) throw new Error('Email provider rejected the message');
 }
@@ -69,6 +72,7 @@ export async function sendConsentEmail(args: {
   link: string;
   expiresAt: Date;
   hours: number;
+  branding?: ElectionEmailBranding;
 }) {
   const env = getEnv();
   if (!env.RESEND_API_KEY || !env.EMAIL_FROM) {
@@ -89,11 +93,12 @@ export async function sendConsentEmail(args: {
       `This link works once and expires in ${args.hours} hours (${expires}).\n` +
       `If you were not expecting this, you can ignore this email and you will not appear on the ballot.\n`,
     html:
+      `<div style="max-width:600px;margin:0 auto;padding:24px;font-family:Arial,sans-serif;color:#0f172a;">${renderElectionEmailBranding(args.branding ?? {})}` +
       `<p>${greeting}</p>` +
       `<p>You have been nominated${position} in <strong>${esc(args.electionTitle)}</strong>.</p>` +
       `<p><a href="${esc(args.link)}">Review and respond to the nomination</a></p>` +
       `<p style="color:#555">This link works once and expires in ${args.hours} hours (${esc(expires)}). ` +
-      `If you were not expecting this, ignore this email and you will not appear on the ballot.</p>`,
+      `If you were not expecting this, ignore this email and you will not appear on the ballot.</p></div>`,
   });
   if (error) throw new Error('Email provider rejected the message');
 }
@@ -105,6 +110,7 @@ export async function sendNominationOtpEmail(args: {
   electionTitle: string;
   code: string;
   minutes: number;
+  branding?: ElectionEmailBranding;
 }) {
   const env = getEnv();
   if (!env.RESEND_API_KEY || !env.EMAIL_FROM) {
@@ -122,10 +128,11 @@ export async function sendNominationOtpEmail(args: {
       `It expires in ${args.minutes} minutes and can be used once.\n` +
       `If you did not request this, you can ignore this email.\n`,
     html:
+      `<div style="max-width:600px;margin:0 auto;padding:24px;font-family:Arial,sans-serif;color:#0f172a;">${renderElectionEmailBranding(args.branding ?? {})}` +
       `<p>${greeting}</p><p>Your code to nominate in <strong>${esc(args.electionTitle)}</strong> is:</p>` +
       `<p style="font-size:28px;letter-spacing:6px;font-weight:700">${esc(args.code)}</p>` +
       `<p style="color:#555">It expires in ${args.minutes} minutes and can be used once. ` +
-      `If you did not request it, ignore this email.</p>`,
+      `If you did not request it, ignore this email.</p></div>`,
   });
   if (error) throw new Error('Email provider rejected the message');
 }

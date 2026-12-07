@@ -7,6 +7,7 @@ import { CountryPhoneInput } from '@/components/CountryPhoneInput';
 import { HelpTip } from '@/components/HelpTip';
 import { ProgressBar } from '@/components/ProgressBar';
 import { postFormWithProgress } from '@/lib/form-upload-progress';
+import { nomineeContactError, type NomineeContactRequirement } from '@/lib/nomination-contact';
 import {
   ATTACHMENT_MAX_BYTES,
   PROOF_TYPES,
@@ -38,6 +39,7 @@ export function MemberNominationFlow({
   minNominators,
   maxNominators,
   closesAt,
+  contactRequirement,
   initialEmail,
   alreadyVerified = false,
 }: {
@@ -46,6 +48,7 @@ export function MemberNominationFlow({
   minNominators: number;
   maxNominators: number;
   closesAt: string | null;
+  contactRequirement: NomineeContactRequirement;
   initialEmail: string | null;
   alreadyVerified?: boolean;
 }) {
@@ -124,6 +127,8 @@ export function MemberNominationFlow({
     }
 
     const fd = new FormData(e.currentTarget);
+    const contactError = nomineeContactError(contactRequirement, String(fd.get('email') ?? ''), String(fd.get('phone') ?? ''));
+    if (contactError) return setError(contactError);
     fd.set('electionId', electionId);
     if (proof) fd.set('proof', proof, proof.name);
     if (signatureFile) fd.set('signature', signatureFile, signatureFile.name);
@@ -331,11 +336,12 @@ export function MemberNominationFlow({
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
-          <label htmlFor="nomineeEmail" className="label">Nominee&rsquo;s email <span className="font-normal text-slate-500">(optional)</span></label>
-          <input id="nomineeEmail" name="email" type="email" className="input" maxLength={254} autoComplete="off" />
+          <label htmlFor="nomineeEmail" className="label">Nominee&rsquo;s email {contactRequirement === 'email' ? '*' : <span className="font-normal text-slate-500">(optional)</span>}</label>
+          <input id="nomineeEmail" name="email" type="email" className="input" required={contactRequirement === 'email'} maxLength={254} autoComplete="off" />
         </div>
-        <CountryPhoneInput id="nomineePhone" name="phone" label="Nominee’s phone (required if no email)" autoComplete="off" layout="stacked" />
+        <CountryPhoneInput id="nomineePhone" name="phone" label={`Nominee’s phone${contactRequirement === 'phone' ? ' *' : ''}`} required={contactRequirement === 'phone'} autoComplete="off" layout="stacked" />
       </div>
+      {contactRequirement === 'either' && <p className="hint">Provide an email address or phone number. You may enter both.</p>}
       </section>
 
       <section className="space-y-4"><h2 className="text-lg font-bold">Position</h2>

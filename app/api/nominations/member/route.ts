@@ -10,6 +10,7 @@ import { readMembershipSession } from '@/lib/membership/session';
 import { checkLimitClosed, getClientIp } from '@/lib/ratelimit';
 import { memberNominationSchema } from '@/lib/validators';
 import { normalisePhone } from '@/lib/phone';
+import { nomineeContactError } from '@/lib/nomination-contact';
 
 export const dynamic = 'force-dynamic';
 
@@ -72,6 +73,8 @@ export async function POST(request: Request) {
 
   const election = await getElection(electionId);
   if (!election || !memberNominationsOpen(election, new Date())) return fail('Nominations are closed.', 403);
+  const contactError = nomineeContactError(election.nomineeContactRequirement, v.email, normalizedNomineePhone);
+  if (contactError) return fail(contactError, 400);
   let voterId: string | null = null;
   let membershipRecordId: string | null = null;
   let nominatorName: string | null = null;

@@ -15,6 +15,7 @@ import { getDb } from '@/lib/db/client';
 import { voters } from '@/lib/db/schema';
 import { MemberPinSetup } from './MemberPinSetup';
 import { LocalTimeWindow } from '@/components/LocalTimeWindow';
+import { ElectionCountdown } from '@/components/ElectionCountdown';
 
 export const dynamic = 'force-dynamic'; // never cached: the URL is a capability
 export const metadata: Metadata = { title: 'Vote', robots: { index: false, follow: false } };
@@ -42,7 +43,7 @@ export default async function SharedVotePage({ params }: { params: Promise<{ tok
   };
   const votingWindow = `${election.opensAt.toISOString()} and ${election.closesAt.toISOString()}`;
   if (publicState.phase === 'closed') return <Notice election={{ ...branding, title: election.title }} title="Voting has ended" body={`The voting window for ${election.title} has closed. Contact your election officer if you need assistance.`} />;
-  if (publicState.phase === 'waiting') return <main className="mx-auto max-w-md px-4 py-10"><VoterHeader title={election.title} {...branding} /><div className="card text-center"><h1 className="text-xl font-bold">Voting has not opened yet</h1><p className="mt-2 text-slate-700">Come back to this same link when voting opens between <LocalTimeWindow opensAt={election.opensAt.toISOString()} closesAt={election.closesAt.toISOString()} />.</p></div></main>;
+  if (publicState.phase === 'waiting') return <main className="mx-auto max-w-md px-4 py-10"><VoterHeader title={election.title} {...branding} /><div className="card text-center"><h1 className="text-xl font-bold">Voting has not opened yet</h1><p className="mt-2 text-slate-700">Come back to this same link when voting opens between <LocalTimeWindow opensAt={election.opensAt.toISOString()} closesAt={election.closesAt.toISOString()} />.</p><ElectionCountdown className="mt-3" opensAt={election.opensAt.toISOString()} closesAt={election.closesAt.toISOString()} status={election.status} /></div></main>;
 
   const jar = await cookies();
   const session = await validateClaimSession(jar.get(CLAIM_COOKIE)?.value);

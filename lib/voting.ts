@@ -6,7 +6,18 @@ import { hashToken, TOKEN_REGEX } from './tokens';
 import type { Choice } from './validators';
 
 export type VoterState =
-  | { status: 'invalid' | 'expired' | 'not_open' | 'closed' | 'voted' }
+  | { status: 'invalid' | 'expired' | 'closed' | 'voted' }
+  | {
+      status: 'not_open';
+      election: {
+        id: string; title: string; opensAt: Date; closesAt: Date;
+        brandingMode: 'none' | 'banner' | 'logos' | 'letterhead';
+        brandingLogoLayout: 'left' | 'right' | 'both';
+        brandingBannerUrl: string | null; brandingLeftLogoUrl: string | null; brandingRightLogoUrl: string | null;
+        brandingOrgName: string | null; brandingOrgAddress: string | null; brandingOrgPhone: string | null;
+        brandingOrgEmail: string | null; brandingOrgWebsite: string | null;
+      };
+    }
   | {
       status: 'ok';
       voterId: string;
@@ -37,6 +48,16 @@ export async function lookupByRef(ref: VoterRef): Promise<VoterState> {
       status: elections.status,
       opensAt: elections.opensAt,
       closesAt: elections.closesAt,
+      brandingMode: elections.brandingMode,
+      brandingLogoLayout: elections.brandingLogoLayout,
+      brandingBannerUrl: elections.brandingBannerUrl,
+      brandingLeftLogoUrl: elections.brandingLeftLogoUrl,
+      brandingRightLogoUrl: elections.brandingRightLogoUrl,
+      brandingOrgName: elections.brandingOrgName,
+      brandingOrgAddress: elections.brandingOrgAddress,
+      brandingOrgPhone: elections.brandingOrgPhone,
+      brandingOrgEmail: elections.brandingOrgEmail,
+      brandingOrgWebsite: elections.brandingOrgWebsite,
       positionSeats: elections.positionSeats,
       now: sql<string>`now()`,
     })
@@ -52,7 +73,25 @@ export async function lookupByRef(ref: VoterRef): Promise<VoterState> {
   // The personal-token expiry only applies to the personal path; a claim session has its own TTL.
   if ('tokenHash' in ref && (!row.expiresAt || row.expiresAt <= now)) return { status: 'expired' };
   if (row.status === 'closed' || row.status === 'published' || now >= row.closesAt) return { status: 'closed' };
-  if (row.status !== 'open' || now < row.opensAt) return { status: 'not_open' };
+  if (row.status !== 'open' || now < row.opensAt) return {
+    status: 'not_open',
+    election: {
+      id: row.electionId,
+      title: row.title,
+      opensAt: row.opensAt,
+      closesAt: row.closesAt,
+      brandingMode: row.brandingMode,
+      brandingLogoLayout: row.brandingLogoLayout,
+      brandingBannerUrl: row.brandingBannerUrl,
+      brandingLeftLogoUrl: row.brandingLeftLogoUrl,
+      brandingRightLogoUrl: row.brandingRightLogoUrl,
+      brandingOrgName: row.brandingOrgName,
+      brandingOrgAddress: row.brandingOrgAddress,
+      brandingOrgPhone: row.brandingOrgPhone,
+      brandingOrgEmail: row.brandingOrgEmail,
+      brandingOrgWebsite: row.brandingOrgWebsite,
+    },
+  };
 
   return {
     status: 'ok',
