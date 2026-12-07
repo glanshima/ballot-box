@@ -38,9 +38,8 @@ export async function POST(request: Request) {
     if (chosen.some((id) => !row.tie.tiedOptionIds.includes(id))) return json({ error: 'Choose only from the tied contestants.' }, 400);
     const needed = Math.max(1, row.tie.seats - row.tie.fixedWinnerOptionIds.length);
     if (chosen.length > needed) return json({ error: `Choose up to ${needed} contestant(s), or abstain.` }, 400);
-    // jsonb_to_recordset below reads the snake_case SQL column name. Keeping
-    // the JSON key aligned prevents PostgreSQL from silently treating every
-    // selected candidate as NULL (which results pages report as an abstention).
+    // jsonb_to_recordset reads the snake_case SQL column name; otherwise
+    // selected candidates would be stored as NULL and counted as abstentions.
     const payload = JSON.stringify(chosen.length ? chosen.map((optionId) => ({ option_id: optionId })) : [{ option_id: null }]);
     const result = await db.execute(sql`
       WITH eligible AS (
