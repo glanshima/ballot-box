@@ -16,7 +16,7 @@ export function RunoffBallot({ token, title, position, options, seats, instructi
   async function cast() {
     setBusy(true); setError('');
     try {
-      const response = await fetch('/api/vote/runoff', { method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store', body: JSON.stringify({ token, optionIds: selected }) });
+      const response = await fetch('/api/vote/runoff', { method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store', body: JSON.stringify({ token, optionIds: selected, abstain }) });
       if (!response.ok) { const data = await response.json() as { error?: string }; setError(data.error ?? 'We could not record your vote.'); return; }
       setDone(true);
     } catch { setError('Network problem. Your vote was not recorded. Try again.'); }

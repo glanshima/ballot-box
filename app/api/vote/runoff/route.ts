@@ -10,7 +10,7 @@ import { checkLimitProd, getClientIp } from '@/lib/ratelimit';
 import { hashToken, TOKEN_REGEX } from '@/lib/tokens';
 
 export const dynamic = 'force-dynamic';
-const bodySchema = z.object({ token: z.string().regex(TOKEN_REGEX), optionIds: z.array(z.string().uuid()).max(100) }).strict();
+const bodySchema = z.object({ token: z.string().regex(TOKEN_REGEX), optionIds: z.array(z.string().uuid()).max(100), abstain: z.boolean().default(false) }).strict();
 
 export async function POST(request: Request) {
   try {
@@ -18,6 +18,9 @@ export async function POST(request: Request) {
     if (!(await checkLimitProd('vote', getClientIp(request.headers)))) return tooMany();
     const body = bodySchema.safeParse(await request.json().catch(() => null));
     if (!body.success || new Set(body.data.optionIds).size !== body.data.optionIds.length) return json({ error: 'Invalid ballot.' }, 400);
+    if ((!body.data.optionIds.length && !body.data.abstain) || (body.data.optionIds.length > 0 && body.data.abstain)) {
+      return json({ error: 'Choose a candidate or explicitly select abstain.' }, 400);
+    }
     const db = getDb();
     const [row] = await db.select({ round: runoffRounds, tie: tieResolutions, election: elections, voterId: voters.id, membershipRecordId: voters.membershipRecordId, voted: runoffParticipants.hasVoted })
       .from(runoffParticipants).innerJoin(runoffRounds, eq(runoffRounds.id, runoffParticipants.runoffRoundId))
