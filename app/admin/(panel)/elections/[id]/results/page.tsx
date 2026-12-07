@@ -37,7 +37,7 @@ export default async function ResultsTab({ params }: { params: Promise<{ id: str
     getDb().select().from(runoffRounds).where(eq(runoffRounds.electionId, id)).orderBy(runoffRounds.roundNumber),
   ]);
   const now = new Date();
-  const liveRunoff = rounds.find((round) => round.status === 'scheduled' && now >= round.opensAt && now < round.closesAt);
+  const liveRunoff = rounds.find((round) => (round.status === 'scheduled' || round.status === 'open') && now >= round.opensAt && now < round.closesAt);
   const shouldAutoRefresh = (election.status === 'open' && election.liveResults) || !!liveRunoff;
 
   return (
@@ -46,7 +46,7 @@ export default async function ResultsTab({ params }: { params: Promise<{ id: str
       {shouldAutoRefresh && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-200 bg-indigo-50 p-3">
         {liveRunoff ? <div><p className="text-sm font-semibold text-indigo-950">Runoff voting is live; its results are provisional.</p><ElectionCountdown opensAt={liveRunoff.opensAt.toISOString()} closesAt={liveRunoff.closesAt.toISOString()} status="scheduled" /></div>
           : <ElectionCountdown opensAt={election.opensAt.toISOString()} closesAt={election.closesAt.toISOString()} status={election.status} />}
-        <LiveResultsRefresh />
+        <LiveResultsRefresh intervalSeconds={liveRunoff ? 5 : 30} />
       </div>}
       <div className="flex items-center gap-2"><h2 className="text-lg font-bold">Results</h2><HelpTip label="Results and outcome">While voting remains open, leaders are provisional. A tie at the available-seat cutoff does not produce a winner; assigned election managers can record a permitted resolution or run a separate runoff, then publish that position’s outcome.</HelpTip></div>
       {resolutions.some((resolution) => resolution.resolutionMethod === 'runoff') && <p className="rounded-lg border border-indigo-200 bg-indigo-50 p-3 text-sm text-indigo-950">The totals below are from the original election. Runoff round totals are listed separately under Tie resolution.</p>}
