@@ -30,6 +30,7 @@ export async function PublicRunoffResults({ electionId }: { electionId: string }
         </div>
         <ul className="divide-y divide-slate-100">
           {result.options.map((option) => <li key={option.id} className="flex justify-between gap-3 py-2 text-sm"><span>{option.label}</span><strong>{option.votes} vote(s)</strong></li>)}
+          <li className="flex justify-between gap-3 py-2 text-sm"><span>Abstained</span><strong>{result.abstentions}</strong></li>
         </ul>
         {round === rows.filter((item) => item.round.tieResolutionId === round.tieResolutionId).at(-1)?.round && <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-950"><strong>Published outcome:</strong> {winners.length ? winners.map((winner) => winner.label).join(', ') : 'No winner recorded'}.</p>}
       </article>;

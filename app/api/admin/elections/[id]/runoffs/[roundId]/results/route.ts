@@ -22,6 +22,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     const csv = toCsv([
       ['election_id', 'position', 'runoff_round', 'eligibility', 'eligible_voters', 'voters_participated', 'contestant', 'votes', 'outcome'],
       ...result.options.map((option) => [id, result.tie.position, round.roundNumber, result.round.eligibility, result.round.eligibleVoterCount, result.participation, option.label, option.votes, outcome]),
+      [id, result.tie.position, round.roundNumber, result.round.eligibility, result.round.eligibleVoterCount, result.participation, '(abstain)', result.abstentions, outcome],
     ]);
     await logAudit({ actor: user.email, action: 'tie.runoff.results_export', electionId: id, meta: { runoffRoundId: round.id, roundNumber: round.roundNumber } });
     return new NextResponse(csv, { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="runoff-round-${round.roundNumber}-results.csv"`, 'Cache-Control': 'no-store' } });

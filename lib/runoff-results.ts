@@ -16,6 +16,7 @@ export async function computeRunoffResult(runoffRoundId: string) {
   const counts = new Map(ballotsByOption.map((row) => [row.optionId, Number(row.n)]));
   const [participation] = await db.select({ voted: count() }).from(runoffParticipants)
     .where(and(eq(runoffParticipants.runoffRoundId, runoffRoundId), eq(runoffParticipants.hasVoted, true)));
+  const abstentions = counts.get(null) ?? 0;
   const seats = Math.max(1, tie.seats - tie.fixedWinnerOptionIds.length);
   const sorted = candidates.map((c) => counts.get(c.id) ?? 0).sort((a, b) => b - a);
   const cutoff = sorted[Math.min(seats, sorted.length) - 1] ?? 0;
@@ -27,6 +28,7 @@ export async function computeRunoffResult(runoffRoundId: string) {
     round,
     tie,
     participation: Number(participation?.voted ?? 0),
+    abstentions,
     noResult,
     tied: tiedAtCutoff,
     winners,
