@@ -35,7 +35,8 @@ export async function POST(request: Request) {
     if (chosen.some((id) => !row.tie.tiedOptionIds.includes(id))) return json({ error: 'Choose only from the tied contestants.' }, 400);
     const needed = Math.max(1, row.tie.seats - row.tie.fixedWinnerOptionIds.length);
     if (chosen.length > needed) return json({ error: `Choose up to ${needed} contestant(s), or abstain.` }, 400);
-    const payload = JSON.stringify(chosen.length ? chosen.map((optionId) => ({ optionId })) : [{ optionId: null }]);
+    // jsonb_to_recordset below uses the SQL column name, so keep this key snake_case.
+    const payload = JSON.stringify(chosen.length ? chosen.map((optionId) => ({ option_id: optionId })) : [{ option_id: null }]);
     const result = await db.execute(sql`
       WITH eligible AS (
         SELECT p.runoff_round_id, r.election_id, t.position
