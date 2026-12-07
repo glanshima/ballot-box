@@ -2,9 +2,17 @@
 
 import { useState } from 'react';
 import { ShareLinkButton } from './ShareLinkButton';
-import { toCsv } from '@/lib/csv';
 
 type Invitation = { voterId: string; name: string; email: string | null; phone: string | null; hasVoted: boolean; link: string | null };
+
+function invitationCsv(rows: (string | null)[][]) {
+  const cell = (value: string | null) => {
+    let text = value ?? '';
+    if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+    return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  };
+  return rows.map((row) => row.map(cell).join(',')).join('\r\n') + '\r\n';
+}
 
 export function RunoffInvitationShares({ electionId, roundId, roundNumber }: { electionId: string; roundId: string; roundNumber: number }) {
   const [invitations, setInvitations] = useState<Invitation[] | null>(null);
@@ -33,7 +41,7 @@ export function RunoffInvitationShares({ electionId, roundId, roundNumber }: { e
     if (!invitations) return;
     const chosen = invitations.filter((invite) => selected.includes(invite.voterId) && !invite.hasVoted && invite.link);
     if (!chosen.length) return;
-    const csv = toCsv([
+    const csv = invitationCsv([
       ['name', 'email', 'phone', 'voted', 'runoff_link'],
       ...chosen.map((invite) => [invite.name, invite.email, invite.phone, invite.hasVoted ? 'yes' : 'no', invite.link]),
     ]);
