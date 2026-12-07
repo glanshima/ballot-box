@@ -3,10 +3,11 @@
 import { useState } from 'react';
 import { VoterHeader, type VoterBranding } from '@/components/VoterHeader';
 import { OptionAvatar } from '@/components/OptionAvatar';
+import { ElectionVotingWindow } from '@/components/ElectionVotingWindow';
 
 type Option = { id: string; label: string; imageUrl: string | null };
-export function RunoffBallot({ token, title, position, options, seats, instructions, branding, closesAt }: {
-  token: string; title: string; position: string; options: Option[]; seats: number; instructions: string | null; branding: VoterBranding; closesAt: string;
+export function RunoffBallot({ token, title, position, options, seats, instructions, branding, opensAt, closesAt }: {
+  token: string; title: string; position: string; options: Option[]; seats: number; instructions: string | null; branding: VoterBranding; opensAt: string; closesAt: string;
 }) {
   const [selected, setSelected] = useState<string[]>([]);
   const [abstain, setAbstain] = useState(false);
@@ -24,6 +25,7 @@ export function RunoffBallot({ token, title, position, options, seats, instructi
   }
   return <main className="mx-auto max-w-2xl px-4 py-8">
     <VoterHeader title={title} {...branding} />
+    <ElectionVotingWindow opensAt={opensAt} closesAt={closesAt} status="open" label="Runoff voting window" />
     <p className="mb-2 text-sm font-semibold uppercase tracking-wide text-indigo-800">Runoff vote</p>
     <h1 className="text-2xl font-bold text-indigo-950">{position}</h1>
     <p className="mt-2 text-sm text-slate-700">This ballot covers only the tied position. {seats > 1 ? `Select up to ${seats} candidate(s), or abstain.` : 'Select one candidate, or abstain.'}</p>

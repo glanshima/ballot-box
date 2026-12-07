@@ -12,6 +12,7 @@ import { readMembershipSession } from '@/lib/membership/session';
 import { PRESENCE_COOKIE, presenceState } from '@/lib/vote-claim';
 import { RunoffBallot } from './RunoffBallot';
 import { checkLimit, getClientIp } from '@/lib/ratelimit';
+import { ElectionVotingWindow } from '@/components/ElectionVotingWindow';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Runoff vote', robots: { index: false, follow: false } };
@@ -34,7 +35,9 @@ export default async function RunoffVotePage({ params }: { params: Promise<{ tok
   const notOpen = row.round.status === 'scheduled' && now < row.round.opensAt;
   const branding = { brandingMode: row.election.brandingMode, logoLayout: row.election.brandingLogoLayout, bannerUrl: row.election.brandingBannerUrl, leftLogoUrl: row.election.brandingLeftLogoUrl, rightLogoUrl: row.election.brandingRightLogoUrl, orgName: row.election.brandingOrgName, orgAddress: row.election.brandingOrgAddress, orgPhone: row.election.brandingOrgPhone, orgEmail: row.election.brandingOrgEmail, orgWebsite: row.election.brandingOrgWebsite };
   const runoffPositionName = row.tie.position || 'Tied candidates';
-  const header = <header className="mx-auto max-w-2xl px-4 pt-8"><VoterHeader title={row.election.title} {...branding} /><h1 className="text-xl font-bold">{runoffPositionName} runoff</h1></header>;
+  const opensAt = row.round.opensAt.toISOString();
+  const closesAt = row.round.closesAt.toISOString();
+  const header = <header className="mx-auto max-w-2xl space-y-3 px-4 pt-8"><VoterHeader title={row.election.title} {...branding} /><h1 className="text-xl font-bold">{runoffPositionName} runoff</h1><ElectionVotingWindow opensAt={opensAt} closesAt={closesAt} status={row.round.status === 'closed' || row.round.status === 'cancelled' ? 'closed' : 'scheduled'} label="Runoff voting window" /></header>;
   if (row.participant.hasVoted) return <main className="min-h-dvh bg-slate-50">{header}<section className="card mx-auto mt-6 max-w-2xl text-center">A runoff vote has already been recorded with this link.</section></main>;
   if (closed) return <main className="min-h-dvh bg-slate-50">{header}<section className="card mx-auto mt-6 max-w-2xl text-center">This runoff has closed.</section></main>;
   if (notOpen) return <main className="min-h-dvh bg-slate-50">{header}<section className="card mx-auto mt-6 max-w-2xl text-center">This runoff has not opened yet. Please return when its scheduled voting window begins.</section></main>;
@@ -53,5 +56,5 @@ export default async function RunoffVotePage({ params }: { params: Promise<{ tok
   const ballotOptions = candidates.filter((c) => row.tie.tiedOptionIds.includes(c.id));
   if (!ballotOptions.length) notFound();
   const seats = Math.max(1, row.tie.seats - row.tie.fixedWinnerOptionIds.length);
-  return <main className="min-h-dvh bg-slate-50"><RunoffBallot token={token} title={row.election.title} position={runoffPositionName} options={ballotOptions} seats={seats} instructions={row.round.instructions} branding={branding} closesAt={row.round.closesAt.toISOString()} /></main>;
+  return <main className="min-h-dvh bg-slate-50"><RunoffBallot token={token} title={row.election.title} position={runoffPositionName} options={ballotOptions} seats={seats} instructions={row.round.instructions} branding={branding} opensAt={opensAt} closesAt={closesAt} /></main>;
 }

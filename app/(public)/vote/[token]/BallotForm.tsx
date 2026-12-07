@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { OptionAvatar } from '@/components/OptionAvatar';
 import { VoterHeader, type VoterBranding } from '@/components/VoterHeader';
 import { HelpTip } from '@/components/HelpTip';
+import { ElectionVotingWindow } from '@/components/ElectionVotingWindow';
 
 type Opt = { id: string; label: string; description: string | null; imageUrl: string | null };
 type Group = { position: string | null; options: Opt[]; seats?: number };
@@ -14,10 +15,10 @@ const ERRORS: Record<string, string> = {
   presence_required: 'Scan the code on the venue screen to continue.', invalid_choice: 'Your selection could not be accepted. Review it and try again.',
 };
 
-export function BallotForm({ token, claim = false, title, description, groups, branding, closesAt }: {
+export function BallotForm({ token, claim = false, title, description, groups, branding, opensAt, closesAt }: {
   /** Personal one-time token. Omit for the shared-link path (claim session cookie authenticates instead). */
   token?: string; claim?: boolean; title: string; description: string | null; groups: Group[];
-  branding?: VoterBranding; closesAt?: string;
+  branding?: VoterBranding; opensAt?: string; closesAt?: string;
 }) {
   const [step, setStep] = useState<0 | 1 | 2>(0);
   const [positionIndex, setPositionIndex] = useState(0);
@@ -88,6 +89,7 @@ export function BallotForm({ token, claim = false, title, description, groups, b
   return <div className="min-h-dvh bg-slate-50 pb-28 sm:pb-12">
     <main className="mx-auto max-w-2xl px-4 pt-6 sm:pt-8">
       {branding && <VoterHeader title={title} {...branding} />}
+      {opensAt && closesAt && <ElectionVotingWindow opensAt={opensAt} closesAt={closesAt} status="open" />}
       <div className="mb-4 flex justify-end"><HelpTip label="How voting works">Choose up to the available number of seats for each position, or abstain. Review your selections before casting; a vote cannot be changed after submission.</HelpTip></div>
       {!branding && <header className="mb-5 flex items-center justify-center gap-2"><span className="text-sm font-bold text-indigo-950">BallotBox</span><span className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs text-indigo-800">Private ballot</span></header>}
       {step < 2 && <div className="mb-6">

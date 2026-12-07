@@ -6,11 +6,12 @@ import { hashToken, TOKEN_REGEX } from './tokens';
 import type { Choice } from './validators';
 
 export type VoterState =
-  | { status: 'invalid' | 'expired' | 'closed' | 'voted' }
+  | { status: 'invalid' }
+  | { status: 'expired' | 'closed' | 'voted'; election: { title: string; opensAt: Date; closesAt: Date; status: 'draft' | 'open' | 'closed' | 'published' } }
   | {
       status: 'not_open';
       election: {
-        id: string; title: string; opensAt: Date; closesAt: Date;
+        id: string; title: string; opensAt: Date; closesAt: Date; status: 'draft' | 'open';
         brandingMode: 'none' | 'banner' | 'logos' | 'letterhead';
         brandingLogoLayout: 'left' | 'right' | 'both';
         brandingBannerUrl: string | null; brandingLeftLogoUrl: string | null; brandingRightLogoUrl: string | null;
@@ -21,7 +22,7 @@ export type VoterState =
   | {
       status: 'ok';
       voterId: string;
-      election: { id: string; title: string; description: string | null; type: 'candidate' | 'poll'; closesAt: Date; positionSeats: Record<string, number> };
+      election: { id: string; title: string; description: string | null; type: 'candidate' | 'poll'; opensAt: Date; closesAt: Date; positionSeats: Record<string, number> };
       options: Option[];
     };
 
@@ -69,13 +70,14 @@ export async function lookupByRef(ref: VoterRef): Promise<VoterState> {
   // Unknown token -> generic "invalid". Never reveals whether an email exists.
   if (!row) return { status: 'invalid' };
   const now = new Date(row.now);
-  if (row.hasVoted) return { status: 'voted' };
+  const schedule = { title: row.title, opensAt: row.opensAt, closesAt: row.closesAt, status: row.status };
+  if (row.hasVoted) return { status: 'voted', election: schedule };
   // The personal-token expiry only applies to the personal path; a claim session has its own TTL.
   // Election schedule is authoritative: when an open election's close time was extended,
   // an older expiry timestamp must not make its still-current (unrotated) link expire early.
   const tokenExpiresAt = row.expiresAt && row.expiresAt < row.closesAt ? row.closesAt : row.expiresAt;
-  if ('tokenHash' in ref && (!tokenExpiresAt || tokenExpiresAt <= now)) return { status: 'expired' };
-  if (row.status === 'closed' || row.status === 'published' || now >= row.closesAt) return { status: 'closed' };
+  if ('tokenHash' in ref && (!tokenExpiresAt || tokenExpiresAt <= now)) return { status: 'expired', election: schedule };
+  if (row.status === 'closed' || row.status === 'published' || now >= row.closesAt) return { status: 'closed', election: schedule };
   if (row.status !== 'open' || now < row.opensAt) return {
     status: 'not_open',
     election: {
@@ -83,6 +85,7 @@ export async function lookupByRef(ref: VoterRef): Promise<VoterState> {
       title: row.title,
       opensAt: row.opensAt,
       closesAt: row.closesAt,
+      status: row.status,
       brandingMode: row.brandingMode,
       brandingLogoLayout: row.brandingLogoLayout,
       brandingBannerUrl: row.brandingBannerUrl,
@@ -104,6 +107,7 @@ export async function lookupByRef(ref: VoterRef): Promise<VoterState> {
       title: row.title,
       description: row.description,
       type: row.type,
+      opensAt: row.opensAt,
       closesAt: row.closesAt,
       positionSeats: row.positionSeats,
     },

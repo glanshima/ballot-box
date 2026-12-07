@@ -6,6 +6,7 @@ import { VoterHeader, type VoterBranding } from '@/components/VoterHeader';
 import { HelpTip } from '@/components/HelpTip';
 import { PinCodeInput } from '@/components/PinCodeInput';
 import { LocalTimeWindow } from '@/components/LocalTimeWindow';
+import { ElectionVotingWindow } from '@/components/ElectionVotingWindow';
 
 type Channel = 'email' | 'sms' | 'whatsapp';
 const LABEL: Record<Channel, string> = { email: 'Email', sms: 'SMS', whatsapp: 'WhatsApp' };
@@ -37,6 +38,7 @@ export function ClaimFlow({ token, title, venueNotice, setupBeforeOpen = false, 
   const [resetPin, setResetPin] = useState(false);
   const [windowStart, windowEnd] = votingWindow.split(' and ');
   const localWindow = windowStart && windowEnd ? <LocalTimeWindow opensAt={windowStart} closesAt={windowEnd} /> : null;
+  const votingSchedule = windowStart && windowEnd ? <ElectionVotingWindow opensAt={windowStart} closesAt={windowEnd} status={setupBeforeOpen ? 'draft' : 'open'} /> : null;
 
   const fail = (status: number, data: Record<string, unknown>, fallback: string) =>
     setError(status === 429 ? 'Too many attempts. Please wait a few minutes and try again.' : ((data.error as string) ?? fallback));
@@ -105,6 +107,7 @@ export function ClaimFlow({ token, title, venueNotice, setupBeforeOpen = false, 
   return (
     <main className="mx-auto max-w-md px-4 py-10">
       <VoterHeader title={title} {...branding} />
+      {votingSchedule}
       <ol className="mb-4 flex gap-1 text-xs text-slate-600" aria-label="Progress">
         {progressSteps.map((s, i) => (
           <li key={s} aria-current={i === active ? 'step' : undefined} className={`flex min-h-10 flex-1 items-center justify-center gap-1 rounded-full px-1 py-1 text-center ${i === active ? 'bg-indigo-900 font-semibold text-white' : 'bg-slate-100 text-slate-600'}`}><span className="h-2 w-2 rounded-full bg-current" aria-hidden="true" /><span className={i === active ? '' : 'hidden sm:inline'}>{s}</span></li>

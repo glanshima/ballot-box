@@ -38,7 +38,10 @@ export async function POST(request: Request) {
     if (chosen.some((id) => !row.tie.tiedOptionIds.includes(id))) return json({ error: 'Choose only from the tied contestants.' }, 400);
     const needed = Math.max(1, row.tie.seats - row.tie.fixedWinnerOptionIds.length);
     if (chosen.length > needed) return json({ error: `Choose up to ${needed} contestant(s), or abstain.` }, 400);
-    const payload = JSON.stringify(chosen.length ? chosen.map((optionId) => ({ optionId })) : [{ optionId: null }]);
+    // jsonb_to_recordset below reads the snake_case SQL column name. Keeping
+    // the JSON key aligned prevents PostgreSQL from silently treating every
+    // selected candidate as NULL (which results pages report as an abstention).
+    const payload = JSON.stringify(chosen.length ? chosen.map((optionId) => ({ option_id: optionId })) : [{ option_id: null }]);
     const result = await db.execute(sql`
       WITH eligible AS (
         SELECT p.runoff_round_id, r.election_id, t.position
@@ -67,7 +70,13 @@ export async function POST(request: Request) {
       )
       SELECT (SELECT count(*) FROM marked)::int AS marked, (SELECT count(*) FROM inserted)::int AS inserted
     `);
-    if (Number(rowsOf<{ marked: number }>(result)[0]?.marked ?? 0) !== 1) return json({ error: 'This round is closed or your link was already used.' }, 409);
+    const counts = rowsOf<{ marked: number; inserted: number }>(result)[0];
+    if (Number(counts?.marked ?? 0) !== 1) return json({ error: 'This round is closed or your link was already used.' }, 409);
+    const expectedBallots = chosen.length || 1;
+    if (Number(counts?.inserted ?? 0) !== expectedBallots) {
+      console.error('[runoff/cast] ballot insert count mismatch', { expected: expectedBallots, inserted: Number(counts?.inserted ?? 0) });
+      return json({ error: 'We could not record your choices. Please contact the election manager before trying again.' }, 500);
+    }
     return json({ ok: true });
   } catch (error) {
     console.error('[runoff/cast] unexpected failure', error instanceof Error ? error.name : 'unknown');
