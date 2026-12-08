@@ -15,7 +15,8 @@ import { admins, electionAdmins, elections, nominations, options, voters } from 
 import { assertDraft, launchProblems } from '@/lib/election-rules';
 import { candidateEmails, revokeCodeGrants } from '@/lib/grants';
 import { dateSchema, electionSchema } from '@/lib/validators';
-import { DEFAULT_ELECTION_TIMEZONE, localDateTimeInZone } from '@/lib/timezone';
+import { DEFAULT_ELECTION_TIMEZONE, isValidTimeZone, localDateTimeInZone } from '@/lib/timezone';
+import { parseElectionCloneSections, validateElectionCloneDependencies, validateElectionCloneSchedule } from '@/lib/election-clone';
 import { drainOutbox, queueLifecycleEmailNotice, queueMessages, type ElectionLifecycleNotice } from '@/lib/messaging/outbox';
 import { z } from 'zod';
 
@@ -569,20 +570,46 @@ export async function rescheduleBeforeOpenElection(electionId: string, _p: Actio
   });
 }
 
-/** Create a clean draft from a finished election's reusable setup; never copies electorate or voting data. */
+/** Create a clean draft from a finished election's selected reusable setup. */
 export async function cloneElectionTemplate(electionId: string, _p: ActionState, fd: FormData) {
   return run(async () => {
-    const { user } = await requireElectionAction(electionId);
+    const { user, election: sourceElection } = await requireElectionAction(electionId);
+    if (sourceElection.status !== 'closed' && sourceElection.status !== 'published') {
+      throw new AppError('Only a closed or published election can be used as a template.', { code: 'TPL_SOURCE_INVALID' });
+    }
     const title = z.string().trim().min(3).max(200).parse(getStr(fd, 'title'));
+    const sections = parseElectionCloneSections(fd.getAll('sections'));
+    const selected = new Set(sections);
+    const timezone = z.string().trim().min(1).max(100).refine(isValidTimeZone, 'Choose a valid timezone.').parse(getStr(fd, 'timezone'));
+    const opensAt = electionDate(getStr(fd, 'opensAt'), timezone);
+    const closesAt = electionDate(getStr(fd, 'closesAt'), timezone);
+    const nominationsEnabled = selected.has('nomination') && sourceElection.nominationsEnabled;
+    const nominationsCloseAt = nominationsEnabled ? electionDate(getStr(fd, 'nominationsCloseAt'), timezone) : null;
+    const scheduleError = validateElectionCloneSchedule({ opensAt, closesAt, nominationsEnabled, nominationsCloseAt });
+    if (scheduleError) throw new AppError(scheduleError);
+    const dependencyError = validateElectionCloneDependencies({
+      sections,
+      voterVerificationMethod: sourceElection.voterVerificationMethod,
+      nominatorVerificationMethod: sourceElection.nominatorVerificationMethod,
+      contestantVerificationMethod: sourceElection.contestantVerificationMethod,
+      contestantEligibility: sourceElection.contestantEligibility,
+      sourceNominationsEnabled: sourceElection.nominationsEnabled,
+      sourceSharedMembershipIdsEnabled: sourceElection.sharedMembershipIdsEnabled,
+    });
+    if (dependencyError) throw new AppError(dependencyError);
+
     const result = await getDb().execute(sql`
-      WITH copied AS (
+      WITH source AS MATERIALIZED (
+        SELECT * FROM elections WHERE id = ${electionId}::uuid AND status IN ('closed', 'published')
+      ), copied AS (
         INSERT INTO elections (
           title, description, type, require_images, opens_at, closes_at, timezone, live_results,
           nominations_enabled, nominations_close_at, nominee_contact_requirement, nomination_positions,
           position_seats, require_purchase_evidence, nomination_instructions, nomination_mode,
-          min_nominators, max_nominators, consent_hours, max_option_suggestions,
+          min_nominators, max_nominators, max_candidates_per_nominator, consent_hours, max_option_suggestions,
           voter_verification_method, nominator_verification_method, contestant_verification_method,
-          membership_phone_check, membership_number_format, membership_number_max_length, contestant_eligibility,
+          membership_phone_check, membership_number_format, membership_number_max_length,
+          shared_membership_ids_enabled, shared_membership_verification_mode, contestant_eligibility,
           branding_mode, branding_logo_layout, branding_banner_url, branding_banner_path,
           branding_left_logo_url, branding_left_logo_path, branding_right_logo_url, branding_right_logo_path,
           branding_org_name, branding_org_address, branding_org_phone, branding_org_email, branding_org_website,
@@ -590,25 +617,77 @@ export async function cloneElectionTemplate(electionId: string, _p: ActionState,
           sharing_categories, shared_voting_enabled, voting_location, venue_name, venue_lat, venue_lng,
           venue_radius_m, require_geofence, venue_secret_enc
         )
-        SELECT ${title}, description, type, require_images, opens_at, closes_at, timezone, live_results,
-          nominations_enabled, nominations_close_at, nominee_contact_requirement, nomination_positions,
-          position_seats, require_purchase_evidence, nomination_instructions, nomination_mode,
-          min_nominators, max_nominators, consent_hours, max_option_suggestions,
-          voter_verification_method, nominator_verification_method, contestant_verification_method,
-          membership_phone_check, membership_number_format, membership_number_max_length, contestant_eligibility,
-          branding_mode, branding_logo_layout, branding_banner_url, branding_banner_path,
-          branding_left_logo_url, branding_left_logo_path, branding_right_logo_url, branding_right_logo_path,
-          branding_org_name, branding_org_address, branding_org_phone, branding_org_email, branding_org_website,
-          voter_pin_pattern, voter_pin_length, pin_setup_before_open, allow_otp, delivery_channels, blind_code_delivery,
-          sharing_categories, false, 'anywhere', NULL, NULL, NULL,
-          NULL, false, NULL
-        FROM elections WHERE id = ${electionId}::uuid AND status IN ('closed', 'published')
+        SELECT
+          ${title},
+          CASE WHEN ${selected.has('information')} THEN source.description ELSE NULL END,
+          CASE WHEN ${selected.has('structure')} THEN source.type ELSE 'candidate' END,
+          CASE WHEN ${selected.has('structure')} THEN source.require_images ELSE false END,
+          ${opensAt}, ${closesAt}, ${timezone},
+          CASE WHEN ${selected.has('voting')} THEN source.live_results ELSE false END,
+          CASE WHEN ${nominationsEnabled} THEN true ELSE false END,
+          ${nominationsCloseAt},
+          CASE WHEN ${selected.has('nomination')} THEN source.nominee_contact_requirement ELSE 'email' END,
+          CASE WHEN ${selected.has('structure')} THEN source.nomination_positions ELSE ARRAY[]::text[] END,
+          CASE WHEN ${selected.has('structure')} THEN source.position_seats ELSE '{}'::jsonb END,
+          CASE WHEN ${selected.has('nomination')} THEN source.require_purchase_evidence ELSE false END,
+          CASE WHEN ${selected.has('nomination')} THEN source.nomination_instructions ELSE NULL END,
+          CASE WHEN ${selected.has('nomination')} THEN source.nomination_mode ELSE 'self' END,
+          CASE WHEN ${selected.has('nomination')} THEN source.min_nominators ELSE 2 END,
+          CASE WHEN ${selected.has('nomination')} THEN source.max_nominators ELSE 3 END,
+          CASE WHEN ${selected.has('nomination')} THEN source.max_candidates_per_nominator ELSE NULL END,
+          CASE WHEN ${selected.has('nomination')} THEN source.consent_hours ELSE 72 END,
+          CASE WHEN ${selected.has('nomination')} THEN source.max_option_suggestions ELSE 10 END,
+          CASE WHEN ${selected.has('voterVerification')} THEN source.voter_verification_method ELSE 'legacy' END,
+          CASE WHEN ${selected.has('contestantVerification')} THEN source.nominator_verification_method ELSE 'legacy' END,
+          CASE WHEN ${selected.has('contestantVerification')} THEN source.contestant_verification_method ELSE 'legacy' END,
+          CASE WHEN ${selected.has('membershipVerification')} THEN source.membership_phone_check ELSE 'otp' END,
+          CASE WHEN ${selected.has('membershipVerification')} THEN source.membership_number_format ELSE 'alphanumeric' END,
+          CASE WHEN ${selected.has('membershipVerification')} THEN source.membership_number_max_length ELSE 32 END,
+          CASE WHEN ${selected.has('membershipVerification')} THEN source.shared_membership_ids_enabled ELSE false END,
+          CASE WHEN ${selected.has('membershipVerification')} THEN source.shared_membership_verification_mode ELSE 'strict' END,
+          CASE WHEN ${selected.has('contestantVerification')} THEN source.contestant_eligibility ELSE 'legacy' END,
+          CASE WHEN ${selected.has('branding')} THEN source.branding_mode ELSE 'none' END,
+          CASE WHEN ${selected.has('branding')} THEN source.branding_logo_layout ELSE 'left' END,
+          CASE WHEN ${selected.has('branding')} THEN source.branding_banner_url ELSE NULL END,
+          CASE WHEN ${selected.has('branding')} THEN source.branding_banner_path ELSE NULL END,
+          CASE WHEN ${selected.has('branding')} THEN source.branding_left_logo_url ELSE NULL END,
+          CASE WHEN ${selected.has('branding')} THEN source.branding_left_logo_path ELSE NULL END,
+          CASE WHEN ${selected.has('branding')} THEN source.branding_right_logo_url ELSE NULL END,
+          CASE WHEN ${selected.has('branding')} THEN source.branding_right_logo_path ELSE NULL END,
+          CASE WHEN ${selected.has('branding')} THEN source.branding_org_name ELSE NULL END,
+          CASE WHEN ${selected.has('branding')} THEN source.branding_org_address ELSE NULL END,
+          CASE WHEN ${selected.has('branding')} THEN source.branding_org_phone ELSE NULL END,
+          CASE WHEN ${selected.has('branding')} THEN source.branding_org_email ELSE NULL END,
+          CASE WHEN ${selected.has('branding')} THEN source.branding_org_website ELSE NULL END,
+          CASE WHEN ${selected.has('pin')} THEN source.voter_pin_pattern ELSE 'numeric' END,
+          CASE WHEN ${selected.has('pin')} THEN source.voter_pin_length ELSE 6 END,
+          CASE WHEN ${selected.has('pin')} THEN source.pin_setup_before_open ELSE false END,
+          CASE WHEN ${selected.has('pin')} THEN source.allow_otp ELSE true END,
+          CASE WHEN ${selected.has('pin')} THEN source.delivery_channels ELSE ARRAY['email']::text[] END,
+          CASE WHEN ${selected.has('pin')} THEN source.blind_code_delivery ELSE false END,
+          CASE WHEN ${selected.has('sharing')} THEN source.sharing_categories ELSE '{}'::jsonb END,
+          false, 'anywhere', NULL, NULL, NULL, NULL, false, NULL
+        FROM source
         RETURNING id
       ), recorded AS (
         INSERT INTO audit_log (actor, action, election_id, meta)
-        SELECT ${user.email}, 'election.clone_template', id,
-          jsonb_build_object('sourceElectionId', ${electionId}, 'title', ${title}, 'copiedData', 'setup only')
-        FROM copied RETURNING id
+        SELECT ${user.email}, 'election.clone_template', copied.id,
+          jsonb_build_object(
+            'sourceElectionId', source.id,
+            'sourceElectionTitle', source.title,
+            'newElectionId', copied.id,
+            'newElectionTitle', ${title},
+            'selectedSections', ${JSON.stringify(sections)}::jsonb,
+            'newSchedule', jsonb_build_object(
+              'opensAt', ${opensAt},
+              'closesAt', ${closesAt},
+              'timezone', ${timezone},
+              'nominationsCloseAt', ${nominationsCloseAt}
+            ),
+            'copiedData', 'selected setup only'
+          )
+        FROM copied CROSS JOIN source
+        RETURNING id
       )
       SELECT copied.id FROM copied CROSS JOIN recorded
     `);

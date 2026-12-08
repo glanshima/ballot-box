@@ -15,6 +15,7 @@ import { SendingPanel } from '@/components/SendingPanel';
 import { nominationLinkAvailability, nominationLinkUnavailableMessage } from '@/lib/public-link-state';
 import { formatInTimeZone } from '@/lib/timezone';
 import { ElectionScheduleFields } from '@/components/ElectionScheduleFields';
+import { ElectionCloneForm } from '@/components/ElectionCloneForm';
 import { getDatabaseNow } from '@/lib/db/server-time';
 import { getDb } from '@/lib/db/client';
 import { and, count, desc, eq, inArray, isNull } from 'drizzle-orm';
@@ -96,10 +97,23 @@ export default async function Details({ params, searchParams }: { params: Promis
       {election.status === 'published' && <p className="text-sm text-slate-700">Results are published and final. {election.resultsPublic && <Link className="text-indigo-700 underline" href={`/results/${id}`}>Open the public results page</Link>}</p>}
       {(election.status === 'closed' || election.status === 'published') && <details className="mt-5 border-t border-slate-200 pt-4">
         <summary className="cursor-pointer font-semibold">Use this election as a template</summary>
-        <p className="mb-3 mt-1 text-sm text-slate-700">Creates a new draft with reusable election settings and branding. Voters, options, nominations, ballots, PINs, codes, links, and results are not copied. Voting location settings must be reviewed again.</p>
-        <ActionForm action={cloneElectionTemplate.bind(null, id)} className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end" submitLabel="Create draft from template" submitClass="btn btn-secondary w-full sm:w-auto" confirm="Create a new draft using this election's setup? No voter or voting data will be copied.">
-          <div className="min-w-0 flex-1"><label className="label" htmlFor="template-title">New election title</label><input id="template-title" name="title" className="input" required minLength={3} maxLength={200} defaultValue={`${election.title} (copy)`} /></div>
-        </ActionForm>
+        <p className="mb-3 mt-1 text-sm text-slate-700">Use this closed or published election as a read-only configuration source. The new election is independent and starts as a Draft.</p>
+        <dl className="mb-4 grid gap-x-4 gap-y-2 rounded-control bg-slate-50 p-3 text-sm sm:grid-cols-[9rem_1fr]">
+          <dt className="font-semibold">Source election</dt><dd>{election.title}</dd>
+          <dt className="font-semibold">Type and status</dt><dd>{election.type === 'candidate' ? 'Candidate election' : 'Poll'} · <StatusBadge value={election.status} /></dd>
+          <dt className="font-semibold">Original voting window</dt><dd><LocalTime iso={election.opensAt.toISOString()} /> – <LocalTime iso={election.closesAt.toISOString()} /> ({election.timezone})</dd>
+          <dt className="font-semibold">Election ID</dt><dd className="break-all font-mono text-xs">{election.id}</dd>
+        </dl>
+        <ElectionCloneForm
+          action={cloneElectionTemplate.bind(null, id)}
+          sourceTitle={election.title}
+          sourceNominationsEnabled={election.nominationsEnabled}
+          sourceVoterVerificationMethod={election.voterVerificationMethod}
+          sourceNominatorVerificationMethod={election.nominatorVerificationMethod}
+          sourceContestantVerificationMethod={election.contestantVerificationMethod}
+          sourceContestantEligibility={election.contestantEligibility}
+          sourceSharedMembershipIdsEnabled={election.sharedMembershipIdsEnabled}
+        />
       </details>}
     </section>
 
