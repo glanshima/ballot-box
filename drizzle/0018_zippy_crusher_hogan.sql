@@ -1,1 +1,1 @@
-ALTER TABLE "elections" ADD COLUMN "timezone" text DEFAULT 'Africa/Lagos' NOT NULL;
+ALTER TABLE "elections" ADD COLUMN IF NOT EXISTS "timezone" text DEFAULT 'Africa/Lagos' NOT NULL;
