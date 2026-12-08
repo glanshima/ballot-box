@@ -42,6 +42,8 @@ export type MembershipImportRow = {
   fullName: string | null;
   email: string | null;
   phone: string | null;
+  memberRole: 'member' | 'spouse';
+  relationshipPending?: boolean;
   status: 'valid' | 'invalid' | 'duplicate' | 'existing';
   reason?: string;
 };

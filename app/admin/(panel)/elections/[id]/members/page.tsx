@@ -1,19 +1,20 @@
 import { asc, eq } from 'drizzle-orm';
 import { ActionForm } from '@/components/ActionForm';
 import { MembershipImport } from '@/components/MembershipImport';
-import { addMembershipRecord, assignMembershipRoles, linkVoterToMembership, membershipAdminOptions, membershipRowsForAdmin, saveMembershipSettings, updateMembershipRecord } from '@/lib/actions/membership';
+import { addMembershipRecord, addSpouseMembershipRecord, assignMembershipRoles, linkVoterToMembership, membershipAdminOptions, membershipRowsForAdmin, reviewSpouseEvidence, saveMembershipSettings, updateMembershipRecord } from '@/lib/actions/membership';
 import { isSuper, requireElectionPage, electionMembershipRoleList } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
-import { eligibilityRules, ELECTION_MEMBERSHIP_ROLES, voters } from '@/lib/db/schema';
+import { eligibilityRules, ELECTION_MEMBERSHIP_ROLES, membershipRelationshipEvidence, voters } from '@/lib/db/schema';
 import { maskPhone } from '@/lib/membership/identity';
 import { CountryPhoneInput } from '@/components/CountryPhoneInput';
 import { MembershipVoterBulkAdd } from '@/components/MembershipVoterBulkAdd';
 import { getEnv } from '@/lib/env';
 import { HelpTip } from '@/components/HelpTip';
+import { SpouseEvidenceUpload } from '@/components/SpouseEvidenceUpload';
 
 const roleLabels: Record<(typeof ELECTION_MEMBERSHIP_ROLES)[number], string> = {
   register_viewer: 'View register',
-  register_manager: 'Add, edit and import members',
+  register_manager: 'Manage register and review spouse evidence',
   register_exporter: 'Export register',
   eligibility_manager: 'Configure verification and eligibility',
   correction_officer: 'Correct records after launch',
@@ -47,6 +48,10 @@ export default async function MembersTab({ params, searchParams }: {
     if (!row.roles) continue;
     roleMap.set(row.id, [...(roleMap.get(row.id) ?? []), row.roles]);
   }
+  const relationshipEvidence = canManage ? await getDb().select({ id: membershipRelationshipEvidence.id, spouseRecordId: membershipRelationshipEvidence.spouseRecordId,
+    reviewStatus: membershipRelationshipEvidence.reviewStatus, contentType: membershipRelationshipEvidence.contentType, reviewNote: membershipRelationshipEvidence.reviewNote,
+    reviewedAt: membershipRelationshipEvidence.reviewedAt, createdAt: membershipRelationshipEvidence.createdAt })
+    .from(membershipRelationshipEvidence).where(eq(membershipRelationshipEvidence.electionId, id)).orderBy(asc(membershipRelationshipEvidence.createdAt)) : [];
 
   const memberTabs = [
     ...(canView ? [{ id: 'register', label: 'Register' }] : []),
@@ -60,7 +65,7 @@ export default async function MembersTab({ params, searchParams }: {
     </nav>
     {section === 'register' && <>
     <section className="card">
-      <div className="flex items-center gap-2"><h2 className="text-lg font-bold">Membership register</h2><HelpTip label="Membership register">Membership numbers are encrypted at rest and unique within this election. The register is editable before launch and frozen afterward; phone numbers are masked in the list.</HelpTip></div>
+      <div className="flex items-center gap-2"><h2 className="text-lg font-bold">Membership register</h2><HelpTip label="Membership register">Membership numbers are encrypted at rest and normally unique within this election. If shared IDs are enabled, one Member and one Spouse may share an ID after the selected relationship checks. The register is editable before launch and frozen afterward.</HelpTip></div>
       <p className="hint mt-1">Search the election register by member name or membership number, then review the member’s status and masked phone number.</p>
       <p className="mt-2 text-sm">Status: <strong>{election.status === 'draft' ? 'Editable before launch' : 'Frozen after launch'}</strong></p>
     </section>
@@ -92,6 +97,12 @@ export default async function MembersTab({ params, searchParams }: {
             </select>
           </div>)}
         </div>
+        <fieldset className="space-y-3 rounded-control border border-slate-200 p-4">
+          <legend className="label px-1">Shared membership IDs for married couples</legend>
+          {members.length > 0 && <><input type="hidden" name="sharedMembershipIdsEnabled" value={election.sharedMembershipIdsEnabled ? 'on' : 'off'}/><input type="hidden" name="sharedMembershipVerificationMode" value={election.sharedMembershipVerificationMode}/></>}
+          <label className="flex min-h-11 items-center gap-3 text-sm"><input className="h-5 w-5 accent-indigo-700" type="checkbox" name="sharedMembershipIdsEnabled" defaultChecked={election.sharedMembershipIdsEnabled} disabled={election.status !== 'draft' || members.length > 0} /><span>Allow one Member and one Spouse to share a membership ID</span></label>
+          <div><label className="label" htmlFor="sharedMembershipVerificationMode">Relationship verification</label><select className="input" id="sharedMembershipVerificationMode" name="sharedMembershipVerificationMode" defaultValue={election.sharedMembershipVerificationMode} disabled={election.status !== 'draft' || members.length > 0}><option value="strict">Strict — evidence and officer approval required</option><option value="relaxed">Relaxed — declared relationship, no document review</option></select><p className="hint">Relaxed mode does not documentarily verify the marriage. Every person needs a different email and phone. Select the policy before adding or importing members; voter verification must use membership number plus that person’s phone.</p></div>
+        </fieldset>
         <p className="hint">When contestant eligibility is “Registered members only”, contestant verification must be set to membership number. The verified membership record is linked to the candidate’s application; the ID is not copied into a second field.</p>
         <div className="grid gap-4 md:grid-cols-3">
           <div><label className="label" htmlFor="membershipPhoneCheck">Membership phone check</label><select className="input" id="membershipPhoneCheck" name="membershipPhoneCheck" defaultValue={election.membershipPhoneCheck} disabled={election.status !== 'draft'}><option value="otp">Send OTP to registered phone</option><option value="match">Confirm full phone number, no OTP</option></select></div>
@@ -119,6 +130,35 @@ export default async function MembersTab({ params, searchParams }: {
         </section>
       </div>}
 
+      {section === 'register' && canManage && election.status === 'draft' && election.sharedMembershipIdsEnabled && <section className="card space-y-3">
+        <h2 className="font-bold">Add a spouse with a shared membership ID</h2>
+        <p className="hint">Select the existing Member. The spouse is a separate register record and voter with independent credentials. Each person must have their own email and phone number.</p>
+        <ActionForm action={addSpouseMembershipRecord.bind(null, id)} className="grid gap-3 md:grid-cols-2" submitLabel="Add spouse">
+          <label><span className="label">Primary Member</span><select className="input" name="primaryMemberId" required defaultValue=""><option value="" disabled>Select Member</option>{members.filter((m) => m.memberRole === 'member' && m.status === 'active').map((m) => <option key={m.id} value={m.id}>{m.membershipNumber ?? 'Unavailable'} · {m.fullName}</option>)}</select></label>
+          <label><span className="label">Membership number (confirm shared ID)</span><input className="input" name="membershipNumber" required maxLength={election.membershipNumberMaxLength}/></label>
+          <label><span className="label">Spouse full name</span><input className="input" name="fullName" required maxLength={200}/></label>
+          <label><span className="label">Spouse email (must be unique)</span><input className="input" name="email" type="email" required maxLength={254}/></label>
+          <CountryPhoneInput id="spousePhone" label="Spouse phone (must be unique)" required />
+        </ActionForm>
+      </section>}
+
+      {section === 'register' && election.sharedMembershipIdsEnabled && members.some((m) => m.memberRole === 'spouse') && <section className="card space-y-4">
+        <h2 className="font-bold">Spouse relationship review</h2>
+        {members.filter((m) => m.memberRole === 'spouse').map((spouse) => {
+          const evidence = relationshipEvidence.filter((item) => item.spouseRecordId === spouse.id);
+          const latestEvidence = evidence.at(-1);
+          const primary = members.find((m) => m.id === spouse.spouseOfId);
+          return <div key={spouse.id} className="space-y-3 rounded-control border border-slate-200 p-4">
+            <p className="font-semibold">{spouse.fullName} · Spouse of {primary?.fullName ?? 'Member'} · {spouse.relationshipStatus}</p>
+            {election.sharedMembershipVerificationMode === 'strict' && <>
+              {canManage && election.status === 'draft' && spouse.relationshipStatus !== 'approved' && <SpouseEvidenceUpload electionId={id} spouseId={spouse.id}/>}
+              {canManage && evidence.map((item) => <div key={item.id} className="space-y-1 text-sm"><div className="flex flex-wrap items-center gap-3"><a className="text-indigo-700 underline" href={`/api/admin/elections/${id}/membership-evidence?evidenceId=${item.id}`}>View marriage evidence</a><span>{item.reviewStatus}</span><span className="text-slate-500">{item.contentType}</span></div>{item.reviewNote && <p className="text-slate-600">Review note: {item.reviewNote}</p>}{item.reviewedAt && <p className="hint">Reviewed {item.reviewedAt.toLocaleString()}</p>}</div>)}
+              {canManage && election.status === 'draft' && latestEvidence?.reviewStatus === 'pending' && <ActionForm action={reviewSpouseEvidence.bind(null, id)} className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]" submitLabel="Record review"><input type="hidden" name="evidenceId" value={latestEvidence.id}/><select className="input" name="decision" defaultValue="approved"><option value="approved">Approve</option><option value="rejected">Reject</option></select><input className="input" name="reviewNote" placeholder="Required reason if rejected"/></ActionForm>}
+            </>}
+          </div>;
+        })}
+      </section>}
+
       {section === 'import' && canManage && election.status === 'draft' && members.length > 0 && voterRows.some((v) => !v.membershipRecordId) && <section className="card">
         <h2 className="mb-3 font-bold">Link a voter to a member</h2>
         <p className="hint mb-3">A voter must be linked to a register record to verify with a membership number.</p>
@@ -141,7 +181,7 @@ export default async function MembersTab({ params, searchParams }: {
         {members.length === 0 ? <p className="text-sm text-slate-600">No matching members.</p> : <table className="stack-table text-left">
           <thead><tr className="border-b text-xs uppercase text-slate-500"><th className="py-2 pr-3">Membership no.</th><th className="py-2 pr-3">Name</th><th className="py-2 pr-3">Email</th><th className="py-2 pr-3">Phone</th><th className="py-2 pr-3">Status</th><th /></tr></thead>
           <tbody className="divide-y">{members.map((m) => <tr key={m.id}>
-            <td data-label="Membership no." className="font-mono">{m.membershipNumber ?? 'Unavailable'}</td><td data-label="Name">{m.fullName}</td><td data-label="Email" className="break-all">{m.email ?? '—'}</td><td data-label="Phone">{m.phone ? maskPhone(m.phone) : '—'}</td><td data-label="Status">{m.status}</td>
+            <td data-label="Membership no." className="font-mono">{m.membershipNumber ?? 'Unavailable'}</td><td data-label="Name">{m.fullName}</td><td data-label="Email" className="break-all">{m.email ?? '—'}</td><td data-label="Phone">{m.phone ? maskPhone(m.phone) : '—'}</td><td data-label="Status">{m.status}{m.memberRole === 'spouse' ? ` · Spouse · ${m.relationshipStatus}` : ' · Member'}</td>
             <td data-label="Actions" className="text-right">{(canManage && election.status === 'draft') || (canCorrect && election.status !== 'draft') ? <details className="text-left"><summary className="cursor-pointer text-indigo-700">Edit</summary><ActionForm action={updateMembershipRecord.bind(null, id, m.id)} className="mt-2 min-w-64 space-y-2" submitLabel={election.status === 'draft' ? 'Save' : 'Record correction'}>
               <input className="input" name="membershipNumber" aria-label="Membership number" defaultValue={m.membershipNumber ?? ''} required maxLength={election.membershipNumberMaxLength}/>
               <input className="input" name="fullName" aria-label="Full name" defaultValue={m.fullName} required maxLength={200}/>

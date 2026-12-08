@@ -6,7 +6,7 @@ import { postCsvWithProgress, type CsvUploadProgress } from '@/lib/csv-upload-pr
 import { ProgressBar } from './ProgressBar';
 import { COUNTRY_CALLING_CODES } from './CountryPhoneInput';
 
-const template = 'membershipNumber,fullName,email,phone\n00123,Example Member,member@example.com,09031234567\n';
+const template = 'membershipNumber,memberStatus,fullName,email,phone\n00123,Member,Example Member,member@example.com,09031234567\n';
 
 export function MembershipImport({ electionId, defaultCountryCode = '234' }: { electionId: string; defaultCountryCode?: string }) {
   const [csv, setCsv] = useState('');
@@ -48,7 +48,7 @@ export function MembershipImport({ electionId, defaultCountryCode = '234' }: { e
 
   return (
     <div className="space-y-3">
-      <p className="text-sm text-slate-600">Correct the CSV below and preview again. The import is all-or-nothing: every row must be valid and unique.</p>
+      <p className="text-sm text-slate-600">Correct the CSV below and preview again. The import is all-or-nothing. Use Member for ordinary records; use one Spouse row only when shared membership IDs are enabled and it is paired with its Member.</p>
       <a className="btn btn-secondary btn-sm inline-flex" download="membership-template.csv" href={`data:text/csv;charset=utf-8,${encodeURIComponent(template)}`}>Download CSV template</a>
       <label className="block max-w-md">
         <span className="label">Country code for unprefixed phone numbers</span>
@@ -67,13 +67,13 @@ export function MembershipImport({ electionId, defaultCountryCode = '234' }: { e
       </label>
       <button type="button" className="btn btn-secondary" disabled={busy || !csv.trim()} onClick={check}>{busy ? 'Checking…' : 'Preview import'}</button>
       {preview && <div className="space-y-3" role="status">
-        <p className="text-sm"><strong>{preview.counts.valid}</strong> valid · {preview.counts.duplicate} duplicate · {preview.counts.existing} already registered · {preview.counts.invalid} invalid</p>
+        <p className="text-sm"><strong>{preview.counts.valid}</strong> valid · {preview.pendingSpouse} pending evidence review · {preview.counts.duplicate} duplicate · {preview.counts.existing} already registered · {preview.counts.invalid} invalid</p>
         <div className="max-h-72 overflow-auto rounded-lg border border-slate-200">
           <table className="w-full min-w-[40rem] text-left text-xs">
             <thead className="sticky top-0 bg-slate-100"><tr><th className="p-2">Line</th><th className="p-2">Membership number</th><th className="p-2">Name</th><th className="p-2">Phone</th><th className="p-2">Result</th></tr></thead>
             <tbody>{preview.rows.slice(0, 500).map((r) => <tr key={r.line} className="border-t border-slate-100">
               <td className="p-2">{r.line}</td><td className="p-2">{r.membershipNumber ?? '—'}</td><td className="p-2">{r.fullName ?? '—'}</td><td className="p-2">{r.phone ?? '—'}</td>
-              <td className={`p-2 ${r.status === 'valid' ? 'text-emerald-800' : 'text-red-800'}`}>{r.status === 'valid' ? 'Ready' : r.reason}</td>
+              <td className={`p-2 ${r.status === 'valid' ? 'text-emerald-800' : 'text-red-800'}`}>{r.status === 'valid' ? r.relationshipPending ? 'Ready · pending evidence' : 'Ready' : r.reason}</td>
             </tr>)}</tbody>
           </table>
         </div>

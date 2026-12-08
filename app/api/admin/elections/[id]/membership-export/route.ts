@@ -18,8 +18,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       return NextResponse.json({ error: 'Some membership numbers cannot be decrypted. Restore the original encryption key before exporting the register.' }, { status: 409, headers: { 'Cache-Control': 'no-store' } });
     }
     const body = toCsv([
-      ['membershipNumber', 'fullName', 'email', 'phone', 'status'],
-      ...rows.map((r, index) => [membershipNumbers[index]!, r.fullName, r.email, r.phone, r.status]),
+      ['membershipNumber', 'memberStatus', 'fullName', 'email', 'phone', 'status', 'relationshipStatus'],
+      ...rows.map((r, index) => [membershipNumbers[index]!, r.memberRole === 'spouse' ? 'Spouse' : 'Member', r.fullName, r.email, r.phone, r.status, r.relationshipStatus]),
     ]);
     await logAudit({ actor: user.email, action: 'membership.export', electionId: id, meta: { count: rows.length } });
     return new NextResponse(body, { headers: {

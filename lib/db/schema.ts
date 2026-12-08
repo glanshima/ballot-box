@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  AnyPgColumn,
   boolean,
   check,
   date,
@@ -102,6 +103,8 @@ export const elections = pgTable('elections', {
   membershipPhoneCheck: text('membership_phone_check', { enum: ['otp', 'match'] }).notNull().default('otp'),
   membershipNumberFormat: text('membership_number_format', { enum: ['numeric', 'alphanumeric'] }).notNull().default('alphanumeric'),
   membershipNumberMaxLength: integer('membership_number_max_length').notNull().default(32),
+  sharedMembershipIdsEnabled: boolean('shared_membership_ids_enabled').notNull().default(false),
+  sharedMembershipVerificationMode: text('shared_membership_verification_mode', { enum: ['strict', 'relaxed'] }).notNull().default('strict'),
   contestantEligibility: text('contestant_eligibility', { enum: ['legacy', 'members_only', 'members_or_external'] }).notNull().default('legacy'),
   // ---- v3: shared claim link, delivery channels, venue-only voting ----
   sharedVotingEnabled: boolean('shared_voting_enabled').notNull().default(false),
@@ -132,6 +135,8 @@ export const elections = pgTable('elections', {
 }, (t) => [
   check('elections_member_number_length_check', sql`${t.membershipNumberMaxLength} BETWEEN 1 AND 64`),
   check('elections_nomination_cap_check', sql`${t.maxCandidatesPerNominator} IS NULL OR ${t.maxCandidatesPerNominator} BETWEEN 1 AND 100`),
+  check('elections_shared_membership_mode_check', sql`${t.sharedMembershipVerificationMode} IN ('strict','relaxed')`),
+  check('elections_shared_membership_voter_verification_check', sql`NOT ${t.sharedMembershipIdsEnabled} OR ${t.voterVerificationMethod} = 'membership_number'`),
 ]);
 
 /** Which delegated admins may manage which elections. */
@@ -499,6 +504,9 @@ export const membershipRecords = pgTable(
     electionId: uuid('election_id').notNull().references(() => elections.id, { onDelete: 'cascade' }),
     membershipNumberEnc: text('membership_number_enc').notNull(),
     membershipNumberHash: text('membership_number_hash').notNull(),
+    memberRole: text('member_role', { enum: ['member', 'spouse'] }).notNull().default('member'),
+    spouseOfId: uuid('spouse_of_id').references((): AnyPgColumn => membershipRecords.id, { onDelete: 'restrict' }),
+    relationshipStatus: text('relationship_status', { enum: ['none', 'pending', 'approved', 'rejected'] }).notNull().default('none'),
     fullName: text('full_name').notNull(),
     email: text('email'),
     phone: text('phone'),
@@ -509,11 +517,34 @@ export const membershipRecords = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    unique('membership_records_election_number_uq').on(t.electionId, t.membershipNumberHash),
+    uniqueIndex('membership_records_election_number_role_uq').on(t.electionId, t.membershipNumberHash, t.memberRole),
+    uniqueIndex('membership_records_spouse_parent_uq').on(t.spouseOfId).where(sql`${t.spouseOfId} is not null`),
+    uniqueIndex('membership_records_election_email_uq').on(t.electionId, sql`lower(${t.email})`).where(sql`${t.email} is not null`),
+    uniqueIndex('membership_records_election_phone_uq').on(t.electionId, t.phone).where(sql`${t.phone} is not null`),
     index('membership_records_election_name_idx').on(t.electionId, t.fullName),
     check('membership_records_name_check', sql`length(trim(${t.fullName})) > 0`),
+    check('membership_records_relationship_check', sql`(${t.memberRole} = 'member' AND ${t.spouseOfId} IS NULL AND ${t.relationshipStatus} = 'none') OR (${t.memberRole} = 'spouse' AND ${t.spouseOfId} IS NOT NULL AND ${t.relationshipStatus} IN ('pending','approved','rejected'))`),
+    check('membership_records_spouse_contacts_check', sql`${t.memberRole} <> 'spouse' OR (${t.email} IS NOT NULL AND ${t.phone} IS NOT NULL)`),
   ],
 );
+
+/** Strict-mode marriage evidence; encrypted at rest and available only through authorized admin routes. */
+export const membershipRelationshipEvidence = pgTable('membership_relationship_evidence', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  electionId: uuid('election_id').notNull().references(() => elections.id, { onDelete: 'cascade' }),
+  spouseRecordId: uuid('spouse_record_id').notNull().references(() => membershipRecords.id, { onDelete: 'cascade' }),
+  encryptedContent: text('encrypted_content').notNull(),
+  contentType: text('content_type').notNull(),
+  uploadedBy: uuid('uploaded_by').references(() => admins.id, { onDelete: 'set null' }),
+  reviewStatus: text('review_status', { enum: ['pending', 'approved', 'rejected'] }).notNull().default('pending'),
+  reviewedBy: uuid('reviewed_by').references(() => admins.id, { onDelete: 'set null' }),
+  reviewNote: text('review_note'),
+  reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index('membership_relationship_evidence_scope_idx').on(t.electionId, t.spouseRecordId, t.createdAt),
+  check('membership_relationship_evidence_type_check', sql`${t.contentType} IN ('image/jpeg','image/png','image/webp','application/pdf')`),
+]);
 
 /** Immutable register change history. Snapshot membership numbers are ciphertext, not plaintext. */
 export const membershipRecordRevisions = pgTable(

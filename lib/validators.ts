@@ -153,6 +153,7 @@ export const membershipVerificationStartSchema = z.object({
   participant: z.enum(['voter', 'nominator', 'contestant']),
   method: z.enum(['email', 'phone', 'membership_number']),
   credential: z.string().trim().min(1).max(254),
+  contact: z.string().trim().max(254).optional(),
 }).strict();
 
 export const membershipVerificationCompleteSchema = membershipVerificationStartSchema.extend({

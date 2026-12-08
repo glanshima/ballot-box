@@ -20,7 +20,7 @@ export async function POST(request: Request) {
   if (!(await checkLimitProd('membershipStartIp', ip))) return json({ error: 'Too many attempts. Please try again later.' }, 429);
   const parsed = membershipVerificationStartSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return json({ error: 'Invalid request.' }, 400);
-  const { electionId, participant, method, credential } = parsed.data;
+  const { electionId, participant, method, credential, contact } = parsed.data;
   const election = await getElection(electionId);
   if (!election || configuredMethod(election, participant as MembershipParticipant) !== method) return json(generic, 400);
   const pinSetup = participant === 'voter' && election.sharedVotingEnabled && election.pinSetupBeforeOpen && election.status === 'draft' && Date.now() < election.opensAt.getTime();
@@ -36,7 +36,7 @@ export async function POST(request: Request) {
   }
   const rateKey = identifierHash(electionId, cleaned);
   if (!(await checkLimitProd('membershipStartId', `${electionId}:${rateKey}`))) return json({ error: 'Too many attempts. Please try again later.' }, 429);
-  const identity = await resolveMembershipIdentity(election, method as MembershipMethod, credential);
+  const identity = await resolveMembershipIdentity(election, method as MembershipMethod, credential, contact);
   if (!identity) return json(generic, 400);
   if (method === 'membership_number' && !identity.record.phone) return json(generic, 400);
 
