@@ -69,7 +69,8 @@ export default async function SharedVotePage({ params }: { params: Promise<{ tok
   if (memberMode && memberSession) {
     [memberVoter] = await getDb().select({ id: voters.id, membershipRecordId: voters.membershipRecordId, email: voters.email, phone: voters.phone, voterPinHash: voters.voterPinHash, hasVoted: voters.hasVoted })
       .from(voters).where(and(eq(voters.electionId, election.id), eq(voters.membershipRecordId, memberSession.membershipRecordId))).limit(1);
-    if (!memberVoter || memberVoter.hasVoted) return <Notice election={{ ...branding, title: election.title, ...scheduleProps }} title="Voter record not found" body="Contact your election officer to check your voter registration." />;
+    if (!memberVoter) return <Notice election={{ ...branding, title: election.title, ...scheduleProps }} title="Voter record not found" body="Contact your election officer to check your voter registration." />;
+    if (memberVoter.hasVoted) return <Notice election={{ ...branding, title: election.title, ...scheduleProps }} title="Already voted" body="Your vote has been recorded. Thank you." />;
     if (election.pinSetupBeforeOpen && !memberVoter.voterPinHash) return <main className="mx-auto max-w-md space-y-3 px-4 py-10"><VoterHeader title={election.title} {...branding} /><ElectionVotingWindow opensAt={scheduleProps.opensAt} closesAt={scheduleProps.closesAt} status="open" /><h1 className="text-xl font-bold">Set up your voting PIN</h1><MemberPinSetup token={token} beforeOpen={false} pinPattern={election.voterPinPattern} pinLength={election.voterPinLength} votingWindow={votingWindow} /></main>;
     if (election.pinSetupBeforeOpen && !session) {
       const memberGate = await presenceState(election, jar.get(PRESENCE_COOKIE)?.value, memberVoter.id);

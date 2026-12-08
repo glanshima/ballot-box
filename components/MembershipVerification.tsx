@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { CountryPhoneInput } from './CountryPhoneInput';
 import { PinCodeInput } from './PinCodeInput';
 import { HelpTip } from './HelpTip';
+import { ErrorMessage } from './ErrorMessage';
 
 type Participant = 'voter' | 'nominator' | 'contestant';
 type Method = 'email' | 'phone' | 'membership_number';
@@ -26,28 +27,31 @@ export function MembershipVerification({
   const [maskedPhone, setMaskedPhone] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorTitle, setErrorTitle] = useState<string | undefined>();
+  const [errorNextStep, setErrorNextStep] = useState<string | undefined>();
+  const [errorReference, setErrorReference] = useState<string | undefined>();
 
   async function start(e: React.FormEvent) {
-    e.preventDefault(); setBusy(true); setError(null);
+    e.preventDefault(); setBusy(true); setError(null); setErrorTitle(undefined); setErrorNextStep(undefined); setErrorReference(undefined);
     try {
       const res = await fetch('/api/membership/verify/start', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ electionId, participant, method, credential, contact: method === 'membership_number' && sharedMembershipIdsEnabled ? contact : undefined }) });
-      const data = await res.json() as { ok?: boolean; mode?: 'match' | 'otp'; maskedPhone?: string; error?: string };
-      if (!res.ok || !data.ok || !data.mode) { setError(data.error ?? 'Could not start verification. Check the details and try again.'); return; }
+      const data = await res.json() as { ok?: boolean; mode?: 'match' | 'otp'; maskedPhone?: string; error?: string; title?: string; nextStep?: string; referenceId?: string };
+      if (!res.ok || !data.ok || !data.mode) { setError(data.error ?? 'Could not start verification. Check the details and try again.'); setErrorTitle(data.title); setErrorNextStep(data.nextStep); setErrorReference(data.referenceId); return; }
       setMode(data.mode); setMaskedPhone(data.maskedPhone ?? null);
-    } catch { setError('Network problem. Please try again.'); }
+    } catch { setError('We could not reach the verification service.'); setErrorNextStep('Check your connection and continue again. Your details have not been submitted.'); }
     finally { setBusy(false); }
   }
 
   async function complete(e: React.FormEvent) {
-    e.preventDefault(); setBusy(true); setError(null);
+    e.preventDefault(); setBusy(true); setError(null); setErrorTitle(undefined); setErrorNextStep(undefined); setErrorReference(undefined);
     try {
       const res = await fetch('/api/membership/verify/complete', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ electionId, participant, method, credential, contact: method === 'membership_number' && sharedMembershipIdsEnabled ? contact : undefined, phone: mode === 'match' ? phone : undefined, code: mode === 'otp' ? code.replace(/\s/g, '') : undefined }) });
-      const data = await res.json() as { ok?: boolean; error?: string };
-      if (!res.ok || !data.ok) { setError(data.error ?? 'Those details could not be verified. Check them and try again.'); return; }
+      const data = await res.json() as { ok?: boolean; error?: string; title?: string; nextStep?: string; referenceId?: string };
+      if (!res.ok || !data.ok) { setError(data.error ?? 'Those details could not be verified. Check them and try again.'); setErrorTitle(data.title); setErrorNextStep(data.nextStep); setErrorReference(data.referenceId); return; }
       router.refresh();
-    } catch { setError('Network problem. Please try again.'); }
+    } catch { setError('We could not confirm whether verification completed.'); setErrorNextStep('Refresh this page to check your verification status before entering the code again.'); }
     finally { setBusy(false); }
   }
 
@@ -66,8 +70,8 @@ export function MembershipVerification({
         <p className="text-sm text-slate-700">A six-digit code was sent to the registered contact{maskedPhone ? ` ending ${maskedPhone}` : ''}. It expires in 10 minutes.</p>
         <fieldset><legend className="label">Verification code</legend><PinCodeInput value={code.replace(/\s/g, '')} onChange={(next) => setCode(next.replace(/\s/g, ''))} length={6} pattern="numeric" label="Verification code" autoComplete="one-time-code" /></fieldset>
       </>}
-      <div className="space-y-1"><button className="btn btn-primary w-full" type="submit" disabled={busy}>{busy ? 'Verifying…' : 'Verify'}</button><button className="min-h-11 w-full text-sm font-semibold text-indigo-700 underline" type="button" disabled={busy} onClick={() => { setMode('credential'); setCode(''); setPhone(''); setError(null); }}>Start over</button></div>
+      <div className="space-y-1"><button className="btn btn-primary w-full" type="submit" disabled={busy}>{busy ? 'Verifying…' : 'Verify'}</button><button className="min-h-11 w-full text-sm font-semibold text-indigo-700 underline" type="button" disabled={busy} onClick={() => { setMode('credential'); setCode(''); setPhone(''); setError(null); setErrorTitle(undefined); setErrorNextStep(undefined); setErrorReference(undefined); }}>Start over</button></div>
     </form>}
-    {error && <p className="flex gap-2 rounded-control bg-red-50 px-3 py-2 text-sm text-red-900" role="alert" aria-live="polite"><span aria-hidden="true">!</span><span>{error}</span></p>}
+    {error && <ErrorMessage message={error} title={errorTitle} nextStep={errorNextStep} referenceId={errorReference} />}
   </section>;
 }

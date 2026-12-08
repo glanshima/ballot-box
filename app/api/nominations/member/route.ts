@@ -11,6 +11,7 @@ import { checkLimitClosed, getClientIp } from '@/lib/ratelimit';
 import { memberNominationSchema } from '@/lib/validators';
 import { normalisePhone } from '@/lib/phone';
 import { nomineeContactError } from '@/lib/nomination-contact';
+import { unexpectedApiError } from '@/lib/errors/api';
 
 export const dynamic = 'force-dynamic';
 
@@ -156,7 +157,7 @@ export async function POST(request: Request) {
       minNominators: election.minNominators,
       maxNominators: election.maxNominators,
     });
-  } catch {
-    return fail('Could not record the nomination. Please try again.', 500);
+  } catch (error) {
+    return NextResponse.json(unexpectedApiError('nomination.member.submit', error), { status: 500, headers: { 'Cache-Control': 'no-store' } });
   }
 }

@@ -12,6 +12,7 @@ import { sessionMember } from '@/lib/nominations/member';
 import { and, eq } from 'drizzle-orm';
 import { normalisePhone } from '@/lib/phone';
 import { nomineeContactError } from '@/lib/nomination-contact';
+import { unexpectedApiError } from '@/lib/errors/api';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,6 +20,7 @@ const fail = (error: string, status: number) => NextResponse.json({ ok: false, e
 
 /** Public nomination submission. */
 export async function POST(request: Request) {
+  try {
   const origin = request.headers.get('origin');
   if (origin && origin !== new URL(request.url).origin) return fail('Forbidden', 403);
   if (!(await checkLimitClosed('nominate', getClientIp(request.headers)))) {
@@ -95,4 +97,7 @@ export async function POST(request: Request) {
   if (!row) return fail('A nomination using this email or phone has already been submitted.', 409);
   await logAudit({ actor: 'public', action: 'nomination.submitted', electionId: election.id, meta: { nominationId: row.id } });
   return NextResponse.json({ ok: true });
+  } catch (error) {
+    return NextResponse.json(unexpectedApiError('nomination.submit', error), { status: 500, headers: { 'Cache-Control': 'no-store' } });
+  }
 }

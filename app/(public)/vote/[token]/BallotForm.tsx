@@ -5,6 +5,7 @@ import { OptionAvatar } from '@/components/OptionAvatar';
 import { VoterHeader, type VoterBranding } from '@/components/VoterHeader';
 import { HelpTip } from '@/components/HelpTip';
 import { ElectionVotingWindow } from '@/components/ElectionVotingWindow';
+import { ErrorMessage } from '@/components/ErrorMessage';
 
 type Opt = { id: string; label: string; description: string | null; imageUrl: string | null };
 type Group = { position: string | null; options: Opt[]; seats?: number };
@@ -24,6 +25,10 @@ export function BallotForm({ token, claim = false, title, description, groups, b
   const [positionIndex, setPositionIndex] = useState(0);
   const [picked, setPicked] = useState<Record<string, string[]>>({});
   const [error, setError] = useState<string | null>(null);
+  const [errorTitle, setErrorTitle] = useState<string | undefined>();
+  const [errorNextStep, setErrorNextStep] = useState<string | undefined>();
+  const [errorReference, setErrorReference] = useState<string | undefined>();
+  const [canCheckSubmission, setCanCheckSubmission] = useState(false);
   const [busy, setBusy] = useState(false);
   const [offline, setOffline] = useState(false);
   const [recordedAt, setRecordedAt] = useState('');
@@ -69,8 +74,47 @@ export function BallotForm({ token, claim = false, title, description, groups, b
   function changePosition(index: number) {
     setPositionIndex(index); goToStep(0);
   }
+  function clearError() {
+    setError(null); setErrorTitle(undefined); setErrorNextStep(undefined); setErrorReference(undefined); setCanCheckSubmission(false);
+  }
+  async function resolveSubmissionStatus() {
+    try {
+      const response = await fetch(claim ? '/api/vote/claim/status' : '/api/vote/status', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store',
+        body: JSON.stringify(claim ? {} : { token }),
+      });
+      const data = await response.json().catch(() => ({})) as { status?: string; safeToRetry?: boolean; error?: string; title?: string; nextStep?: string; referenceId?: string };
+      if (data.status === 'recorded') {
+        clearError(); setRecordedAt(''); goToStep(2); return true;
+      }
+      if (data.status === 'not_recorded' && data.safeToRetry) {
+        setErrorTitle('No vote was recorded'); setError('Your ballot is not recorded.');
+        setErrorNextStep('It is safe to return to your choices and try again.'); setCanCheckSubmission(false); return false;
+      }
+      if (data.status === 'unavailable') {
+        setErrorTitle(data.title ?? 'Submission status unavailable');
+        setError(data.error ?? 'We could not confirm whether your ballot was recorded.');
+        setErrorNextStep(data.nextStep ?? 'Do not submit again yet. Refresh this page or contact your election officer for help.');
+        setCanCheckSubmission(true); return false;
+      }
+      setErrorTitle('We could not confirm your vote');
+      setError('The submission status check did not complete.');
+      setErrorNextStep('Do not submit again yet. Check the status again or contact your election officer.');
+      setErrorReference(data.referenceId); setCanCheckSubmission(true); return false;
+    } catch {
+      setErrorTitle('We could not confirm your vote');
+      setError('The submission status could not be reached.');
+      setErrorNextStep('Do not submit again yet. Check the status again or contact your election officer.');
+      setCanCheckSubmission(true); return false;
+    }
+  }
+  async function checkSubmissionStatus() {
+    setBusy(true);
+    await resolveSubmissionStatus();
+    setBusy(false);
+  }
   async function submit() {
-    setBusy(true); setError(null);
+    setBusy(true); clearError();
     try {
       const res = await fetch(claim ? '/api/vote/claim' : '/api/vote', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store',
@@ -81,8 +125,16 @@ export function BallotForm({ token, claim = false, title, description, groups, b
         goToStep(2); return;
       }
       if (res.status === 429) setError('Too many tries. Wait a few minutes, then try again.');
-      else { const data = (await res.json().catch(() => ({}))) as { code?: string }; setError(ERRORS[data.code ?? ''] ?? 'We could not record your vote. Review your choices and try again.'); }
-    } catch { setError('Network problem. Your vote was not recorded. Reconnect, then try again.'); }
+      else {
+        const data = (await res.json().catch(() => ({}))) as { code?: string; errorCode?: string; error?: string; title?: string; nextStep?: string; referenceId?: string };
+        if (data.code === 'voted' || data.errorCode === 'VOT_ALREADY_RECORDED' || res.status >= 500) {
+          await resolveSubmissionStatus();
+        } else {
+          setErrorTitle(data.title); setError(data.error ?? ERRORS[data.code ?? ''] ?? 'We could not record your vote.');
+          setErrorNextStep(data.nextStep); setErrorReference(data.referenceId);
+        }
+      }
+    } catch { await resolveSubmissionStatus(); }
     finally { setBusy(false); }
   }
 
@@ -142,7 +194,9 @@ export function BallotForm({ token, claim = false, title, description, groups, b
           <div className="flex min-w-0 items-center gap-3">{options[0] && <OptionAvatar label={options[0].label} imageUrl={options[0].imageUrl} size="sm" />}<div className="min-w-0"><p className="text-xs font-semibold text-slate-600">{g.position ?? 'Your choice'}</p><p className="break-words font-semibold text-slate-900">{selection.includes(ABSTAIN) ? 'Abstain' : options.map((o) => o.label).join(', ')}</p></div></div>
           <button type="button" onClick={() => changePosition(i)} className="min-h-11 shrink-0 px-2 text-sm font-semibold text-indigo-700 hover:underline">Change</button>
         </li>; })}</ul>
-        {error && <p role="alert" aria-live="polite" className="rounded-control border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900">{error}</p>}
+        {error && <ErrorMessage message={error} title={errorTitle} nextStep={errorNextStep} referenceId={errorReference}>
+          {canCheckSubmission && <button type="button" className="btn btn-secondary btn-sm mt-2" onClick={checkSubmissionStatus} disabled={busy}>Check submission status</button>}
+        </ErrorMessage>}
       </section> : null}
     </main>
 

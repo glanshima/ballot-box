@@ -11,14 +11,17 @@ import { makeMembershipSession, membershipCookieHeader, type MembershipParticipa
 import { normalisePhone } from '@/lib/phone';
 import { identifierHash } from '@/lib/crypto';
 import { makeClaimSession, sessionCookieHeaders } from '@/lib/claim-session';
+import { errorPayload } from '@/lib/errors/catalogue';
+import { unexpectedApiError } from '@/lib/errors/api';
 
 export const dynamic = 'force-dynamic';
-const fail = (status = 401) => NextResponse.json({ ok: false, error: 'That did not work. Check the details and try again.' }, { status, headers: { 'Cache-Control': 'no-store' } });
+const fail = (status = 401) => NextResponse.json({ ...errorPayload('PIN_VERIFICATION_FAILED'), error: 'That did not work. Check the details and try again.' }, { status, headers: { 'Cache-Control': 'no-store' } });
 
 export async function POST(request: Request) {
+  try {
   if (!originOk(request)) return fail(403);
   const ip = getClientIp(request.headers);
-  if (!(await checkLimitProd('membershipVerifyIp', ip))) return fail(429);
+  if (!(await checkLimitProd('membershipVerifyIp', ip))) return NextResponse.json(errorPayload('SYS_RATE_LIMITED'), { status: 429, headers: { 'Cache-Control': 'no-store' } });
   const parsed = membershipVerificationCompleteSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: 'Invalid request.' }, { status: 400, headers: { 'Cache-Control': 'no-store' } });
   const { electionId, participant, method, credential, code, phone, contact } = parsed.data;
@@ -29,7 +32,7 @@ export async function POST(request: Request) {
   const identity = await resolveMembershipIdentity(election, method as MembershipMethod, credential, contact);
   if (!identity) return fail();
   const rateHash = identifierHash(electionId, identity.target);
-  if (!(await checkLimitProd('membershipVerifyId', `${electionId}:${rateHash}`))) return fail(429);
+  if (!(await checkLimitProd('membershipVerifyId', `${electionId}:${rateHash}`))) return NextResponse.json(errorPayload('SYS_RATE_LIMITED'), { status: 429, headers: { 'Cache-Control': 'no-store' } });
 
   let verified = false;
   if (method === 'membership_number' && election.membershipPhoneCheck === 'match') {
@@ -58,4 +61,7 @@ export async function POST(request: Request) {
     }
   }
   return response;
+  } catch (error) {
+    return NextResponse.json(unexpectedApiError('membership.verify.complete', error), { status: 500, headers: { 'Cache-Control': 'no-store' } });
+  }
 }

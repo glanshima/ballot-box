@@ -4,6 +4,7 @@ import { startTransition, useActionState, useEffect, useId, useRef, useState, ty
 import type { ActionState } from '@/lib/action-utils';
 import { CopyButton } from './CopyButton';
 import { ShareLinkButton } from './ShareLinkButton';
+import { ErrorMessage } from './ErrorMessage';
 
 type Props = {
   action: (prev: ActionState, fd: FormData) => Promise<ActionState>;
@@ -89,8 +90,8 @@ export function ActionForm({ action, children, className, submitLabel, submitCla
           </button>
         )}
         {visible?.error && (
-          <div role="alert" className="mt-2 flex items-start gap-2 rounded-md bg-red-50 px-3 py-2 text-sm text-red-800">
-            <p className="flex-1">{visible.error}</p>
+          <div className="mt-2 flex items-start gap-2">
+            <div className="flex-1"><ErrorMessage message={visible.error} title={visible.title} nextStep={visible.nextStep} referenceId={visible.referenceId} severity={visible.severity} operationMayHaveChanged={visible.operationMayHaveChanged} /></div>
             <button type="button" onClick={() => setDismissed(true)} className="text-red-800/70 hover:text-red-900" aria-label="Dismiss">×</button>
           </div>
         )}

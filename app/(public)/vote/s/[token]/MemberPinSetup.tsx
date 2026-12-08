@@ -3,11 +3,13 @@
 import { useState } from 'react';
 import { PinCodeInput } from '@/components/PinCodeInput';
 import { LocalTimeWindow } from '@/components/LocalTimeWindow';
+import { ErrorMessage } from '@/components/ErrorMessage';
 
 export function MemberPinSetup({ token, beforeOpen, alreadySet = false, onDone, pinPattern = 'numeric', pinLength = 6, votingWindow = '' }: { token: string; beforeOpen: boolean; alreadySet?: boolean; onDone?: () => void; pinPattern?: 'numeric' | 'alphanumeric'; pinLength?: number; votingWindow?: string }) {
   const [pin, setPin] = useState('');
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [errorDetails, setErrorDetails] = useState<{ title?: string; nextStep?: string; referenceId?: string }>({});
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState(false);
   const [changing, setChanging] = useState(false);
@@ -17,13 +19,17 @@ export function MemberPinSetup({ token, beforeOpen, alreadySet = false, onDone, 
   async function save(e: React.FormEvent) {
     e.preventDefault();
     if (pin !== confirm) return setError('The PIN entries do not match.');
-    setBusy(true); setError(null);
+    setBusy(true); setError(null); setErrorDetails({});
     try {
       const res = await fetch('/api/vote/claim/pin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, cache: 'no-store', body: JSON.stringify({ mode: 'membership', token, pin }) });
-      const data = await res.json().catch(() => ({})) as { error?: string };
-      if (!res.ok) return setError(data.error ?? 'Could not save your PIN. Please try again.');
+      const data = await res.json().catch(() => ({})) as { error?: string; title?: string; nextStep?: string; referenceId?: string };
+      if (!res.ok) {
+        setError(data.error ?? 'Could not save your PIN.');
+        setErrorDetails({ title: data.title, nextStep: data.nextStep, referenceId: data.referenceId });
+        return;
+      }
       setDone(true);
-    } catch { setError('Network problem. Please try again.'); }
+    } catch { setError('We could not confirm whether your PIN was saved.'); setErrorDetails({ nextStep: 'Refresh this page and check your PIN status before submitting again.' }); }
     finally { setBusy(false); }
   }
 
@@ -36,7 +42,7 @@ export function MemberPinSetup({ token, beforeOpen, alreadySet = false, onDone, 
     <p className="text-sm text-slate-700">Choose a private {rule} PIN. Election administrators cannot view it.</p>
     <fieldset><legend className="label">{rule} PIN</legend><PinCodeInput value={pin} onChange={setPin} length={pinLength} pattern={pinPattern} label="PIN" masked /></fieldset>
     <fieldset><legend className="label">Confirm PIN</legend><PinCodeInput value={confirm} onChange={setConfirm} length={pinLength} pattern={pinPattern} label="Confirm PIN" masked /></fieldset>
-    {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+    {error && <ErrorMessage message={error} {...errorDetails} />}
     <button className="btn btn-primary" disabled={busy}>{busy ? 'Saving securely…' : 'Save PIN'}</button>
   </form>;
 }

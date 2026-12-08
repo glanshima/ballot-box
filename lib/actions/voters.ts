@@ -12,6 +12,7 @@ import { voters } from '@/lib/db/schema';
 import { assertDraft } from '@/lib/election-rules';
 import { normalisePhone } from '@/lib/phone';
 import { voterSchema } from '@/lib/validators';
+import { logUnexpectedError } from '@/lib/errors/diagnostics';
 
 const refresh = (id: string) => revalidatePath(`/admin/elections/${id}`, 'layout');
 const MAX_CSV_CHARS = 500_000;
@@ -36,7 +37,7 @@ export async function previewVoters(electionId: string, csv: string, countryCode
   try {
     const { election } = await requireElectionAction(electionId);
     assertDraft(election);
-    if (csv.length > MAX_CSV_CHARS) throw new AppError('File too large.');
+    if (csv.length > MAX_CSV_CHARS) throw new AppError('File too large (maximum 500 KB).', { code: 'VTR_IMPORT_INVALID' });
     const rows = parseVoterCsv(csv, await existingEmails(electionId), csvCallingCode(countryCode));
     const counts = { valid: 0, invalid: 0, duplicate: 0, existing: 0 };
     for (const r of rows) counts[r.status]++;
@@ -47,25 +48,51 @@ export async function previewVoters(electionId: string, csv: string, countryCode
 }
 
 /** Step 2: re-parse on the server (never trust the client's preview) and insert the valid rows. */
-export async function importVoters(electionId: string, csv: string, countryCode?: string): Promise<{ ok: boolean; message: string }> {
-  const res = await run(async () => {
+export async function importVoters(electionId: string, csv: string, countryCode?: string): Promise<{
+  ok: boolean; message: string; importedCount?: number; totalCount?: number; errorCode?: string; referenceId?: string;
+}> {
+  let importedCount = 0;
+  let totalCount = 0;
+  try {
     const { user, election } = await requireElectionAction(electionId);
     assertDraft(election);
-    if (csv.length > MAX_CSV_CHARS) throw new AppError('File too large.');
+    if (csv.length > MAX_CSV_CHARS) throw new AppError('File too large (maximum 500 KB).', { code: 'VTR_IMPORT_INVALID' });
     const valid = parseVoterCsv(csv, await existingEmails(electionId), csvCallingCode(countryCode)).filter((r) => r.status === 'valid');
-    if (valid.length === 0) throw new AppError('No new valid voters to import.');
+    if (valid.length === 0) throw new AppError('No new valid voters to import. Review invalid rows or refresh to confirm existing records.', { code: 'VTR_IMPORT_INVALID' });
+    totalCount = valid.length;
     const db = getDb();
     for (let i = 0; i < valid.length; i += 500) {
-      await db
+      const inserted = await db
         .insert(voters)
         .values(valid.slice(i, i + 500).map((r) => ({ electionId, email: r.email, phone: r.phone, name: r.name })))
-        .onConflictDoNothing();
+        .onConflictDoNothing()
+        .returning({ id: voters.id });
+      importedCount += inserted.length;
     }
-    await logAudit({ actor: user.email, action: 'voters.import', electionId, meta: { count: valid.length } });
+    if (!importedCount) throw new AppError('Those records were already added. Refresh the voter list to confirm.');
+    let auditReferenceId: string | undefined;
+    try {
+      await logAudit({ actor: user.email, action: 'voters.import', electionId, meta: { count: importedCount } });
+    } catch (error) {
+      // The voter records are already saved; do not tell the user that the import failed.
+      auditReferenceId = logUnexpectedError('voters.import.audit', error);
+    }
     refresh(electionId);
-    return `Imported ${valid.length} voter(s).`;
-  });
-  return { ok: !!res?.ok, message: res?.ok ? (res.message ?? 'Done.') : (res?.error ?? 'Failed.') };
+    const skipped = totalCount - importedCount;
+    return { ok: true, importedCount, totalCount, referenceId: auditReferenceId,
+      message: `Imported ${importedCount} voter(s)${skipped ? `; ${skipped} duplicate row(s) were skipped` : ''}.${auditReferenceId ? ` The import is complete, but its audit confirmation failed. Reference: ${auditReferenceId}` : ''}` };
+  } catch (error) {
+    if (importedCount > 0) {
+      const referenceId = logUnexpectedError('voters.import.partial', error);
+      refresh(electionId);
+      return {
+        ok: false, importedCount, totalCount, errorCode: 'FILE_IMPORT_PARTIAL', referenceId,
+        message: `The import stopped after saving ${importedCount} of ${totalCount} valid voter row(s). Refresh the voter list to confirm; preview the CSV again to import any rows still missing. Reference: ${referenceId}`,
+      };
+    }
+    const result = await run(async () => { throw error; });
+    return { ok: false, errorCode: result?.errorCode, referenceId: result?.referenceId, message: result?.error ?? 'The voter import could not be completed.' };
+  }
 }
 
 export async function addVoter(electionId: string, _p: ActionState, fd: FormData) {

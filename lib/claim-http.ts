@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { errorPayload } from './errors/catalogue';
 
 export const NO_STORE = { 'Cache-Control': 'no-store' } as const;
 
@@ -21,5 +22,5 @@ export function cookieFrom(request: Request, name: string): string | undefined {
 export const json = (body: unknown, status = 200, extra: Record<string, string> = {}) =>
   NextResponse.json(body, { status, headers: { ...NO_STORE, ...extra } });
 
-export const tooMany = () => json({ error: 'Too many requests. Please wait a moment.' }, 429);
+export const tooMany = () => json(errorPayload('SYS_RATE_LIMITED'), 429);
 export const forbidden = () => json({ error: 'Forbidden' }, 403);

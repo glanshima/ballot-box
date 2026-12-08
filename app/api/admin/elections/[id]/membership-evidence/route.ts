@@ -9,6 +9,9 @@ import { assertDraft } from '@/lib/election-rules';
 import { ATTACHMENT_MAX_BYTES, validateAttachmentBytes } from '@/lib/nominations/attachments';
 import { logAudit } from '@/lib/audit';
 import { isUuid } from '@/lib/db/queries';
+import { AppError } from '@/lib/app-error';
+import { errorPayload } from '@/lib/errors/catalogue';
+import { unexpectedApiError } from '@/lib/errors/api';
 
 const json = (body: object, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
 
@@ -37,8 +40,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     ]);
     await logAudit({ actor: user.email, action: 'membership.spouse.evidence.upload', electionId, meta: { memberId: recordId, contentType: checked.contentType, size: checked.size } });
     return json({ ok: true, message: 'Evidence uploaded privately and queued for review.' });
-  } catch {
-    return json({ ok: false, error: 'Could not upload evidence. Check your permission and try again.' }, 403);
+  } catch (error) {
+    if (error instanceof AppError) {
+      const locked = error.message.toLowerCase().includes('locked');
+      return json({ ...errorPayload(locked ? 'ELC_SETTINGS_LOCKED' : 'PERM_DENIED'), error: locked ? error.message : 'You do not have permission to upload evidence for this election.' }, locked ? 409 : 403);
+    }
+    return json(unexpectedApiError('membership.evidence.upload', error), 500);
   }
 }
 
@@ -60,7 +67,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       'Cache-Control': 'private, no-store',
       'X-Content-Type-Options': 'nosniff',
     } });
-  } catch {
-    return NextResponse.json({ error: 'Forbidden' }, { status: 403, headers: { 'Cache-Control': 'no-store' } });
+  } catch (error) {
+    if (error instanceof AppError) return NextResponse.json({ ...errorPayload('PERM_DENIED'), error: 'You do not have permission to view this evidence.' }, { status: 403, headers: { 'Cache-Control': 'no-store' } });
+    return NextResponse.json(unexpectedApiError('membership.evidence.download', error), { status: 500, headers: { 'Cache-Control': 'no-store' } });
   }
 }

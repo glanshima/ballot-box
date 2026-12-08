@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getAdminUser } from '@/lib/authz';
 import { getMonitoringSnapshot, type MonitoringFilters } from '@/lib/monitoring';
+import { unexpectedApiError } from '@/lib/errors/api';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,7 +30,7 @@ export async function GET(request: Request) {
   try {
     const snapshot = await getMonitoringSnapshot(user, filters);
     return NextResponse.json(snapshot, { headers: { 'Cache-Control': 'private, no-store' } });
-  } catch {
-    return NextResponse.json({ error: 'Monitoring data could not be refreshed.' }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
+  } catch (error) {
+    return NextResponse.json(unexpectedApiError('admin.monitoring.refresh', error), { status: 503, headers: { 'Cache-Control': 'no-store' } });
   }
 }

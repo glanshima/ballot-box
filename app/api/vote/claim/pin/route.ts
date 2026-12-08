@@ -12,6 +12,7 @@ import { validateMembershipSessionToken, MEMBERSHIP_SESSION_COOKIE } from '@/lib
 import { membershipVoterPinSetupSchema } from '@/lib/validators';
 import { pinSetupGrantSchema } from '@/lib/validators';
 import { PIN_SETUP_COOKIE, pinSetupCookieHeader, readPinSetupGrant } from '@/lib/pin-setup-session';
+import { unexpectedApiError } from '@/lib/errors/api';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,7 +28,7 @@ export async function POST(request: Request) {
       if (!election || election.voterVerificationMethod !== 'legacy') return json({ error: 'PIN setup is not available.' }, 404);
       if (!isVoterPinValid(grantBody.data.pin, { pattern: election.voterPinPattern, length: election.voterPinLength })) return json({ error: `PIN must be ${election.voterPinLength} ${election.voterPinPattern === 'numeric' ? 'digits' : 'letters or numbers'}.` }, 400);
       const grant = readPinSetupGrant(cookieFrom(request, PIN_SETUP_COOKIE), election.id);
-      if (!grant) return json({ error: 'Your verification expired. Request a new code and try again.' }, 401);
+      if (!grant) return json({ error: 'Your verification expired. Request a new code and try again.', errorCode: 'PIN_VERIFICATION_EXPIRED' }, 401);
       if (election.status === 'open' && !(await presenceOk(election, cookieFrom(request, PRESENCE_COOKIE), grant.voterId))) {
         return json({ error: 'Scan the code currently on the screen at the venue.', code: 'presence_required' }, 403);
       }
@@ -90,8 +91,7 @@ export async function POST(request: Request) {
       .where(and(eq(voters.id, verified.voterId), eq(voters.electionId, election.id), eq(voters.hasVoted, false))).returning({ id: voters.id });
     if (updated.length === 0) return json({ error: 'That did not work. Check your details and try again.' }, 401);
     return json({ ok: true, message: 'Your PIN is set. Keep it private; you will use the same link and PIN when voting opens.' });
-  } catch {
-    console.error('[claim/pin] unexpected error');
-    return json({ error: 'Something went wrong. Please try again.' }, 500);
+  } catch (error) {
+    return json(unexpectedApiError('vote.pin.setup', error), 500);
   }
 }

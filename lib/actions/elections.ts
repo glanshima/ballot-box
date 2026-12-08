@@ -395,7 +395,7 @@ export async function launchElection(electionId: string, _p: ActionState, _fd: F
       .from(nominations)
       .where(and(eq(nominations.electionId, electionId), eq(nominations.status, 'pending')));
     const problems = launchProblems({ election, options: opts, voterCount: Number(vc?.n ?? 0), pendingNominations: Number(pn?.n ?? 0), now: new Date() });
-    if (problems.length > 0) throw new AppError(problems.join(' '));
+    if (problems.length > 0) throw new AppError(problems.join(' '), { code: 'ELC_LAUNCH_BLOCKED' });
     const launched = await db.update(elections)
       .set({ status: 'open' })
       .where(and(eq(elections.id, electionId), eq(elections.status, 'draft')))
@@ -613,7 +613,7 @@ export async function cloneElectionTemplate(electionId: string, _p: ActionState,
       SELECT copied.id FROM copied CROSS JOIN recorded
     `);
     const created = rowsOf<{ id: string }>(result)[0];
-    if (!created) throw new AppError('Only a closed or published election can be used as a template.');
+    if (!created) throw new AppError('Only a closed or published election can be used as a template.', { code: 'TPL_SOURCE_INVALID' });
     revalidatePath('/admin');
     redirect(`/admin/elections/${created.id}`);
   });

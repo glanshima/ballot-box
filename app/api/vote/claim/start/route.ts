@@ -1,5 +1,6 @@
 import { after } from 'next/server';
 import { cookieFrom, forbidden, json, originOk, tooMany } from '@/lib/claim-http';
+import { unexpectedApiError } from '@/lib/errors/api';
 import { identifierHash } from '@/lib/crypto';
 import { parseIdentifier } from '@/lib/phone';
 import { checkLimitProd, getClientIp } from '@/lib/ratelimit';
@@ -54,8 +55,7 @@ export async function POST(request: Request) {
     // Delivery happens after the response so known and unknown identifiers return in similar time.
     if (deliver) after(() => deliver().catch(() => console.error('[claim] otp delivery failed')));
     return json({ ok: true, message: "If this address or number is registered, we've sent a code." });
-  } catch {
-    console.error('[claim/start] unexpected error');
-    return json({ error: 'Something went wrong. Please try again.' }, 500);
+  } catch (error) {
+    return json(unexpectedApiError('vote.claim.start', error), 500);
   }
 }
