@@ -2,7 +2,7 @@
 
 import { upload } from '@vercel/blob/client';
 import { useId, useState } from 'react';
-import { ProgressBar } from './ProgressBar';
+import { CircularProgress } from './CircularProgress';
 import { compressBrandingImage, compressImage } from '@/lib/image-compress';
 import { requestedPathname, validateFileMeta, type UploadKind } from '@/lib/upload-policy';
 
@@ -93,6 +93,7 @@ export function ImageUploader({
       if (sizeErr) throw new Error(sizeErr);
       const contentType = body.type || file.type;
       setUploading(true);
+      setProgress(0);
       const field = filenameFieldName ? form?.elements.namedItem(filenameFieldName) : null;
       const name = field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement ? field.value.trim() : '';
       const filename = kind === 'branding'
@@ -109,7 +110,7 @@ export function ImageUploader({
         contentType,
         onUploadProgress: ({ loaded, total, percentage }) => {
           const measured = total > 0 ? (loaded / total) * 100 : percentage;
-          if (measured > 0) setProgress(Math.min(99, Math.floor(measured)));
+          if (Number.isFinite(measured)) setProgress(Math.min(99, Math.max(0, Math.floor(measured))));
         },
       });
       setProgress(100);
@@ -154,7 +155,7 @@ export function ImageUploader({
             onChange={(e) => onFile(e.target.files?.[0], e.currentTarget.form)}
             className="block w-full text-sm file:mr-3 file:min-h-11 file:rounded-lg file:border-0 file:bg-slate-200 file:px-4 file:py-2 file:text-sm file:font-semibold"
           />
-          {busy && <div className="mt-2"><ProgressBar percentage={uploading ? progress : null} label={uploading ? `Uploading ${label.toLowerCase()}` : `Preparing ${label.toLowerCase()}`} /></div>}
+          {busy && <div className="mt-3"><CircularProgress percentage={uploading ? progress : null} label={uploading ? `Uploading ${label.toLowerCase()}` : `Preparing ${label.toLowerCase()}`} /></div>}
           {value && !busy && (
             <button type="button" className="mt-1 text-xs text-red-800 underline" onClick={() => { set(null); setPreview(null); setIsPdf(false); }}>
               Remove
