@@ -229,6 +229,7 @@ export const voters = pgTable(
     inviteStatus: text('invite_status', { enum: ['pending', 'sent', 'failed', 'exported'] })
       .notNull()
       .default('pending'),
+    emailInvitationDelivered: boolean('email_invitation_delivered').notNull().default(false),
     hasVoted: boolean('has_voted').notNull().default(false),
     votedAt: timestamp('voted_at', { withTimezone: true }), // rounded to the day (ballot secrecy)
     /** `salt:scrypt-hash`. The raw code is shown once at generation and never stored. */
@@ -611,7 +612,7 @@ export const voteClaimOtps = pgTable(
   (t) => [index('vote_claim_otps_election_identifier_idx').on(t.electionId, t.identifierHash)],
 );
 
-export const OUTBOX_TYPES = ['invitation', 'reminder', 'otp', 'access_code_notice', 'blind_code', 'schedule_update'] as const;
+export const OUTBOX_TYPES = ['invitation', 'reminder', 'otp', 'access_code_notice', 'blind_code', 'schedule_update', 'election_launched', 'voting_closed', 'results_published'] as const;
 export const OUTBOX_STATUSES = ['queued', 'sending', 'sent', 'failed', 'paused', 'expired'] as const;
 
 /** Raw tokens, OTPs and access codes are generated at send time and never persisted here. */

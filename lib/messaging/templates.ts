@@ -2,12 +2,12 @@ import type { Channel } from './types';
 import { renderElectionEmailBranding, type ElectionEmailBranding } from '@/lib/email-branding';
 
 /** Fixed templates only: managers can never send free-text bodies. */
-export type TemplateKey = 'invitation' | 'reminder' | 'otp' | 'access_code_notice' | 'blind_code' | 'schedule_update';
-export const TEMPLATE_KEYS: TemplateKey[] = ['invitation', 'reminder', 'otp', 'access_code_notice', 'blind_code', 'schedule_update'];
+export type TemplateKey = 'invitation' | 'reminder' | 'otp' | 'access_code_notice' | 'blind_code' | 'schedule_update' | 'election_launched' | 'voting_closed' | 'results_published';
+export const TEMPLATE_KEYS: TemplateKey[] = ['invitation', 'reminder', 'otp', 'access_code_notice', 'blind_code', 'schedule_update', 'election_launched', 'voting_closed', 'results_published'];
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-export type Vars = { name?: string; electionTitle: string; link?: string; code?: string; opens?: string; closes?: string; minutes?: string; branding?: ElectionEmailBranding };
+export type Vars = { name?: string; electionTitle: string; link?: string; code?: string; opens?: string; closes?: string; minutes?: string; resultsUrl?: string; resultsPublic?: boolean; branding?: ElectionEmailBranding };
 
 export type Rendered = { subject?: string; text: string; html?: string; whatsappVars: Record<string, string> };
 
@@ -58,6 +58,21 @@ export function renderTemplate(key: TemplateKey, channel: Channel, v: Vars): Ren
       lines = [`The voting schedule for "${t}" has changed.`, `Voting opens: ${v.opens ?? 'see the election link from your organiser'}`, `Voting closes: ${v.closes ?? 'see the election link from your organiser'}`, 'Your existing voting link remains the same.'];
       sms = `${t}: voting schedule updated. Opens ${v.opens ?? 'as announced'}; closes ${v.closes ?? 'as announced'}. Your existing link remains the same.`;
       wa = { name: v.name ?? 'Voter', title: t, opens: v.opens ?? '', closes: v.closes ?? '' };
+      break;
+    case 'election_launched':
+      subject = `Election launched: ${t}`;
+      lines = [`The election "${t}" has been launched.`, `Voting opens: ${v.opens ?? 'see the election notice'}`, `Voting closes: ${v.closes ?? 'see the election notice'}`, 'Use the personal voting link sent to you by email once voting opens.'];
+      sms = `${t} has been launched. Voting opens ${v.opens ?? 'as announced'} and closes ${v.closes ?? 'as announced'}. Use your emailed voting link.`;
+      break;
+    case 'voting_closed':
+      subject = `Voting has closed: ${t}`;
+      lines = [`Voting in "${t}" has closed. No further ballots can be submitted.`, 'If you already voted, your ballot has been received.'];
+      sms = `Voting in ${t} has closed. No further ballots can be submitted.`;
+      break;
+    case 'results_published':
+      subject = `Results published: ${t}`;
+      lines = [v.resultsPublic ? `The final results for "${t}" are now public.` : `The final results for "${t}" have been published for election administrators. They are not publicly visible.`, ...(v.resultsPublic && v.resultsUrl ? [`View the results: ${v.resultsUrl}`] : [])];
+      sms = v.resultsPublic && v.resultsUrl ? `${t} results are published: ${v.resultsUrl}` : `Final results for ${t} have been published by the election administrators.`;
       break;
   }
 

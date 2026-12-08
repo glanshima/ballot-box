@@ -50,6 +50,44 @@ export type VoterAddr = { id: string; email: string | null; phone: string | null
 
 export type QueueResult = { queued: number; unreachable: { voterId: string; reason: string }[]; skipped: number };
 
+export type ElectionLifecycleNotice = Extract<TemplateKey, 'election_launched' | 'voting_closed' | 'results_published'>;
+
+/** Queue email-only notices for voters who received an invitation or reminder by email. */
+export async function queueLifecycleEmailNotice(
+  election: Pick<Election, 'id' | 'title' | 'opensAt' | 'closesAt' | 'timezone'>,
+  type: ElectionLifecycleNotice,
+  resultsPublic = false,
+): Promise<number> {
+  const recipients = rowsOf<{ id: string; email: string; name: string | null }>(await getDb().execute(sql`
+    SELECT v.id, v.email, v.name
+    FROM voters v
+    WHERE v.election_id = ${election.id} AND v.email IS NOT NULL AND v.email_invitation_delivered = true
+  `));
+  const db = getDb();
+  let queued = 0;
+  for (let i = 0; i < recipients.length; i += 500) {
+    const values = recipients.slice(i, i + 500).map((v) => ({
+      electionId: election.id,
+      voterId: v.id,
+      type,
+      channel: 'email' as const,
+      channelsTried: ['email'],
+      toAddress: v.email,
+      templateKey: type,
+      payload: {
+        name: v.name ?? '', electionTitle: election.title,
+        opens: formatInTimeZone(election.opensAt, election.timezone),
+        closes: formatInTimeZone(election.closesAt, election.timezone),
+        resultsPublic,
+      },
+      idempotencyKey: `${election.id}:${v.id}:${type}:1`,
+    }));
+    const inserted = await db.insert(messageOutbox).values(values).onConflictDoNothing().returning({ id: messageOutbox.id });
+    queued += inserted.length;
+  }
+  return queued;
+}
+
 /**
  * Queue ONE logical message per voter on the first channel (by priority) the voter has an address for.
  * The idempotency key `{election}:{voter}:{type}:{n}` makes double-clicks and concurrent queueing a no-op:
@@ -115,7 +153,7 @@ type Claimed = OutboxRow & { e_title: string; e_closes: Date; e_channels: string
  * Bulk mail may use `budget - reserve`; the reserve is kept for OTPs.
  * NEVER falls back on quotaExceeded: the row stays queued on its current channel.
  */
-export async function drainOutbox(opts: { electionId?: string; batch?: number } = {}): Promise<DrainSummary> {
+export async function drainOutbox(opts: { electionId?: string; batch?: number; lifecycleOnly?: boolean } = {}): Promise<DrainSummary> {
   const batch = Math.min(50, Math.max(1, opts.batch ?? 20));
   const db = getDb();
   const summary: DrainSummary = { sent: 0, failed: 0, retried: 0, fellBack: 0, quotaHit: [], budgetLeft: { email: 0, sms: 0, whatsapp: 0 } };
@@ -138,6 +176,7 @@ export async function drainOutbox(opts: { electionId?: string; batch?: number } 
           SELECT id FROM message_outbox
           WHERE status = 'queued' AND channel = ${channel} AND scheduled_for <= now()
             AND type <> 'otp'
+            ${opts.lifecycleOnly ? sql`AND type IN ('election_launched','voting_closed','results_published') AND channel = 'email'` : sql``}
             ${opts.electionId ? sql`AND election_id = ${opts.electionId}` : sql``}
           ORDER BY scheduled_for ASC
           LIMIT ${limit}
@@ -167,12 +206,17 @@ async function deliverOne(row: OutboxRow, summary: DrainSummary): Promise<'ok' |
   const [e] = await db.select().from(elections).where(eq(elections.id, row.electionId)).limit(1);
   const [v] = row.voterId ? await db.select().from(voters).where(eq(voters.id, row.voterId)).limit(1) : [];
   const dbNow = rowsOf<{ now: string }>(await db.execute(sql`SELECT now() AS now`))[0]?.now;
-  if (!e || !v || (v.hasVoted && row.type !== 'blind_code') || e.status === 'closed' || e.status === 'published' || !dbNow || new Date(dbNow) >= e.closesAt) {
+  const lifecycleNotice = row.type === 'election_launched' || row.type === 'voting_closed' || row.type === 'results_published';
+  const staleLaunchNotice = row.type === 'election_launched' && e?.status !== 'open';
+  const staleCloseNotice = row.type === 'voting_closed' && !['closed', 'published'].includes(e?.status ?? '');
+  const stalePublishedNotice = row.type === 'results_published' && e?.status !== 'published';
+  const regularMessageExpired = !lifecycleNotice && !!e && (e.status === 'closed' || e.status === 'published' || !dbNow || new Date(dbNow) >= e.closesAt);
+  if (!e || !v || (v.hasVoted && row.type !== 'blind_code' && !lifecycleNotice) || staleLaunchNotice || staleCloseNotice || stalePublishedNotice || regularMessageExpired || (lifecycleNotice && row.channel !== 'email')) {
     await db.update(messageOutbox).set({ status: 'expired' }).where(eq(messageOutbox.id, row.id));
     return 'ok';
   }
 
-  const p = row.payload as { name?: string; electionTitle: string; opens?: string; closes?: string };
+  const p = row.payload as { name?: string; electionTitle: string; opens?: string; closes?: string; resultsPublic?: boolean };
   const key = row.type as TemplateKey;
   const channel = row.channel as Channel;
   const vars: Parameters<typeof renderTemplate>[2] = {
@@ -180,6 +224,8 @@ async function deliverOne(row: OutboxRow, summary: DrainSummary): Promise<'ok' |
     electionTitle: p.electionTitle,
     opens: p.opens,
     closes: p.closes,
+    resultsPublic: p.resultsPublic,
+    resultsUrl: p.resultsPublic ? `${appUrl()}/results/${e.id}` : undefined,
     branding: e,
   };
 
@@ -210,15 +256,18 @@ async function deliverOne(row: OutboxRow, summary: DrainSummary): Promise<'ok' |
   if (res.ok) {
     await db.update(messageOutbox).set({ status: 'sent', sentAt: new Date(), providerId: res.providerId ?? null, lastError: null }).where(eq(messageOutbox.id, row.id));
     await recordSent(channel, false);
-    const set: Partial<typeof voters.$inferInsert> = { deliveryStatus: 'sent' };
-    if (key === 'invitation' || key === 'reminder') set.inviteStatus = 'sent';
-    await db.update(voters).set(set).where(eq(voters.id, v.id));
+    if (!lifecycleNotice) {
+      const set: Partial<typeof voters.$inferInsert> = { deliveryStatus: 'sent' };
+      if (key === 'invitation' || key === 'reminder') set.inviteStatus = 'sent';
+      if ((key === 'invitation' || key === 'reminder') && channel === 'email') set.emailInvitationDelivered = true;
+      await db.update(voters).set(set).where(eq(voters.id, v.id));
+    }
     summary.sent++;
     return 'ok';
   }
 
   const tried = [...new Set([...(row.channelsTried as Channel[]), channel])];
-  const next = pickChannel(v, e.deliveryChannels as Channel[], tried);
+  const next = lifecycleNotice ? undefined : pickChannel(v, e.deliveryChannels as Channel[], tried);
   const action = onFailure(res, row.attempts, !!next);
 
   if (action === 'wait_quota') {
@@ -241,17 +290,27 @@ async function deliverOne(row: OutboxRow, summary: DrainSummary): Promise<'ok' |
     return 'ok';
   }
   await db.update(messageOutbox).set({ status: 'failed', lastError: res.reason.slice(0, 40), channelsTried: tried }).where(eq(messageOutbox.id, row.id));
-  await db.update(voters).set({ deliveryStatus: res.reason === 'bounce' ? 'bounced' : 'failed', inviteStatus: key === 'invitation' || key === 'reminder' ? 'failed' : undefined }).where(eq(voters.id, v.id));
+  if (!lifecycleNotice) await db.update(voters).set({ deliveryStatus: res.reason === 'bounce' ? 'bounced' : 'failed', inviteStatus: key === 'invitation' || key === 'reminder' ? 'failed' : undefined }).where(eq(voters.id, v.id));
   summary.failed++;
   return 'ok';
 }
 
 /** Panel numbers: totals per channel and status, plus today's budget use. Never tokens. */
 export async function outboxStats(electionId: string) {
-  const rows = rowsOf<{ channel: Channel; status: string; n: number }>(
-    await getDb().execute(sql`SELECT channel, status, count(*)::int AS n FROM message_outbox WHERE election_id = ${electionId} AND type <> 'otp' GROUP BY 1,2`),
+  const rows = rowsOf<{ channel: Channel; status: string; type: string; n: number }>(
+    await getDb().execute(sql`SELECT channel, status, type, count(*)::int AS n FROM message_outbox WHERE election_id = ${electionId} AND type <> 'otp' GROUP BY 1,2,3`),
   );
   return rows;
+}
+
+export async function pendingLifecycleEmailNotices(electionId: string): Promise<number> {
+  const row = rowsOf<{ n: number }>(await getDb().execute(sql`
+    SELECT count(*)::int AS n FROM message_outbox
+    WHERE election_id = ${electionId} AND channel = 'email'
+      AND type IN ('election_launched','voting_closed','results_published')
+      AND status IN ('queued','sending')
+  `))[0];
+  return Number(row?.n ?? 0);
 }
 
 export const pauseOutbox = (electionId: string) =>

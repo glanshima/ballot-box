@@ -11,6 +11,7 @@ import { appUrl } from '@/lib/env';
 import { HelpTip } from '@/components/HelpTip';
 import { LocalTime } from '@/components/LocalTime';
 import { ElectionCountdown } from '@/components/ElectionCountdown';
+import { SendingPanel } from '@/components/SendingPanel';
 import { nominationLinkAvailability, nominationLinkUnavailableMessage } from '@/lib/public-link-state';
 import { formatInTimeZone } from '@/lib/timezone';
 import { ElectionScheduleFields } from '@/components/ElectionScheduleFields';
@@ -18,6 +19,7 @@ import { getDatabaseNow } from '@/lib/db/server-time';
 import { getDb } from '@/lib/db/client';
 import { and, count, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { auditLog, ballots, voters } from '@/lib/db/schema';
+import { pendingLifecycleEmailNotices } from '@/lib/messaging/outbox';
 
 export const metadata = { title: 'Election details' };
 
@@ -55,7 +57,9 @@ export default async function Details({ params, searchParams }: { params: Promis
   const open = election.status === 'open';
   const nominateUrl = `${appUrl()}/nominate/${id}`;
   const nominationLinkState = nominationLinkAvailability(election);
+  const pendingLifecycleEmails = await pendingLifecycleEmailNotices(id);
   return <div className="space-y-5">
+    {pendingLifecycleEmails > 0 && <SendingPanel electionId={id} queued={pendingLifecycleEmails} lifecycleOnly />}
     <SectionNav branding={superAdmin || draft} danger={superAdmin && draft} />
 
     <section id="status" className="card scroll-mt-36">

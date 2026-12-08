@@ -3,9 +3,10 @@ import { and, eq, lte, sql } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
 import { logAudit } from '@/lib/audit';
 import { getDb } from '@/lib/db/client';
+import { getElection } from '@/lib/db/queries';
 import { elections } from '@/lib/db/schema';
 import { revokeCodeGrants } from '@/lib/grants';
-import { drainOutbox } from '@/lib/messaging/outbox';
+import { drainOutbox, queueLifecycleEmailNotice } from '@/lib/messaging/outbox';
 import { purgeExpiredOtps } from '@/lib/vote-claim';
 
 export const dynamic = 'force-dynamic';
@@ -36,7 +37,14 @@ export async function GET(request: Request) {
     .returning({ id: elections.id });
   for (const e of closed) {
     await revokeCodeGrants(e.id);
-    await logAudit({ actor: 'cron', action: 'election.auto_close', electionId: e.id });
+    let emailNoticesQueued: number | null = null;
+    try {
+      const election = await getElection(e.id);
+      emailNoticesQueued = election ? await queueLifecycleEmailNotice(election, 'voting_closed') : 0;
+    } catch (error) {
+      console.error('[cron] voting-closed email notice could not be queued:', error instanceof Error ? error.message : 'unknown error');
+    }
+    await logAudit({ actor: 'cron', action: 'election.auto_close', electionId: e.id, meta: { emailNoticesQueued } });
   }
 
   // 2. Purge: OTP rows (expired, or older than an hour regardless), old finished outbox rows, stale grants.

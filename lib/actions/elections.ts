@@ -10,13 +10,13 @@ import { deleteBlobsByUrl } from '@/lib/blob';
 import { isOwnUpload } from '@/lib/upload-policy';
 import { imageDimensions } from '@/lib/image-dimensions';
 import { getDb, rowsOf } from '@/lib/db/client';
-import { getOptions, isUuid } from '@/lib/db/queries';
+import { getElection, getOptions, isUuid } from '@/lib/db/queries';
 import { admins, electionAdmins, elections, nominations, options, voters } from '@/lib/db/schema';
 import { assertDraft, launchProblems } from '@/lib/election-rules';
 import { candidateEmails, revokeCodeGrants } from '@/lib/grants';
 import { dateSchema, electionSchema } from '@/lib/validators';
 import { DEFAULT_ELECTION_TIMEZONE, localDateTimeInZone } from '@/lib/timezone';
-import { queueMessages } from '@/lib/messaging/outbox';
+import { drainOutbox, queueLifecycleEmailNotice, queueMessages, type ElectionLifecycleNotice } from '@/lib/messaging/outbox';
 import { z } from 'zod';
 
 function electionInput(fd: FormData) {
@@ -64,6 +64,31 @@ function electionInput(fd: FormData) {
     maxOptionSuggestions: int('maxOptionSuggestions', 10),
     liveResults: getBool(fd, 'liveResults'),
   };
+}
+
+async function notifyVotersByEmail(electionId: string, type: ElectionLifecycleNotice, resultsPublic = false): Promise<number | null> {
+  try {
+    const election = await getElection(electionId);
+    if (!election) return 0;
+    const queued = await queueLifecycleEmailNotice(election, type, resultsPublic);
+    if (queued > 0) {
+      try {
+        await drainOutbox({ electionId, batch: 20 });
+      } catch (error) {
+        console.error(`[election] ${type} email delivery will continue from the outbox:`, error instanceof Error ? error.message : 'unknown error');
+      }
+    }
+    return queued;
+  } catch (error) {
+    console.error(`[election] ${type} email notice could not be queued:`, error instanceof Error ? error.message : 'unknown error');
+    return null;
+  }
+}
+
+function lifecycleNoticeSummary(queued: number | null): string {
+  if (queued === null) return ' Email notice queueing failed; please check the messaging setup.';
+  if (queued === 0) return ' No email notice was needed because no voter has received a voting link by email.';
+  return ` Queued ${queued} email notice(s) for voters previously sent a voting link by email.`;
 }
 
 function electionDate(value: string | undefined, timezone: string): Date {
@@ -371,10 +396,15 @@ export async function launchElection(electionId: string, _p: ActionState, _fd: F
       .where(and(eq(nominations.electionId, electionId), eq(nominations.status, 'pending')));
     const problems = launchProblems({ election, options: opts, voterCount: Number(vc?.n ?? 0), pendingNominations: Number(pn?.n ?? 0), now: new Date() });
     if (problems.length > 0) throw new AppError(problems.join(' '));
-    await db.update(elections).set({ status: 'open' }).where(and(eq(elections.id, electionId), eq(elections.status, 'draft')));
-    await logAudit({ actor: user.email, action: 'election.launch', electionId });
+    const launched = await db.update(elections)
+      .set({ status: 'open' })
+      .where(and(eq(elections.id, electionId), eq(elections.status, 'draft')))
+      .returning({ id: elections.id });
+    if (launched.length === 0) throw new AppError('This election is no longer a draft and could not be launched. Refresh the page to see its current status.');
+    const emailNoticesQueued = await notifyVotersByEmail(electionId, 'election_launched');
+    await logAudit({ actor: user.email, action: 'election.launch', electionId, meta: { emailNoticesQueued } });
     refresh(electionId);
-    return 'Election launched. Voting follows the opening and closing times.';
+    return `Election launched. Voting follows the opening and closing times.${lifecycleNoticeSummary(emailNoticesQueued)}`;
   });
 }
 
@@ -389,9 +419,10 @@ export async function closeElection(electionId: string, _p: ActionState, _fd: Fo
       .returning({ id: elections.id });
     if (res.length === 0) throw new AppError('Only an open election can be closed.');
     await revokeCodeGrants(electionId); // 4.1: auto-revoked when the election closes
-    await logAudit({ actor: user.email, action: 'election.close', electionId });
+    const emailNoticesQueued = await notifyVotersByEmail(electionId, 'voting_closed');
+    await logAudit({ actor: user.email, action: 'election.close', electionId, meta: { emailNoticesQueued } });
     refresh(electionId);
-    return 'Election closed.';
+    return `Election closed.${lifecycleNoticeSummary(emailNoticesQueued)}`;
   });
 }
 
@@ -407,10 +438,11 @@ export async function publishElection(electionId: string, _p: ActionState, fd: F
       .returning({ id: elections.id });
     if (res.length === 0) throw new AppError('Only a closed election can be published.');
     await revokeCodeGrants(electionId);
-    await logAudit({ actor: user.email, action: 'election.publish', electionId, meta: { resultsPublic } });
+    const emailNoticesQueued = await notifyVotersByEmail(electionId, 'results_published', resultsPublic);
+    await logAudit({ actor: user.email, action: 'election.publish', electionId, meta: { resultsPublic, emailNoticesQueued } });
     revalidatePath(`/results/${electionId}`); // drop any cached "not available" page
     refresh(electionId);
-    return resultsPublic ? 'Results published and publicly visible.' : 'Results published (admins only).';
+    return `${resultsPublic ? 'Results published and publicly visible.' : 'Results published (admins only).'}${lifecycleNoticeSummary(emailNoticesQueued)}`;
   });
 }
 
