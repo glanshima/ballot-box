@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DEFAULT_ELECTION_TIMEZONE, isValidTimeZone } from './timezone';
 
 const isoDate = z
   .string({ required_error: 'Date is required.' })
@@ -17,6 +18,7 @@ export const electionSchema = z
     requireImages: z.boolean(),
     opensAt: isoDate,
     closesAt: isoDate,
+    timezone: z.string().min(1).max(100).refine(isValidTimeZone, 'Choose a valid timezone.').default(DEFAULT_ELECTION_TIMEZONE),
     nominationsEnabled: z.boolean(),
     nominationsCloseAt: isoDate.optional(),
     nomineeContactRequirement: z.enum(['email', 'phone', 'either']),

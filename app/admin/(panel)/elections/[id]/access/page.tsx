@@ -40,9 +40,10 @@ export default async function AccessTab({ params }: { params: Promise<{ id: stri
   const plan = planDelivery(list, chosen);
   const withCode = list.filter((v) => v.hasCode).length;
   const canCodes = await canDistributeCodes(user, election);
+  const votingCategoryEnabled = election.sharingCategories?.voting === true;
   let sharedUrl: string | null = null;
   let sharedLinkDecryptFailed = false;
-  if (election.sharedVotingEnabled && election.publicVoteTokenEnc) {
+  if (votingCategoryEnabled && election.sharedVotingEnabled && election.publicVoteTokenEnc) {
     try {
       sharedUrl = `${appUrl()}/vote/s/${decrypt(election.publicVoteTokenEnc)}`;
     } catch {
@@ -101,6 +102,10 @@ export default async function AccessTab({ params }: { params: Promise<{ id: stri
         <div className="mb-1 flex items-center gap-2"><h2 className="font-bold text-slate-900">Shared voting link</h2><HelpTip label="Shared voting link">One link is shared among voters; each voter still verifies with the election’s allowed method. Rotating the link invalidates the old link and all active sessions, as the confirmation states.</HelpTip></div>
         {!superUser ? (
           <p className="text-sm text-slate-700">{election.sharedVotingEnabled ? 'Shared voting is enabled for this election. The link is managed by a super admin.' : 'Shared voting is off.'}</p>
+        ) : !votingCategoryEnabled ? (
+          <p className="rounded-control border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" role="status">
+            Public sharing for the general voting link is disabled. Enable “General voting link” under Public sharing categories below before copying or sharing this link.
+          </p>
         ) : sharedLinkDecryptFailed ? (
           <div className="space-y-3" role="alert">
             <p className="rounded-control border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
@@ -115,6 +120,7 @@ export default async function AccessTab({ params }: { params: Promise<{ id: stri
           </div>
         ) : sharedUrl ? (
           <div className="space-y-3">
+            {draft && <p className="rounded-control border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">This election is still a draft. The ballot stays hidden until you launch it.</p>}
             <p className="break-all rounded bg-slate-100 p-2 font-mono text-xs">{sharedUrl}</p>
             <div className="flex flex-wrap gap-2">
               <CopyButton value={sharedUrl} label="Copy link" />

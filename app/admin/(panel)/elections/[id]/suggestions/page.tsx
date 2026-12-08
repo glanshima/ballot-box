@@ -11,6 +11,7 @@ import { optionSuggestions, type OptionSuggestion } from '@/lib/db/schema';
 import { appUrl } from '@/lib/env';
 import { HelpTip } from '@/components/HelpTip';
 import { countsTowardCap, type SuggestionStatus } from '@/lib/suggestions';
+import { nominationLinkAvailability, nominationLinkUnavailableMessage } from '@/lib/public-link-state';
 
 export const metadata = { title: 'Suggestions' };
 
@@ -84,6 +85,7 @@ export default async function SuggestionsTab({ params }: { params: Promise<{ id:
   const { election } = await requireElectionPage(id);
   const draft = election.status === 'draft';
   const suggestUrl = `${appUrl()}/nominate/${id}`;
+  const suggestionLinkState = nominationLinkAvailability(election);
 
   const rows = await getDb()
     .select()
@@ -96,7 +98,7 @@ export default async function SuggestionsTab({ params }: { params: Promise<{ id:
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-2"><h2 className="font-bold">Poll suggestions</h2><HelpTip label="Poll suggestion review">Verified members may submit suggestions up to the configured limit. Admins review each suggestion; approved items are added to the ballot, while voters only see approved poll choices.</HelpTip></div>
-      {election.nominationsEnabled ? (
+      {suggestionLinkState === 'available' ? (
         <div className="card flex flex-wrap items-center justify-between gap-2 !py-3">
           <div className="min-w-0 flex-1 text-xs">
             <span className="font-semibold text-slate-500">Public suggestion URL: </span>
@@ -106,7 +108,7 @@ export default async function SuggestionsTab({ params }: { params: Promise<{ id:
         </div>
       ) : (
         <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
-          Suggestions are switched off. Enable nominations on the Details tab.
+          {nominationLinkUnavailableMessage(suggestionLinkState)}
         </p>
       )}
 

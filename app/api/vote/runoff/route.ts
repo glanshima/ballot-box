@@ -8,6 +8,7 @@ import { MEMBERSHIP_SESSION_COOKIE, validateMembershipSessionToken } from '@/lib
 import { PRESENCE_COOKIE, presenceOk } from '@/lib/vote-claim';
 import { checkLimitProd, getClientIp } from '@/lib/ratelimit';
 import { hashToken, TOKEN_REGEX } from '@/lib/tokens';
+import { serializeRunoffChoices } from '@/lib/runoff-ballot';
 
 export const dynamic = 'force-dynamic';
 const bodySchema = z.object({ token: z.string().regex(TOKEN_REGEX), optionIds: z.array(z.string().uuid()).max(100), abstain: z.boolean().default(false) }).strict();
@@ -38,9 +39,8 @@ export async function POST(request: Request) {
     if (chosen.some((id) => !row.tie.tiedOptionIds.includes(id))) return json({ error: 'Choose only from the tied contestants.' }, 400);
     const needed = Math.max(1, row.tie.seats - row.tie.fixedWinnerOptionIds.length);
     if (chosen.length > needed) return json({ error: `Choose up to ${needed} contestant(s), or abstain.` }, 400);
-    // jsonb_to_recordset reads the snake_case SQL column name; otherwise
-    // selected candidates would be stored as NULL and counted as abstentions.
-    const payload = JSON.stringify(chosen.length ? chosen.map((optionId) => ({ option_id: optionId })) : [{ option_id: null }]);
+    const payload = serializeRunoffChoices(chosen);
+    const expectedBallots = chosen.length || 1;
     const result = await db.execute(sql`
       WITH eligible AS (
         SELECT p.runoff_round_id, r.election_id, t.position
@@ -53,29 +53,29 @@ export async function POST(request: Request) {
           AND r.opens_at <= now() AND r.closes_at > now()
         FOR UPDATE OF p
       ),
-      marked AS (
-        UPDATE runoff_participants p SET has_voted = true, voted_at = date_trunc('day', now())
-        FROM eligible e WHERE p.runoff_round_id = e.runoff_round_id AND p.token_hash = ${hashToken(body.data.token)} AND p.has_voted = false
-        RETURNING p.runoff_round_id
-      ),
       choices AS (
         SELECT x.option_id FROM jsonb_to_recordset(${payload}::jsonb) AS x(option_id uuid)
       ),
       inserted AS (
         INSERT INTO ballots (election_id, runoff_round_id, option_id, "position", cast_bucket)
-        SELECT r.election_id, m.runoff_round_id, c.option_id, t.position, date_trunc('hour', now())
-        FROM marked m JOIN runoff_rounds r ON r.id = m.runoff_round_id JOIN tie_resolutions t ON t.id = r.tie_resolution_id CROSS JOIN choices c
+        SELECT e.election_id, e.runoff_round_id, c.option_id, e.position, date_trunc('hour', now())
+        FROM eligible e CROSS JOIN choices c
+        RETURNING runoff_round_id
+      ),
+      marked AS (
+        UPDATE runoff_participants p SET has_voted = true, voted_at = date_trunc('day', now())
+        FROM eligible e
+        WHERE p.runoff_round_id = e.runoff_round_id
+          AND p.token_hash = ${hashToken(body.data.token)}
+          AND p.has_voted = false
+          AND (SELECT count(*) FROM inserted) = ${expectedBallots}
         RETURNING 1
       )
       SELECT (SELECT count(*) FROM marked)::int AS marked, (SELECT count(*) FROM inserted)::int AS inserted
     `);
     const counts = rowsOf<{ marked: number; inserted: number }>(result)[0];
-    if (Number(counts?.marked ?? 0) !== 1) return json({ error: 'This round is closed or your link was already used.' }, 409);
-    const expectedBallots = chosen.length || 1;
-    if (Number(counts?.inserted ?? 0) !== expectedBallots) {
-      console.error('[runoff/cast] ballot insert count mismatch', { expected: expectedBallots, inserted: Number(counts?.inserted ?? 0) });
-      return json({ error: 'We could not record your choices. Please contact the election manager before trying again.' }, 500);
-    }
+    if (Number(counts?.marked ?? 0) !== 1) return json({ error: 'This round is closed, your link was already used, or your ballot could not be recorded.' }, 409);
+    if (Number(counts?.inserted ?? 0) !== expectedBallots) return json({ error: 'We could not record your choices. Please try again.' }, 500);
     return json({ ok: true });
   } catch (error) {
     console.error('[runoff/cast] unexpected failure', error instanceof Error ? error.name : 'unknown');

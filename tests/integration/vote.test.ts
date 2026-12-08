@@ -147,7 +147,8 @@ d('voting (integration)', () => {
     expect(rows).toHaveLength(2);
     expect(rows.find((r) => r.position === 'Secretary')!.optionId).toBeNull();
     for (const r of rows) {
-      expect(Object.keys(r).sort()).toEqual(['castBucket', 'electionId', 'id', 'optionId', 'position']);
+      expect(Object.keys(r).sort()).toEqual(['castBucket', 'electionId', 'id', 'optionId', 'position', 'runoffRoundId']);
+      expect(r.runoffRoundId).toBeNull();
       expect(r.castBucket!.getUTCMinutes()).toBe(0);
       expect(r.castBucket!.getUTCSeconds()).toBe(0);
     }

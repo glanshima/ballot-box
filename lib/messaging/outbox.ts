@@ -2,6 +2,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { generateAccessCode, hashAccessCode } from '../crypto';
 import { getDb, rowsOf } from '../db/client';
 import { elections, messageOutbox, voters, type Election, type OutboxRow } from '../db/schema';
+import { formatInTimeZone } from '../timezone';
 import { appUrl } from '../env';
 import { issueToken } from '../invitations';
 import {
@@ -55,9 +56,9 @@ export type QueueResult = { queued: number; unreachable: { voterId: string; reas
  * a unique-violation is swallowed by ON CONFLICT DO NOTHING. Raw tokens/codes are NOT stored here.
  */
 export async function queueMessages(
-  election: Pick<Election, 'id' | 'title' | 'closesAt' | 'deliveryChannels'>,
+  election: Pick<Election, 'id' | 'title' | 'opensAt' | 'closesAt' | 'timezone' | 'deliveryChannels'>,
   list: VoterAddr[],
-  type: Extract<TemplateKey, 'invitation' | 'reminder' | 'blind_code' | 'access_code_notice'>,
+  type: Extract<TemplateKey, 'invitation' | 'reminder' | 'blind_code' | 'access_code_notice' | 'schedule_update'>,
   round = 1,
 ): Promise<QueueResult> {
   const order = election.deliveryChannels as Channel[];
@@ -79,7 +80,11 @@ export async function queueMessages(
       toAddress: addressFor(v, channel)!,
       templateKey: type,
       // Template variables only. No token, no code.
-      payload: { name: v.name ?? '', electionTitle: election.title, closes: election.closesAt.toUTCString() },
+      payload: {
+        name: v.name ?? '', electionTitle: election.title,
+        opens: formatInTimeZone(election.opensAt, election.timezone),
+        closes: formatInTimeZone(election.closesAt, election.timezone),
+      },
       idempotencyKey: `${election.id}:${v.id}:${type}:${round}`,
     });
   }
@@ -167,12 +172,13 @@ async function deliverOne(row: OutboxRow, summary: DrainSummary): Promise<'ok' |
     return 'ok';
   }
 
-  const p = row.payload as { name?: string; electionTitle: string; closes?: string };
+  const p = row.payload as { name?: string; electionTitle: string; opens?: string; closes?: string };
   const key = row.type as TemplateKey;
   const channel = row.channel as Channel;
   const vars: Parameters<typeof renderTemplate>[2] = {
     name: p.name,
     electionTitle: p.electionTitle,
+    opens: p.opens,
     closes: p.closes,
     branding: e,
   };

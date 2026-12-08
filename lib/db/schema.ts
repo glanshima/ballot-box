@@ -58,6 +58,7 @@ export const elections = pgTable('elections', {
   requireImages: boolean('require_images').notNull().default(false),
   opensAt: timestamp('opens_at', { withTimezone: true }).notNull(),
   closesAt: timestamp('closes_at', { withTimezone: true }).notNull(),
+  timezone: text('timezone').notNull().default('Africa/Lagos'),
   status: text('status', { enum: ['draft', 'open', 'closed', 'published'] })
     .notNull()
     .default('draft'),
@@ -610,7 +611,7 @@ export const voteClaimOtps = pgTable(
   (t) => [index('vote_claim_otps_election_identifier_idx').on(t.electionId, t.identifierHash)],
 );
 
-export const OUTBOX_TYPES = ['invitation', 'reminder', 'otp', 'access_code_notice', 'blind_code'] as const;
+export const OUTBOX_TYPES = ['invitation', 'reminder', 'otp', 'access_code_notice', 'blind_code', 'schedule_update'] as const;
 export const OUTBOX_STATUSES = ['queued', 'sending', 'sent', 'failed', 'paused', 'expired'] as const;
 
 /** Raw tokens, OTPs and access codes are generated at send time and never persisted here. */

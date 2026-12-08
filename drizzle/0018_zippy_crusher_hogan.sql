@@ -1,0 +1,1 @@
+ALTER TABLE "elections" ADD COLUMN "timezone" text DEFAULT 'Africa/Lagos' NOT NULL;

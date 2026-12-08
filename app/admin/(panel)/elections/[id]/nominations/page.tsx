@@ -12,11 +12,11 @@ import { getDb } from '@/lib/db/client';
 import { nominationAttachments, nominations, nominees, nominators, type Election, type Nominee } from '@/lib/db/schema';
 import { appUrl } from '@/lib/env';
 import { HelpTip } from '@/components/HelpTip';
+import { nominationLinkAvailability, nominationLinkUnavailableMessage } from '@/lib/public-link-state';
 import {
   canApproveConsent,
   canRejectNominee,
   canSendConsent,
-  CONSENT_BATCH_SIZE,
 } from '@/lib/nominations/consent';
 
 export const metadata = { title: 'Nominations' };
@@ -80,6 +80,7 @@ function MemberNominations({
   attachmentCount: number;
 }) {
   const nominateUrl = `${appUrl()}/nominate/${election.id}`;
+  const nominationLinkState = nominationLinkAvailability(election);
   const ready = rows.filter((r) => r.nominee.status === 'ready');
   const groups = groupByPosition(rows, election.nominationPositions);
 
@@ -87,7 +88,7 @@ function MemberNominations({
     <div className="space-y-4">
       <div className="flex items-center gap-2"><h2 className="font-bold">Member nominations</h2><HelpTip label="Member nomination review">Verified members nominate candidates and confirm the candidate’s details. Once the minimum number of nominators is reached, send the candidate a consent link; after they accept, an admin reviews and approves them onto the ballot.</HelpTip></div>
       <ExportPdfCard electionId={election.id} />
-      {election.nominationsEnabled ? (
+      {nominationLinkState === 'available' ? (
         <div className="card flex flex-wrap items-center justify-between gap-2 !py-3">
           <div className="min-w-0 flex-1 text-xs">
             <span className="font-semibold text-slate-500">Member nomination URL: </span>
@@ -97,7 +98,7 @@ function MemberNominations({
         </div>
       ) : (
         <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
-          The nomination form is switched off. Enable it on the Details tab.
+          {nominationLinkUnavailableMessage(nominationLinkState)}
         </p>
       )}
 
@@ -316,12 +317,13 @@ export default async function NominationsTab({ params }: { params: Promise<{ id:
     .where(eq(nominations.electionId, id))
     .orderBy(desc(nominations.createdAt));
   const nominateUrl = `${appUrl()}/nominate/${id}`;
+  const nominationLinkState = nominationLinkAvailability(election);
 
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-2"><h2 className="font-bold">Nominations</h2><HelpTip label="Nomination review">Review submitted candidate details and evidence here. Approved nominations are added as ballot candidates; the candidate’s private email is not shown to voters.</HelpTip></div>
       <ExportPdfCard electionId={election.id} />
-      {election.nominationsEnabled ? (
+      {nominationLinkState === 'available' ? (
         <div className="card flex flex-wrap items-center justify-between gap-2 !py-3">
           <div className="min-w-0 flex-1 text-xs">
             <span className="font-semibold text-slate-500">Public nomination URL: </span>
@@ -331,7 +333,7 @@ export default async function NominationsTab({ params }: { params: Promise<{ id:
         </div>
       ) : (
         <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
-          The nomination form is switched off. Enable it on the Details tab.
+          {nominationLinkUnavailableMessage(nominationLinkState)}
         </p>
       )}
 

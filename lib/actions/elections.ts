@@ -1,6 +1,6 @@
 'use server';
 
-import { and, count, eq, inArray } from 'drizzle-orm';
+import { and, count, eq, inArray, or, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { AppError, getBool, getStr, run, type ActionState } from '@/lib/action-utils';
@@ -9,12 +9,14 @@ import { requireElectionAction, requireSuperAction } from '@/lib/authz';
 import { deleteBlobsByUrl } from '@/lib/blob';
 import { isOwnUpload } from '@/lib/upload-policy';
 import { imageDimensions } from '@/lib/image-dimensions';
-import { getDb } from '@/lib/db/client';
+import { getDb, rowsOf } from '@/lib/db/client';
 import { getOptions, isUuid } from '@/lib/db/queries';
 import { admins, electionAdmins, elections, nominations, options, voters } from '@/lib/db/schema';
 import { assertDraft, launchProblems } from '@/lib/election-rules';
 import { candidateEmails, revokeCodeGrants } from '@/lib/grants';
 import { dateSchema, electionSchema } from '@/lib/validators';
+import { DEFAULT_ELECTION_TIMEZONE, localDateTimeInZone } from '@/lib/timezone';
+import { queueMessages } from '@/lib/messaging/outbox';
 import { z } from 'zod';
 
 function electionInput(fd: FormData) {
@@ -24,6 +26,18 @@ function electionInput(fd: FormData) {
     .filter(Boolean);
   const type = getStr(fd, 'type');
   const candidate = type === 'candidate';
+  const timezone = getStr(fd, 'timezone') || DEFAULT_ELECTION_TIMEZONE;
+  const formDate = (key: string) => {
+    const value = getStr(fd, key);
+    if (!value) return value;
+    try {
+      return /(?:Z|[+-]\d{2}:\d{2})$/i.test(value)
+        ? dateSchema.parse(value).toISOString()
+        : localDateTimeInZone(value, timezone).toISOString();
+    } catch (error) {
+      throw new AppError(error instanceof Error ? error.message : 'Enter a valid schedule date and time.');
+    }
+  };
   const int = (key: string, fallback: number) => {
     const n = Number.parseInt(getStr(fd, key) ?? '', 10);
     return Number.isFinite(n) ? n : fallback;
@@ -33,10 +47,11 @@ function electionInput(fd: FormData) {
     description: getStr(fd, 'description'),
     type,
     requireImages: candidate && getBool(fd, 'requireImages'),
-    opensAt: getStr(fd, 'opensAt'),
-    closesAt: getStr(fd, 'closesAt'),
+    opensAt: formDate('opensAt'),
+    closesAt: formDate('closesAt'),
+    timezone,
     nominationsEnabled: getBool(fd, 'nominationsEnabled'),
-    nominationsCloseAt: getStr(fd, 'nominationsCloseAt'),
+    nominationsCloseAt: formDate('nominationsCloseAt'),
     nomineeContactRequirement: getStr(fd, 'nomineeContactRequirement') ?? 'either',
     nominationPositions: candidate ? [...new Set(positions)] : [],
     positionSeats: (() => { try { return JSON.parse(getStr(fd, 'positionSeats') ?? '{}') as Record<string, number>; } catch { return {}; } })(),
@@ -51,10 +66,30 @@ function electionInput(fd: FormData) {
   };
 }
 
+function electionDate(value: string | undefined, timezone: string): Date {
+  if (!value) throw new AppError('Enter a date and time.');
+  try {
+    return /(?:Z|[+-]\d{2}:\d{2})$/i.test(value) ? dateSchema.parse(value) : localDateTimeInZone(value, timezone);
+  } catch (error) {
+    throw new AppError(error instanceof Error ? error.message : 'Enter a valid schedule date and time.');
+  }
+}
+
 const refresh = (id: string) => {
   revalidatePath('/admin');
   revalidatePath(`/admin/elections/${id}`, 'layout');
 };
+
+async function deleteBrandBlobsIfUnreferenced(urls: (string | null | undefined)[]) {
+  const candidates = [...new Set(urls.filter((url): url is string => !!url))];
+  if (!candidates.length) return;
+  const references = await getDb().select({ id: elections.id }).from(elections).where(or(
+    inArray(elections.brandingBannerUrl, candidates),
+    inArray(elections.brandingLeftLogoUrl, candidates),
+    inArray(elections.brandingRightLogoUrl, candidates),
+  ));
+  if (!references.length) await deleteBlobsByUrl(candidates);
+}
 
 async function validateBrandAsset(electionId: string, url: string | undefined, path: string | undefined, minWidth: number, minHeight: number) {
   if (!url && !path) return null;
@@ -122,7 +157,7 @@ export async function saveElectionBranding(electionId: string, _p: ActionState, 
     }).where(eq(elections.id, electionId));
 
     const retained = new Set([banner?.url, left?.url, right?.url].filter(Boolean));
-    await deleteBlobsByUrl([
+    await deleteBrandBlobsIfUnreferenced([
       election.brandingBannerUrl,
       election.brandingLeftLogoUrl,
       election.brandingRightLogoUrl,
@@ -149,6 +184,7 @@ export async function createElection(_p: ActionState, fd: FormData) {
         requireImages: v.requireImages,
         opensAt: v.opensAt,
         closesAt: v.closesAt,
+        timezone: v.timezone,
         liveResults: v.liveResults ?? false,
         nominationsEnabled: v.nominationsEnabled,
         nominationsCloseAt: v.nominationsCloseAt ?? null,
@@ -223,6 +259,7 @@ export async function updateElection(electionId: string, _p: ActionState, fd: Fo
           requireImages: v.requireImages,
           opensAt: v.opensAt,
           closesAt: v.closesAt,
+          timezone: v.timezone,
           liveResults,
           nominationsEnabled: v.nominationsEnabled,
           nominationsCloseAt: v.nominationsCloseAt ?? null,
@@ -255,7 +292,7 @@ export async function saveElectionSection(electionId: string, section: 'basics' 
     const { user, election } = await requireElectionAction(electionId);
     const db = getDb();
     if (section === 'schedule' && election.status === 'open') {
-      const closesAt = dateSchema.parse(getStr(fd, 'closesAt'));
+      const closesAt = electionDate(getStr(fd, 'closesAt'), election.timezone);
       if (closesAt <= election.closesAt) throw new AppError('While voting is open you can only extend the closing time.');
       await db.batch([
         db.update(elections).set({ closesAt }).where(eq(elections.id, electionId)),
@@ -285,16 +322,18 @@ export async function saveElectionSection(electionId: string, section: 'basics' 
       await db.update(elections).set({ title: data.title, description: data.description || null, type: data.type, requireImages: data.type === 'candidate' && data.requireImages, nominationPositions: data.type === 'candidate' ? positions : [], positionSeats: data.type === 'candidate' ? seats : {}, ...(user.role === 'super_admin' ? { liveResults: data.liveResults ?? false } : {}) }).where(eq(elections.id, electionId));
       await logAudit({ actor: user.email, action: 'election.update_basics', electionId, meta: { title: data.title, type: data.type } });
     } else if (section === 'schedule') {
-      const opensAt = dateSchema.parse(getStr(fd, 'opensAt'));
-      const closesAt = dateSchema.parse(getStr(fd, 'closesAt'));
+      const timezone = getStr(fd, 'timezone') ?? election.timezone;
+      const opensAt = electionDate(getStr(fd, 'opensAt'), timezone);
+      const closesAt = electionDate(getStr(fd, 'closesAt'), timezone);
       if (closesAt <= opensAt) throw new AppError('Closing time must be after the opening time.');
       await db.batch([
-        db.update(elections).set({ opensAt, closesAt }).where(eq(elections.id, electionId)),
+        db.update(elections).set({ opensAt, closesAt, timezone }).where(eq(elections.id, electionId)),
         db.update(voters).set({ tokenExpiresAt: closesAt }).where(and(eq(voters.electionId, electionId), eq(voters.hasVoted, false))),
       ]);
       await logAudit({ actor: user.email, action: 'election.update_schedule', electionId, meta: { opensAt: opensAt.toISOString(), closesAt: closesAt.toISOString() } });
     } else {
-      const parseDate = (value: string | undefined) => value ? dateSchema.parse(value) : undefined;
+      const timezone = getStr(fd, 'timezone') ?? election.timezone;
+      const parseDate = (value: string | undefined) => value ? electionDate(value, timezone) : undefined;
       const data = z.object({
         nominationsEnabled: z.boolean(), nominationsCloseAt: z.date().optional(),
         nomineeContactRequirement: z.enum(['email', 'phone', 'either']),
@@ -375,6 +414,179 @@ export async function publishElection(electionId: string, _p: ActionState, fd: F
   });
 }
 
+/** Super admin only. Return a not-yet-open election to draft when no ballot was submitted. */
+export async function returnElectionToDraft(electionId: string, _p: ActionState, fd: FormData) {
+  return run(async () => {
+    const user = await requireSuperAction();
+    await requireElectionAction(electionId);
+    const reason = getStr(fd, 'reason')?.trim() ?? '';
+    if (reason.length < 10 || reason.length > 500) throw new AppError('Enter a reason between 10 and 500 characters.');
+    const db = getDb();
+    const result = await db.execute(sql`
+      WITH changed AS (
+        UPDATE elections e
+        SET status = 'draft', public_vote_token_hash = NULL, public_vote_token_enc = NULL,
+            public_token_version = public_token_version + 1
+        WHERE e.id = ${electionId}::uuid AND e.status = 'open' AND e.opens_at > now()
+          AND NOT EXISTS (SELECT 1 FROM ballots b WHERE b.election_id = e.id AND b.runoff_round_id IS NULL)
+          AND NOT EXISTS (SELECT 1 FROM voters v WHERE v.election_id = e.id AND v.has_voted = true)
+        RETURNING e.id
+      ), links AS (
+        UPDATE voters v SET token_hash = NULL, token_expires_at = NULL, invite_status = 'pending'
+        FROM changed c WHERE v.election_id = c.id RETURNING v.id
+      ), recorded AS (
+        INSERT INTO audit_log (actor, action, election_id, meta)
+        SELECT ${user.email}, 'election.return_to_draft', c.id,
+          jsonb_build_object('reason', ${reason}, 'invalidatedVoterLinks', (SELECT count(*) FROM links))
+        FROM changed c RETURNING id
+      )
+      SELECT c.id FROM changed c CROSS JOIN (SELECT count(*) FROM recorded) audit
+    `);
+    if (rowsOf<{ id: string }>(result).length === 0) throw new AppError('Only an election that has not opened and has no submitted ballots can return to draft.');
+    refresh(electionId);
+    return 'Election returned to draft. Existing voting links were invalidated; voter PINs and register entries were retained.';
+  });
+}
+
+/** Election Manager or super admin may reschedule a closed election only when nobody submitted a ballot. */
+export async function rescheduleNoVoteElection(electionId: string, _p: ActionState, fd: FormData) {
+  return run(async () => {
+    const { user, election } = await requireElectionAction(electionId);
+    const reason = getStr(fd, 'reason')?.trim() ?? '';
+    if (reason.length < 10 || reason.length > 500) throw new AppError('Enter a reason between 10 and 500 characters.');
+    const opensAt = electionDate(getStr(fd, 'opensAt'), election.timezone);
+    const closesAt = electionDate(getStr(fd, 'closesAt'), election.timezone);
+    if (opensAt <= new Date() || closesAt <= opensAt) throw new AppError('Choose a future opening time and a closing time after it.');
+    const result = await getDb().execute(sql`
+      WITH changed AS (
+        UPDATE elections e
+        SET status = 'open', opens_at = ${opensAt}, closes_at = ${closesAt}
+        WHERE e.id = ${electionId}::uuid AND e.status = 'closed'
+          AND NOT EXISTS (SELECT 1 FROM ballots b WHERE b.election_id = e.id AND b.runoff_round_id IS NULL)
+          AND NOT EXISTS (SELECT 1 FROM voters v WHERE v.election_id = e.id AND v.has_voted = true)
+        RETURNING e.id, e.opens_at, e.closes_at
+      ), links AS (
+        UPDATE voters v SET token_expires_at = c.closes_at
+        FROM changed c WHERE v.election_id = c.id AND v.has_voted = false RETURNING v.id
+      ), recorded AS (
+        INSERT INTO audit_log (actor, action, election_id, meta)
+        SELECT ${user.email}, 'election.reschedule_no_votes', c.id,
+          jsonb_build_object('reason', ${reason}, 'previousOpensAt', ${election.opensAt.toISOString()}, 'previousClosesAt', ${election.closesAt.toISOString()}, 'opensAt', c.opens_at, 'closesAt', c.closes_at, 'timezone', ${election.timezone}, 'eligibleVoters', (SELECT count(*) FROM voters v WHERE v.election_id = c.id), 'updatedLinks', (SELECT count(*) FROM links))
+        FROM changed c RETURNING id
+      )
+      SELECT c.id FROM changed c CROSS JOIN (SELECT count(*) FROM recorded) audit
+    `);
+    if (rowsOf<{ id: string }>(result).length === 0) throw new AppError('This election cannot be rescheduled: it must be closed and have no submitted ballot or recorded voter participation.');
+    let notice = '';
+    try {
+      const recipients = await getDb().select({ id: voters.id, email: voters.email, phone: voters.phone, name: voters.name, hasVoted: voters.hasVoted })
+        .from(voters).where(and(eq(voters.electionId, electionId), eq(voters.hasVoted, false)));
+      const queued = await queueMessages({ ...election, opensAt, closesAt }, recipients, 'schedule_update', Date.now());
+      notice = ` ${queued.queued} schedule update(s) queued through the election's configured delivery channels.`;
+      if (queued.unreachable.length) notice += ` ${queued.unreachable.length} voter(s) have no configured contact route.`;
+    } catch (error) {
+      console.error('[election] schedule update messages could not be queued:', error instanceof Error ? error.message : 'unknown error');
+      notice = ' Schedule update messages could not be queued; use the Invitations page to contact eligible voters.';
+    }
+    refresh(electionId);
+    return `Election rescheduled. Existing eligible voters can use their voting links during the new window.${notice}`;
+  });
+}
+
+/** Assigned Election Managers may move a launched election's window before it opens, provided no vote exists. */
+export async function rescheduleBeforeOpenElection(electionId: string, _p: ActionState, fd: FormData) {
+  return run(async () => {
+    const { user, election } = await requireElectionAction(electionId);
+    const reason = getStr(fd, 'reason')?.trim() ?? '';
+    if (reason.length < 10 || reason.length > 500) throw new AppError('Enter a reason between 10 and 500 characters.');
+    const opensAt = electionDate(getStr(fd, 'opensAt'), election.timezone);
+    const closesAt = electionDate(getStr(fd, 'closesAt'), election.timezone);
+    if (opensAt <= new Date() || closesAt <= opensAt) throw new AppError('Choose a future opening time and a closing time after it.');
+    const result = await getDb().execute(sql`
+      WITH changed AS (
+        UPDATE elections e SET opens_at = ${opensAt}, closes_at = ${closesAt}
+        WHERE e.id = ${electionId}::uuid AND e.status = 'open' AND e.opens_at > now()
+          AND NOT EXISTS (SELECT 1 FROM ballots b WHERE b.election_id = e.id AND b.runoff_round_id IS NULL)
+          AND NOT EXISTS (SELECT 1 FROM voters v WHERE v.election_id = e.id AND v.has_voted = true)
+        RETURNING e.id, e.opens_at, e.closes_at
+      ), links AS (
+        UPDATE voters v SET token_expires_at = c.closes_at
+        FROM changed c WHERE v.election_id = c.id AND v.has_voted = false RETURNING v.id
+      ), recorded AS (
+        INSERT INTO audit_log (actor, action, election_id, meta)
+        SELECT ${user.email}, 'election.reschedule_before_open', c.id,
+          jsonb_build_object('reason', ${reason}, 'previousOpensAt', ${election.opensAt.toISOString()}, 'previousClosesAt', ${election.closesAt.toISOString()}, 'opensAt', c.opens_at, 'closesAt', c.closes_at, 'timezone', ${election.timezone}, 'updatedLinks', (SELECT count(*) FROM links))
+        FROM changed c RETURNING id
+      )
+      SELECT c.id FROM changed c CROSS JOIN (SELECT count(*) FROM recorded) audit
+    `);
+    if (rowsOf<{ id: string }>(result).length === 0) throw new AppError('This schedule can only be changed before voting opens and before any ballot or participation is recorded.');
+    let notice = '';
+    try {
+      const recipients = await getDb().select({ id: voters.id, email: voters.email, phone: voters.phone, name: voters.name, hasVoted: voters.hasVoted })
+        .from(voters).where(and(eq(voters.electionId, electionId), eq(voters.hasVoted, false)));
+      const queued = await queueMessages({ ...election, opensAt, closesAt }, recipients, 'schedule_update', Date.now());
+      notice = ` ${queued.queued} schedule update(s) queued.`;
+      if (queued.unreachable.length) notice += ` ${queued.unreachable.length} voter(s) have no configured contact route.`;
+    } catch (error) {
+      console.error('[election] schedule update messages could not be queued:', error instanceof Error ? error.message : 'unknown error');
+      notice = ' Schedule update messages could not be queued; use the Invitations page to contact eligible voters.';
+    }
+    refresh(electionId);
+    return `Election schedule updated. Voting remains locked until the new opening time.${notice}`;
+  });
+}
+
+/** Create a clean draft from a finished election's reusable setup; never copies electorate or voting data. */
+export async function cloneElectionTemplate(electionId: string, _p: ActionState, fd: FormData) {
+  return run(async () => {
+    const { user } = await requireElectionAction(electionId);
+    const title = z.string().trim().min(3).max(200).parse(getStr(fd, 'title'));
+    const result = await getDb().execute(sql`
+      WITH copied AS (
+        INSERT INTO elections (
+          title, description, type, require_images, opens_at, closes_at, timezone, live_results,
+          nominations_enabled, nominations_close_at, nominee_contact_requirement, nomination_positions,
+          position_seats, require_purchase_evidence, nomination_instructions, nomination_mode,
+          min_nominators, max_nominators, consent_hours, max_option_suggestions,
+          voter_verification_method, nominator_verification_method, contestant_verification_method,
+          membership_phone_check, membership_number_format, membership_number_max_length, contestant_eligibility,
+          branding_mode, branding_logo_layout, branding_banner_url, branding_banner_path,
+          branding_left_logo_url, branding_left_logo_path, branding_right_logo_url, branding_right_logo_path,
+          branding_org_name, branding_org_address, branding_org_phone, branding_org_email, branding_org_website,
+          voter_pin_pattern, voter_pin_length, pin_setup_before_open, allow_otp, delivery_channels, blind_code_delivery,
+          sharing_categories, shared_voting_enabled, voting_location, venue_name, venue_lat, venue_lng,
+          venue_radius_m, require_geofence, venue_secret_enc
+        )
+        SELECT ${title}, description, type, require_images, opens_at, closes_at, timezone, live_results,
+          nominations_enabled, nominations_close_at, nominee_contact_requirement, nomination_positions,
+          position_seats, require_purchase_evidence, nomination_instructions, nomination_mode,
+          min_nominators, max_nominators, consent_hours, max_option_suggestions,
+          voter_verification_method, nominator_verification_method, contestant_verification_method,
+          membership_phone_check, membership_number_format, membership_number_max_length, contestant_eligibility,
+          branding_mode, branding_logo_layout, branding_banner_url, branding_banner_path,
+          branding_left_logo_url, branding_left_logo_path, branding_right_logo_url, branding_right_logo_path,
+          branding_org_name, branding_org_address, branding_org_phone, branding_org_email, branding_org_website,
+          voter_pin_pattern, voter_pin_length, pin_setup_before_open, allow_otp, delivery_channels, blind_code_delivery,
+          sharing_categories, false, 'anywhere', NULL, NULL, NULL,
+          NULL, false, NULL
+        FROM elections WHERE id = ${electionId}::uuid AND status IN ('closed', 'published')
+        RETURNING id
+      ), recorded AS (
+        INSERT INTO audit_log (actor, action, election_id, meta)
+        SELECT ${user.email}, 'election.clone_template', id,
+          jsonb_build_object('sourceElectionId', ${electionId}, 'title', ${title}, 'copiedData', 'setup only')
+        FROM copied RETURNING id
+      )
+      SELECT copied.id FROM copied CROSS JOIN recorded
+    `);
+    const created = rowsOf<{ id: string }>(result)[0];
+    if (!created) throw new AppError('Only a closed or published election can be used as a template.');
+    revalidatePath('/admin');
+    redirect(`/admin/elections/${created.id}`);
+  });
+}
+
 /** Draft elections only. Removes the election and every stored image. */
 export async function deleteElection(electionId: string, _p: ActionState, fd: FormData) {
   return run(async () => {
@@ -392,6 +604,8 @@ export async function deleteElection(electionId: string, _p: ActionState, fd: Fo
     await deleteBlobsByUrl([
       ...opts.map((o) => o.u),
       ...noms.flatMap((n) => [n.p, n.r]),
+    ]);
+    await deleteBrandBlobsIfUnreferenced([
       election.brandingBannerUrl,
       election.brandingLeftLogoUrl,
       election.brandingRightLogoUrl,

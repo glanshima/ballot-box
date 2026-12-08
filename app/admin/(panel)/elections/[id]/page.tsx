@@ -5,12 +5,19 @@ import { DateTimeField } from '@/components/DateTimeField';
 import { ElectionBrandingForm } from '@/components/ElectionBrandingForm';
 import { PositionsPicker } from '@/components/PositionsPicker';
 import { StatusBadge } from '@/components/StatusBadge';
-import { saveElectionSection, launchElection, closeElection, publishElection, deleteElection } from '@/lib/actions/elections';
+import { saveElectionSection, launchElection, closeElection, publishElection, deleteElection, returnElectionToDraft, rescheduleNoVoteElection, rescheduleBeforeOpenElection, cloneElectionTemplate } from '@/lib/actions/elections';
 import { isSuper, requireElectionPage } from '@/lib/authz';
 import { appUrl } from '@/lib/env';
 import { HelpTip } from '@/components/HelpTip';
 import { LocalTime } from '@/components/LocalTime';
 import { ElectionCountdown } from '@/components/ElectionCountdown';
+import { nominationLinkAvailability, nominationLinkUnavailableMessage } from '@/lib/public-link-state';
+import { formatInTimeZone } from '@/lib/timezone';
+import { ElectionScheduleFields } from '@/components/ElectionScheduleFields';
+import { getDatabaseNow } from '@/lib/db/server-time';
+import { getDb } from '@/lib/db/client';
+import { and, count, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { auditLog, ballots, voters } from '@/lib/db/schema';
 
 export const metadata = { title: 'Election details' };
 
@@ -31,10 +38,23 @@ export default async function Details({ params, searchParams }: { params: Promis
   const { id } = await params;
   const { section = '' } = await searchParams;
   const { user, election } = await requireElectionPage(id);
+  const serverNow = await getDatabaseNow();
   const superAdmin = isSuper(user);
+  const db = getDb();
+  const [ballotRows, participatedRows] = await Promise.all([
+    db.select({ n: count() }).from(ballots).where(and(eq(ballots.electionId, id), isNull(ballots.runoffRoundId))),
+    db.select({ n: count() }).from(voters).where(and(eq(voters.electionId, id), eq(voters.hasVoted, true))),
+  ]);
+  const originalBallots = Number(ballotRows[0]?.n ?? 0);
+  const recordedParticipation = Number(participatedRows[0]?.n ?? 0);
+  const lifecycleHistory = await db.select({ actor: auditLog.actor, action: auditLog.action, meta: auditLog.meta, createdAt: auditLog.createdAt })
+    .from(auditLog)
+    .where(and(eq(auditLog.electionId, id), inArray(auditLog.action, ['election.create', 'election.launch', 'election.close', 'election.publish', 'election.update_schedule', 'election.extend_close', 'election.return_to_draft', 'election.reschedule_before_open', 'election.reschedule_no_votes', 'election.clone_template'])))
+    .orderBy(desc(auditLog.createdAt)).limit(12);
   const draft = election.status === 'draft';
   const open = election.status === 'open';
   const nominateUrl = `${appUrl()}/nominate/${id}`;
+  const nominationLinkState = nominationLinkAvailability(election);
   return <div className="space-y-5">
     <SectionNav branding={superAdmin || draft} danger={superAdmin && draft} />
 
@@ -45,8 +65,38 @@ export default async function Details({ params, searchParams }: { params: Promis
       </ol>
       {draft && <><p className="mb-3 text-sm text-slate-700">Launching locks options, voters, and the election schedule. You can still extend the closing time.</p><ActionForm action={launchElection.bind(null, id)} submitLabel="Launch election" submitClass="btn btn-primary w-full sm:w-auto" confirm="Launch this election? Options, voters and times will be locked." /></>}
       {open && <><p className="mb-3 text-sm text-slate-700">Voting follows the opening and closing times. It closes automatically; results stay hidden until a super admin closes and publishes.</p>{superAdmin && <ActionForm action={closeElection.bind(null, id)} submitLabel="Close voting now" submitClass="btn btn-danger w-full sm:w-auto" confirm="Close voting now? This cannot be undone." />}</>}
+      {open && election.opensAt > serverNow && originalBallots === 0 && recordedParticipation === 0 && <div className="mt-5 border-t border-slate-200 pt-4">
+        <h3 className="font-semibold">Reschedule before voting opens</h3>
+        <p className="mb-3 mt-1 text-sm text-slate-700">An Election Manager can change the window while it is still in the future and no voter has participated. Existing voting links remain valid.</p>
+        <ActionForm action={rescheduleBeforeOpenElection.bind(null, id)} className="form-stack" submitLabel="Save new voting window" submitClass="btn btn-secondary w-full sm:w-auto" confirm="Update the election window? Voting stays unavailable until the new opening time.">
+          <ElectionScheduleFields opensAt={iso(election.opensAt)!} closesAt={iso(election.closesAt)!} timezone={election.timezone} mode="reschedule" />
+          <label className="label" htmlFor="reschedule-preopen-reason">Reason (required)</label><textarea id="reschedule-preopen-reason" name="reason" className="input" minLength={10} maxLength={500} required rows={2} />
+        </ActionForm>
+      </div>}
+      {superAdmin && open && election.opensAt > serverNow && originalBallots === 0 && recordedParticipation === 0 && <div className="mt-5 border-t border-slate-200 pt-4">
+        <h3 className="font-semibold">Return to draft</h3>
+        <p className="mb-3 mt-1 text-sm text-slate-700">This is available only before the opening time and before anyone submits a ballot. Existing voting links will be invalidated; voter records and PINs remain.</p>
+        <ActionForm action={returnElectionToDraft.bind(null, id)} className="form-stack" submitLabel="Return election to draft" submitClass="btn btn-secondary w-full sm:w-auto" confirm="Return this election to draft? Existing voter links will stop working. This cannot be undone.">
+          <label className="label" htmlFor="return-to-draft-reason">Reason (required)</label><textarea id="return-to-draft-reason" name="reason" className="input" minLength={10} maxLength={500} required rows={2} />
+        </ActionForm>
+      </div>}
       {election.status === 'closed' && <><p className="mb-3 text-sm text-slate-700">Voting has ended. {superAdmin ? 'Publishing makes the results final.' : 'The super admin decides when results are published.'}</p>{superAdmin && <ActionForm action={publishElection.bind(null, id)} submitLabel="Publish results" submitClass="btn btn-primary w-full sm:w-auto" confirm="Publish results? This is final and cannot be undone."><label className="mb-3 flex min-h-11 items-center gap-3 text-sm"><input type="checkbox" name="resultsPublic" className="h-5 w-5 accent-indigo-700" />Make public results visible to everyone</label></ActionForm>}</>}
+      {election.status === 'closed' && originalBallots === 0 && recordedParticipation === 0 && <div className="mt-5 border-t border-slate-200 pt-4">
+        <h3 className="font-semibold">Reschedule a no-vote election</h3>
+        <p className="mb-3 mt-1 text-sm text-slate-700">No ballots were submitted in the original election. Choose a new future window to reopen it for the same voter register. Any submitted ballot, including one containing only abstentions, prevents this action.</p>
+        <ActionForm action={rescheduleNoVoteElection.bind(null, id)} className="form-stack" submitLabel="Reschedule election" submitClass="btn btn-primary w-full sm:w-auto" confirm="Reopen this closed election on the new schedule? Eligible voters will be able to use their links during the new window.">
+          <ElectionScheduleFields opensAt={iso(election.opensAt)!} closesAt={iso(election.closesAt)!} timezone={election.timezone} mode="reschedule" />
+          <label className="label" htmlFor="reschedule-no-vote-reason">Reason (required)</label><textarea id="reschedule-no-vote-reason" name="reason" className="input" minLength={10} maxLength={500} required rows={2} />
+        </ActionForm>
+      </div>}
       {election.status === 'published' && <p className="text-sm text-slate-700">Results are published and final. {election.resultsPublic && <Link className="text-indigo-700 underline" href={`/results/${id}`}>Open the public results page</Link>}</p>}
+      {(election.status === 'closed' || election.status === 'published') && <details className="mt-5 border-t border-slate-200 pt-4">
+        <summary className="cursor-pointer font-semibold">Use this election as a template</summary>
+        <p className="mb-3 mt-1 text-sm text-slate-700">Creates a new draft with reusable election settings and branding. Voters, options, nominations, ballots, PINs, codes, links, and results are not copied. Voting location settings must be reviewed again.</p>
+        <ActionForm action={cloneElectionTemplate.bind(null, id)} className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end" submitLabel="Create draft from template" submitClass="btn btn-secondary w-full sm:w-auto" confirm="Create a new draft using this election's setup? No voter or voting data will be copied.">
+          <div className="min-w-0 flex-1"><label className="label" htmlFor="template-title">New election title</label><input id="template-title" name="title" className="input" required minLength={3} maxLength={200} defaultValue={`${election.title} (copy)`} /></div>
+        </ActionForm>
+      </details>}
     </section>
 
     <section id="basics" className="card scroll-mt-36">
@@ -61,11 +111,27 @@ export default async function Details({ params, searchParams }: { params: Promis
     </section>
 
     <section id="schedule" className="card scroll-mt-36">
-      <div className="mb-1 flex items-center gap-2"><h2 className="text-lg font-bold">Schedule</h2><HelpTip label="Election schedule">Voting opens and closes at the saved times. While voting is open, the closing time can only be extended; other schedule changes are locked.</HelpTip></div><p className="mb-4 text-sm text-slate-600">Times use your browser’s local time zone.</p>
-      {draft ? <ActionForm action={saveElectionSection.bind(null, id, 'schedule')} className="form-stack" submitLabel="Save schedule" submitClass="btn btn-primary w-full sm:w-auto"><div className="grid gap-4 sm:grid-cols-2"><DateTimeField name="opensAt" label="Voting opens" required defaultValue={iso(election.opensAt)} /><DateTimeField name="closesAt" label="Voting closes" required defaultValue={iso(election.closesAt)} /></div></ActionForm>
-        : open ? <ActionForm action={saveElectionSection.bind(null, id, 'schedule')} className="form-stack" submitLabel="Extend closing time" submitClass="btn btn-primary w-full sm:w-auto"><p className="text-sm">Opening time: <LocalTime iso={election.opensAt.toISOString()} /></p><DateTimeField name="closesAt" label="New closing time" required defaultValue={iso(election.closesAt)} /></ActionForm>
-          : <p className="text-sm">Voting ran from <LocalTime iso={election.opensAt.toISOString()} /> to <LocalTime iso={election.closesAt.toISOString()} />.</p>}
-      <ElectionCountdown opensAt={election.opensAt.toISOString()} closesAt={election.closesAt.toISOString()} status={election.status} />
+      <div className="mb-1 flex items-center gap-2"><h2 className="text-lg font-bold">Schedule</h2><HelpTip label="Election schedule">Voting opens and closes at the saved times. While voting is open, the closing time can only be extended; other schedule changes are locked.</HelpTip></div><p className="mb-4 text-sm text-slate-600">Schedule times use {election.timezone}.</p>
+      {draft ? <ActionForm action={saveElectionSection.bind(null, id, 'schedule')} className="form-stack" submitLabel="Save schedule" submitClass="btn btn-primary w-full sm:w-auto"><ElectionScheduleFields opensAt={iso(election.opensAt)!} closesAt={iso(election.closesAt)!} timezone={election.timezone} /></ActionForm>
+        : open ? <ActionForm action={saveElectionSection.bind(null, id, 'schedule')} className="form-stack" submitLabel="Extend closing time" submitClass="btn btn-primary w-full sm:w-auto"><p className="text-sm">Opening time: {formatInTimeZone(election.opensAt, election.timezone)} ({election.timezone})</p><ElectionScheduleFields opensAt={iso(election.opensAt)!} closesAt={iso(election.closesAt)!} timezone={election.timezone} mode="extend" /></ActionForm>
+          : <p className="text-sm">Voting ran from {formatInTimeZone(election.opensAt, election.timezone)} to {formatInTimeZone(election.closesAt, election.timezone)} ({election.timezone}).</p>}
+      <ElectionCountdown opensAt={election.opensAt.toISOString()} closesAt={election.closesAt.toISOString()} status={election.status} serverNow={serverNow.toISOString()} timezone={election.timezone} />
+    </section>
+
+    <section className="card" aria-labelledby="lifecycle-history-heading">
+      <div className="mb-3 flex items-center gap-2"><h2 id="lifecycle-history-heading" className="text-lg font-bold">Lifecycle history</h2><HelpTip label="Lifecycle history">This records key schedule and status changes, including who made them and any reason entered for a recovery action.</HelpTip></div>
+      {lifecycleHistory.length === 0 ? <p className="text-sm text-slate-600">No lifecycle events are recorded yet.</p> : <ol className="space-y-3">
+        {lifecycleHistory.map((event, index) => {
+          const meta = event.meta && typeof event.meta === 'object' ? event.meta as Record<string, unknown> : {};
+          const label: Record<string, string> = { 'election.create': 'Election created', 'election.launch': 'Election launched', 'election.close': 'Voting closed', 'election.publish': 'Results published', 'election.update_schedule': 'Schedule updated', 'election.extend_close': 'Closing time extended', 'election.return_to_draft': 'Returned to draft', 'election.reschedule_before_open': 'Rescheduled before opening', 'election.reschedule_no_votes': 'Rescheduled after no votes', 'election.clone_template': 'Template copied' };
+          return <li key={`${event.action}-${event.createdAt.toISOString()}-${index}`} className="rounded-control border border-slate-200 p-3 text-sm">
+            <div className="flex flex-wrap justify-between gap-2"><strong>{label[event.action] ?? event.action}</strong><LocalTime iso={event.createdAt.toISOString()} /></div>
+            <p className="mt-1 text-slate-600">By {event.actor}</p>
+            {typeof meta.reason === 'string' && <p className="mt-1 whitespace-pre-wrap">Reason: {meta.reason}</p>}
+            {typeof meta.opensAt === 'string' && typeof meta.closesAt === 'string' && <p className="mt-1 text-slate-600">New window: {formatInTimeZone(new Date(meta.opensAt), election.timezone)} – {formatInTimeZone(new Date(meta.closesAt), election.timezone)} ({election.timezone})</p>}
+          </li>;
+        })}
+      </ol>}
     </section>
 
     <details id="nominations" className="card scroll-mt-36" open={section === 'nominations'}>
@@ -73,12 +139,12 @@ export default async function Details({ params, searchParams }: { params: Promis
       <p className="mb-4 mt-2 text-sm text-slate-600">Configure who can nominate and what appears on the public form.</p>
       {draft ? <ActionForm action={saveElectionSection.bind(null, id, 'nominations')} className="form-stack" submitLabel="Save nominations" submitClass="btn btn-primary w-full sm:w-auto">
         <label className="field-row"><span className="text-sm font-semibold">Accept nominations or poll suggestions</span><input className="h-5 w-5 accent-indigo-700" type="checkbox" name="nominationsEnabled" defaultChecked={election.nominationsEnabled} /></label>
-        <DateTimeField name="nominationsCloseAt" label="Nominations close (optional)" defaultValue={iso(election.nominationsCloseAt)} />
+        <input type="hidden" name="timezone" value={election.timezone} /><DateTimeField name="nominationsCloseAt" label="Nominations close (optional)" defaultValue={iso(election.nominationsCloseAt)} timezone={election.timezone} />
          {election.type === 'candidate' && <div><label className="label" htmlFor="nomineeContactRequirement">Candidate contact required</label><select className="input" id="nomineeContactRequirement" name="nomineeContactRequirement" defaultValue={election.nomineeContactRequirement}><option value="email">Email required</option><option value="phone">Phone number required</option><option value="either">Email or phone required</option></select><p className="hint">Candidates may provide both email and phone. This rule applies to self-nominations and member-nominated candidates.</p></div>}
         <div className="grid gap-4 sm:grid-cols-2"><div><label htmlFor="nominationMode" className="label">Who can nominate?</label><select className="input" id="nominationMode" name="nominationMode" defaultValue={election.nominationMode}><option value="self">Aspirants nominate themselves</option><option value="member">Verified members nominate candidates</option></select><p className="hint">Member mode checks eligibility using this election’s voter roll.</p></div><div><label className="label" htmlFor="nominationInstructions">Instructions shown on the form</label><textarea className="input" id="nominationInstructions" name="nominationInstructions" rows={3} maxLength={2000} defaultValue={election.nominationInstructions ?? ''} placeholder="Requirements, fees, deadlines…" /></div></div>
         {election.type === 'candidate' ? <><div className="grid gap-4 sm:grid-cols-3"><div><label className="label" htmlFor="minNominators">Minimum nominators</label><input className="input" id="minNominators" name="minNominators" type="number" min={1} max={10} defaultValue={election.minNominators} /></div><div><label className="label" htmlFor="maxNominators">Maximum nominators</label><input className="input" id="maxNominators" name="maxNominators" type="number" min={1} max={10} defaultValue={election.maxNominators} /></div><div><label className="label" htmlFor="consentHours">Consent link expiry (hours)</label><input className="input" id="consentHours" name="consentHours" type="number" min={1} max={720} defaultValue={election.consentHours} /></div></div><label className="field-row"><span className="text-sm font-semibold">Require proof of nomination-form purchase</span><input type="checkbox" name="requirePurchaseEvidence" defaultChecked={election.requirePurchaseEvidence} className="h-5 w-5 accent-indigo-700" /></label></> : <div><label className="label" htmlFor="maxOptionSuggestions">Maximum poll suggestions</label><input className="input max-w-xs" id="maxOptionSuggestions" name="maxOptionSuggestions" type="number" min={1} max={50} defaultValue={election.maxOptionSuggestions} /></div>}
       </ActionForm> : <p className="text-sm text-slate-700">Nominations are {election.nominationsEnabled ? 'enabled' : 'disabled'}. This election is locked.</p>}
-      {election.nominationsEnabled && <div className="mt-5 rounded-surface border border-slate-200 p-4"><h3 className="font-bold">Public {election.type === 'poll' ? 'suggestion' : 'nomination'} link</h3><div className="mt-2 flex flex-col gap-2 sm:flex-row"><input className="input min-w-0 flex-1" readOnly value={nominateUrl} aria-label="Public nomination link" /><CopyButton value={nominateUrl} label="Copy link" /></div></div>}
+      {election.nominationsEnabled && <div className="mt-5 rounded-surface border border-slate-200 p-4"><h3 className="font-bold">Public {election.type === 'poll' ? 'suggestion' : 'nomination'} link</h3>{nominationLinkState === 'available' ? <div className="mt-2 flex flex-col gap-2 sm:flex-row"><input className="input min-w-0 flex-1" readOnly value={nominateUrl} aria-label="Public nomination link" /><CopyButton value={nominateUrl} label="Copy link" /></div> : <p className="mt-2 text-sm text-amber-900" role="status">{nominationLinkUnavailableMessage(nominationLinkState)}</p>}</div>}
     </details>
 
     {(superAdmin || draft) && <details id="branding" className="card scroll-mt-36" open={section === 'branding'}>

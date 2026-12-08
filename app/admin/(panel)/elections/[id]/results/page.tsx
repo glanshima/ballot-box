@@ -10,6 +10,9 @@ import { runoffRounds, tieResolutions } from '@/lib/db/schema';
 import { eq } from 'drizzle-orm';
 import { LiveResultsRefresh } from '@/components/LiveResultsRefresh';
 import { ElectionCountdown } from '@/components/ElectionCountdown';
+import { getDatabaseNow } from '@/lib/db/server-time';
+import { MONITORING_REFRESH_MS } from '@/lib/monitoring-config';
+import { formatInTimeZone } from '@/lib/timezone';
 
 export const metadata = { title: 'Results' };
 export const dynamic = 'force-dynamic';
@@ -18,6 +21,7 @@ export const dynamic = 'force-dynamic';
 export default async function ResultsTab({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { election } = await requireElectionPage(id);
+  const serverNow = await getDatabaseNow();
   const res = await loadResultsForViewer(id, 'admin');
 
   if (!res.ok) {
@@ -36,7 +40,7 @@ export default async function ResultsTab({ params }: { params: Promise<{ id: str
     getDb().select().from(tieResolutions).where(eq(tieResolutions.electionId, id)),
     getDb().select().from(runoffRounds).where(eq(runoffRounds.electionId, id)).orderBy(runoffRounds.roundNumber),
   ]);
-  const now = new Date();
+  const now = serverNow;
   const liveRunoff = rounds.find((round) => (round.status === 'scheduled' || round.status === 'open') && now >= round.opensAt && now < round.closesAt);
   const shouldAutoRefresh = (election.status === 'open' && election.liveResults) || !!liveRunoff;
 
@@ -44,9 +48,9 @@ export default async function ResultsTab({ params }: { params: Promise<{ id: str
     <div className="space-y-6">
       {election.status === 'open' && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Live view: voting is still open, so these numbers are not final.</p>}
       {shouldAutoRefresh && <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-200 bg-indigo-50 p-3">
-        {liveRunoff ? <div><p className="text-sm font-semibold text-indigo-950">Runoff voting is live; its results are provisional.</p><ElectionCountdown opensAt={liveRunoff.opensAt.toISOString()} closesAt={liveRunoff.closesAt.toISOString()} status="scheduled" /></div>
-          : <ElectionCountdown opensAt={election.opensAt.toISOString()} closesAt={election.closesAt.toISOString()} status={election.status} />}
-        <LiveResultsRefresh intervalSeconds={liveRunoff ? 5 : 30} />
+        {liveRunoff ? <div><p className="text-sm font-semibold text-indigo-950">Runoff voting is live; its results are provisional.</p><p className="text-xs">Runoff times: {formatInTimeZone(liveRunoff.opensAt, election.timezone)} – {formatInTimeZone(liveRunoff.closesAt, election.timezone)} ({election.timezone})</p><ElectionCountdown opensAt={liveRunoff.opensAt.toISOString()} closesAt={liveRunoff.closesAt.toISOString()} status="scheduled" serverNow={serverNow.toISOString()} timezone={election.timezone} /></div>
+          : <><p className="text-xs">Election timezone: {election.timezone}</p><ElectionCountdown opensAt={election.opensAt.toISOString()} closesAt={election.closesAt.toISOString()} status={election.status} serverNow={serverNow.toISOString()} timezone={election.timezone} /></>}
+        <LiveResultsRefresh intervalSeconds={liveRunoff ? MONITORING_REFRESH_MS.runoffResults / 1000 : MONITORING_REFRESH_MS.statusAndParticipation / 1000} />
       </div>}
       <div className="flex items-center gap-2"><h2 className="text-lg font-bold">Results</h2><HelpTip label="Results and outcome">While voting remains open, leaders are provisional. A tie at the available-seat cutoff does not produce a winner; assigned election managers can record a permitted resolution or run a separate runoff, then publish that position’s outcome.</HelpTip></div>
       {resolutions.some((resolution) => resolution.resolutionMethod === 'runoff') && <p className="rounded-lg border border-indigo-200 bg-indigo-50 p-3 text-sm text-indigo-950">The totals below are from the original election. Runoff round totals are listed separately under Tie resolution.</p>}
