@@ -2,11 +2,12 @@
 import Link from 'next/link';
 import { and, count, eq, inArray } from 'drizzle-orm';
 import { StatusBadge } from '@/components/StatusBadge';
-import { TabNav } from '@/components/TabNav';
+import { ElectionWorkspaceNav } from '@/components/ElectionWorkspaceNav';
 import { electionMembershipRoleList, isSuper, requireElectionPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
-import { nominations, nominees, optionSuggestions, options, voters } from '@/lib/db/schema';
-import { launchProblems } from '@/lib/election-rules';
+import { nominations, nominees, optionSuggestions } from '@/lib/db/schema';
+import { getAdminContextLinks, getManagementTabs } from '@/lib/election-setup';
+import { getDraftElectionReadiness } from '@/lib/election-setup-data';
 
 export default async function ElectionLayout({
   children,
@@ -39,28 +40,10 @@ export default async function ElectionLayout({
     pendingCount = Number(row?.n ?? 0);
   }
 
-  const peopleTabs = [
-    { href: '/voters', label: 'Voters' },
-    ...(election.type === 'candidate' && election.nominationsEnabled ? [{ href: '/nominations', label: 'Nominations', badge: pendingCount }] : election.nominationMode === 'member' && election.nominationsEnabled ? [{ href: '/suggestions', label: 'Suggestions', badge: pendingCount }] : []),
-    ...(isSuper(user) || membershipRoles.length > 0 ? [{ href: '/members', label: 'Members' }] : []),
-  ];
-  const groups = [
-    { label: 'Setup', tabs: [{ href: '', label: 'Details' }, { href: '/options', label: 'Options' }, { href: '?section=branding', label: 'Branding' }] },
-    { label: 'People', tabs: peopleTabs },
-    { label: 'Delivery', tabs: [{ href: '/invitations', label: 'Invitations' }, { href: '/access', label: 'Access' }, ...(election.votingLocation === 'venue_only' ? [{ href: '/venue-screen', label: 'Venue screen' }] : [])] },
-    { label: 'Results', tabs: [{ href: '/results', label: 'Results' }, ...(isSuper(user) ? [{ href: '/admins', label: 'Admins' }] : [])] },
-  ];
-  let draftChecklist: { options: number; voters: number; optionsReady: boolean; detailsReady: boolean; launchReady: boolean; missingPositions: string[] } | undefined;
+  let draftSteps: Awaited<ReturnType<typeof getDraftElectionReadiness>>['steps'] | undefined;
   if (election.status === 'draft') {
-    const [optionRows, voterCount] = await Promise.all([
-      getDb().select({ imageUrl: options.imageUrl, position: options.position }).from(options).where(eq(options.electionId, id)),
-      getDb().select({ n: count() }).from(voters).where(eq(voters.electionId, id)),
-    ]);
-    const voterTotal = Number(voterCount[0]?.n ?? 0);
-    const missingPositions = election.type === 'candidate' ? election.nominationPositions.filter((position) => !optionRows.some((option) => option.position === position)) : [];
-    const problems = launchProblems({ election, options: optionRows, voterCount: voterTotal, pendingNominations: pendingCount, now: new Date() });
-    const optionsReady = optionRows.length > 0 && !(election.type === 'poll' && optionRows.length < 2) && !(election.requireImages && election.type === 'candidate' && optionRows.some((option) => !option.imageUrl)) && missingPositions.length === 0;
-    draftChecklist = { options: optionRows.length, voters: voterTotal, optionsReady, detailsReady: Boolean(election.title && election.opensAt && election.closesAt), launchReady: problems.length === 0 && missingPositions.length === 0, missingPositions };
+    const readiness = await getDraftElectionReadiness(election);
+    draftSteps = readiness.steps;
   }
 
   return (
@@ -79,7 +62,13 @@ export default async function ElectionLayout({
         </div>
       </div>
 
-      <TabNav base={`/admin/elections/${id}`} groups={groups} draftChecklist={draftChecklist} />
+      <ElectionWorkspaceNav
+        base={`/admin/elections/${id}`}
+        isDraft={election.status === 'draft'}
+        draftSteps={draftSteps}
+        managementTabs={getManagementTabs({ election, pendingCount })}
+        contextLinks={getAdminContextLinks({ election, superAdmin: isSuper(user), membershipRoles })}
+      />
       {children}
     </div>
   );

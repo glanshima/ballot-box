@@ -10,6 +10,7 @@ import { CountryPhoneInput } from '@/components/CountryPhoneInput';
 import { MembershipVoterBulkAdd } from '@/components/MembershipVoterBulkAdd';
 import { getEnv } from '@/lib/env';
 import { HelpTip } from '@/components/HelpTip';
+import { redirectDraftElection } from '@/lib/election-setup-redirect';
 import { SpouseEvidenceUpload } from '@/components/SpouseEvidenceUpload';
 
 const roleLabels: Record<(typeof ELECTION_MEMBERSHIP_ROLES)[number], string> = {
@@ -28,6 +29,7 @@ export default async function MembersTab({ params, searchParams }: {
   const { q = '', section: rawSection = 'register' } = await searchParams;
   const section = ['register', 'import', 'rules', 'roles'].includes(rawSection) ? rawSection : 'register';
   const { user, election } = await requireElectionPage(id);
+  redirectDraftElection(election.status, id, 3, section);
   const superAdmin = isSuper(user);
   const roles = await electionMembershipRoleList(user, id);
   const canView = superAdmin || roles.some((r) => ['register_viewer', 'register_manager', 'register_exporter', 'correction_officer'].includes(r));

@@ -10,6 +10,7 @@ import { getDb } from '@/lib/db/client';
 import { voters } from '@/lib/db/schema';
 import { getEnv } from '@/lib/env';
 import { HelpTip } from '@/components/HelpTip';
+import { redirectDraftElection } from '@/lib/election-setup-redirect';
 
 export const metadata = { title: 'Voters' };
 
@@ -17,6 +18,7 @@ export default async function VotersTab({ params, searchParams }: { params: Prom
   const { id } = await params;
   const { q = '', status = 'all' } = await searchParams;
   const { election } = await requireElectionPage(id);
+  redirectDraftElection(election.status, id, 3);
   const conditions = [eq(voters.electionId, id)];
   if (q.trim()) conditions.push(or(ilike(voters.name, `%${q.trim()}%`), ilike(voters.email, `%${q.trim()}%`), ilike(voters.phone, `%${q.trim()}%`))!);
   if (status === 'voted') conditions.push(eq(voters.hasVoted, true));

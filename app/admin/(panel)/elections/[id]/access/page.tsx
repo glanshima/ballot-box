@@ -24,12 +24,14 @@ import type { Channel } from '@/lib/messaging/types';
 import { HelpTip } from '@/components/HelpTip';
 import { AccessSettingsProvider, AccessSettingPanel } from '@/components/AccessSettingVisibility';
 import { ElectionSharePanel } from '@/components/ElectionSharePanel';
+import { redirectDraftElection } from '@/lib/election-setup-redirect';
 
 export const metadata = { title: 'Access' };
 
 export default async function AccessTab({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { user, election } = await requireElectionPage(id);
+  redirectDraftElection(election.status, id, 4);
   const db = getDb();
   const superUser = isSuper(user);
   const draft = election.status === 'draft';

@@ -9,6 +9,7 @@ import { getDb, rowsOf } from '@/lib/db/client';
 import { voters } from '@/lib/db/schema';
 import { outboxStats } from '@/lib/messaging/outbox';
 import { HelpTip } from '@/components/HelpTip';
+import { redirectDraftElection } from '@/lib/election-setup-redirect';
 
 export const metadata = { title: 'Invitations' };
 export const maxDuration = 60; // a batch of emails is sent sequentially (provider rate limit)
@@ -17,6 +18,7 @@ export default async function InvitationsTab({ params, searchParams }: { params:
   const { id } = await params;
   const { q = '', status = 'all' } = await searchParams;
   const { election } = await requireElectionPage(id);
+  redirectDraftElection(election.status, id, 4);
   const conditions = [eq(voters.electionId, id)];
   if (q.trim()) conditions.push(or(ilike(voters.name, `%${q.trim()}%`), ilike(voters.email, `%${q.trim()}%`), ilike(voters.phone, `%${q.trim()}%`))!);
   if (status === 'voted') conditions.push(eq(voters.hasVoted, true));
