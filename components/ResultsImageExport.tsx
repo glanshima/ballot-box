@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { HelpTip } from './HelpTip';
 import type { ElectionResults } from '@/lib/results';
 import { rankOptionResults } from '@/lib/result-presentation';
 import type { PublishedRunoffPosition, RunoffRoundPresentation } from '@/lib/runoff-results';
@@ -313,7 +314,7 @@ export function ResultsImageExport({
   publishedAt,
   timezone,
   orgName,
-  layout,
+  showLayoutToggle = false,
 }: {
   title: string;
   results: ElectionResults;
@@ -323,8 +324,9 @@ export function ResultsImageExport({
   publishedAt: string | null;
   timezone: string;
   orgName?: string | null;
-  layout: 'photos' | 'compact';
+  showLayoutToggle?: boolean;
 }) {
+  const [layout, setLayout] = useState<'photos' | 'compact'>('photos');
   const [busy, setBusy] = useState<'png' | 'jpeg' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -361,11 +363,17 @@ export function ResultsImageExport({
   }
 
   return <div className="card">
-    <h2 className="font-bold text-slate-900">Export results image</h2>
-    <p className="hint mb-3">The image includes the publication status, results hash, round-separated totals, candidate ranking, methodology note, and full Round 1 breakdown regardless of the page disclosure state. PNG is sharpest; JPEG is smaller for messaging apps.</p>
-    <div className="flex flex-wrap gap-2">
-      <button type="button" className="btn btn-secondary" onClick={() => download('png')} disabled={busy !== null}>{busy === 'png' ? 'Rendering…' : 'Download PNG'}</button>
-      <button type="button" className="btn btn-secondary" onClick={() => download('jpeg')} disabled={busy !== null}>{busy === 'jpeg' ? 'Rendering…' : 'Download JPEG'}</button>
+    <div className="flex flex-wrap items-center gap-2"><h2 className="font-bold text-slate-900">Export results image</h2><HelpTip label="Image export details">The image includes publication status, results hash, round-separated totals, candidate ranking, methodology note, and the full Round 1 breakdown regardless of the page disclosure state. PNG is sharpest; JPEG is smaller for messaging apps.</HelpTip></div>
+    {showLayoutToggle && <div className="mt-3 flex flex-wrap items-center gap-3">
+      <span className="text-sm font-semibold text-slate-700">Image layout</span>
+      <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1" role="group" aria-label="Image export layout">
+        <button type="button" aria-pressed={layout === 'photos'} onClick={() => setLayout('photos')} className={`rounded-lg px-3 py-2 text-sm font-semibold transition-colors ${layout === 'photos' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>With Photos</button>
+        <button type="button" aria-pressed={layout === 'compact'} onClick={() => setLayout('compact')} className={`rounded-lg px-3 py-2 text-sm font-semibold transition-colors ${layout === 'compact' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}>Compact List</button>
+      </div>
+    </div>}
+    <div className="mt-3 flex flex-wrap gap-2">
+      <button type="button" className="btn btn-secondary" onClick={() => download('png')} disabled={busy !== null}>{busy === 'png' ? <><svg aria-hidden="true" className="h-4 w-4 animate-bb-spin" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" strokeOpacity=".25" strokeWidth="3"/><path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="3" strokeLinecap="round"/></svg>Rendering…</> : 'Download PNG'}</button>
+      <button type="button" className="btn btn-secondary" onClick={() => download('jpeg')} disabled={busy !== null}>{busy === 'jpeg' ? <><svg aria-hidden="true" className="h-4 w-4 animate-bb-spin" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" strokeOpacity=".25" strokeWidth="3"/><path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="3" strokeLinecap="round"/></svg>Rendering…</> : 'Download JPEG'}</button>
     </div>
     {error && <p role="alert" className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
   </div>;
