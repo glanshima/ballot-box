@@ -26,13 +26,13 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     page: num(one(params, 'page')) ?? 1,
   };
   const data = await getMonitoringSnapshot(user, filters);
-  const helpText = `This dashboard covers ${isSuper(user) ? 'all elections system-wide' : 'the elections assigned to you'}. Summary metrics cover your full authorized scope; filters affect only the list. Participation counts never reveal vote choices, and candidate-level live results follow each election’s results policy. Metrics are computed on the server.`;
+  const helpText = 'Summary cards cover your full authorized scope; filters affect only the list. Eligible voter entries may count the same person in multiple elections.';
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2"><h1 className="text-2xl font-bold tracking-tight text-slate-950">Election monitoring</h1><HelpTip label="Monitoring dashboard">{helpText}</HelpTip></div>
+          <div className="flex items-center gap-2"><h1 className="text-2xl font-bold tracking-tight text-slate-950">Election monitoring</h1><HelpTip label="Monitoring scope details" ariaLabel="Monitoring scope details" openOnHover dark>{helpText}</HelpTip></div>
         </div>
         {isSuper(user) && <Link href="/admin/elections/new" className="btn btn-primary">+ New election</Link>}
       </div>

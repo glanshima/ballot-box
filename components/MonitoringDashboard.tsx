@@ -6,6 +6,7 @@ import { useSearchParams } from 'next/navigation';
 import { CopyButton } from '@/components/CopyButton';
 import { ElectionCountdown } from '@/components/ElectionCountdown';
 import { StatusBadge } from '@/components/StatusBadge';
+import { LiveIndicator } from '@/components/LiveIndicator';
 import { MONITORING_REFRESH_MS } from '@/lib/monitoring-config';
 import type { MonitoringElection, MonitoringSnapshot } from '@/lib/monitoring';
 import { formatInTimeZone } from '@/lib/timezone';
@@ -57,7 +58,7 @@ function MetricCard({
   tone?: 'default' | 'live' | 'attention';
 }) {
   const toneClass = tone === 'attention' && value > 0
-    ? 'border-amber-300 bg-amber-50/80 hover:border-amber-400'
+    ? 'border-[1.5px] border-amber-500 bg-yellow-50 hover:border-amber-500'
     : tone === 'live' && value > 0
       ? 'border-emerald-200 hover:border-emerald-300'
       : 'border-slate-200 hover:border-slate-300';
@@ -67,11 +68,11 @@ function MetricCard({
       type="button"
       aria-pressed={pressed}
       onClick={onClick}
-      className={`card min-w-0 cursor-pointer text-left transition-[border-color,box-shadow,background-color] hover:shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-700 !p-4 ${toneClass} ${pressed ? 'ring-2 ring-indigo-600 ring-offset-1' : ''}`}
+      className={`card flex h-full min-w-0 cursor-pointer flex-col text-left transition-[border-color,box-shadow,background-color] hover:shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${tone === 'attention' ? 'focus-visible:outline-amber-800' : 'focus-visible:outline-indigo-700'} !px-[18px] !py-4 ${toneClass} ${pressed && tone !== 'attention' ? 'ring-2 ring-indigo-600 ring-offset-1' : ''}`}
     >
       <span className="flex min-w-0 items-center gap-2 text-sm font-medium text-slate-600">
-        {tone === 'live' && value > 0 && <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-emerald-500 motion-safe:animate-pulse" aria-hidden="true" />}
-        {tone === 'attention' && value > 0 && (
+        {tone === 'live' && <LiveIndicator active={value > 0} />}
+        {tone === 'attention' && (
           <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4 shrink-0 text-amber-700">
             <path fillRule="evenodd" d="M9.1 2.3a1.05 1.05 0 0 1 1.8 0l7.6 13.2a1.05 1.05 0 0 1-.9 1.55H2.4a1.05 1.05 0 0 1-.9-1.55l7.6-13.2ZM10 6.5a.8.8 0 0 0-.8.8v3.9a.8.8 0 1 0 1.6 0V7.3a.8.8 0 0 0-.8-.8Zm0 8.2a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clipRule="evenodd" />
           </svg>
@@ -81,7 +82,7 @@ function MetricCard({
       <span className={`mt-1 block text-3xl font-bold tabular-nums ${tone === 'attention' && value > 0 ? 'text-amber-800' : 'text-slate-950'}`}>
         {formatCount(value)}
       </span>
-      <span className="mt-1 block text-xs leading-relaxed text-slate-600">{detail}</span>
+      <span className="mt-1 block truncate whitespace-nowrap text-xs leading-5 text-slate-600">{detail}</span>
     </button>
   );
 }
@@ -192,7 +193,7 @@ export function MonitoringDashboard({ initialData }: { initialData: MonitoringSn
         <MetricCard
           label="Total elections"
           value={data.summary.total}
-          detail={<>{data.summary.draft} Draft <span aria-hidden="true">·</span> {data.summary.scheduled} Scheduled <span aria-hidden="true">·</span> {data.summary.closed} Closed</>}
+          detail={<>{formatCount(data.summary.draft)} Draft <span aria-hidden="true">·</span> {formatCount(data.summary.scheduled)} Scheduled <span aria-hidden="true">·</span> {formatCount(data.summary.live)} Live <span aria-hidden="true">·</span> {formatCount(data.summary.closed)} Closed <span aria-hidden="true">·</span> {formatCount(data.summary.published)} Published</>}
           pressed={allSelected}
           onClick={() => updateKpiFilter(null)}
         />
@@ -207,7 +208,7 @@ export function MonitoringDashboard({ initialData }: { initialData: MonitoringSn
         <MetricCard
           label="Requiring attention"
           value={data.summary.attention}
-          detail="Elections with a warning or setup issue"
+          detail="Warning or setup issue"
           pressed={attentionSelected}
           tone="attention"
           onClick={() => updateKpiFilter({ attention: !attentionSelected })}
@@ -215,25 +216,22 @@ export function MonitoringDashboard({ initialData }: { initialData: MonitoringSn
         <MetricCard
           label="Published"
           value={data.summary.published}
-          detail={<>{formatCount(data.summary.eligibleEntries)} eligible voter entries <span aria-hidden="true">·</span> {formatCount(data.summary.noVotes)} closed with no ballots</>}
+          detail={<>{formatCount(data.summary.eligibleEntries)} voter entries <span aria-hidden="true">·</span> {formatCount(data.summary.noVotes)} empty</>}
           pressed={publishedSelected}
           onClick={() => updateKpiFilter({ status: publishedSelected ? 'all' : 'published' })}
         />
       </section>
-      <p className="-mt-3 text-xs text-slate-500">
-        Summary cards cover your full authorized scope; filters affect only the list. Eligible voter entries may count the same person in multiple elections.
-      </p>
+      {error && <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" role="status">{error}</p>}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-      <p className="text-xs text-slate-500" aria-live="polite">
-          {filtering ? 'Updating election list…' : refreshing ? 'Refreshing…' : stale ? 'Showing stale data' : 'Last successful refresh'}: {formatInTimeZone(data.refreshedAt, 'Africa/Lagos')} WAT
+        <p className="text-xs text-slate-500" aria-live="polite">
+          Last successful refresh: {formatInTimeZone(data.refreshedAt, 'Africa/Lagos')} WAT
           {stale && <span className="ml-2 font-semibold text-amber-800">Update failed</span>}
         </p>
-        <button type="button" className="btn btn-secondary btn-sm !min-h-9 !py-1" onClick={() => void refresh()} disabled={refreshing || filtering}>
+        <button type="button" className="btn btn-secondary btn-sm !min-h-9 !border-slate-300 !bg-white !py-1" onClick={() => void refresh()} disabled={refreshing || filtering}>
           {refreshing ? 'Refreshing…' : 'Refresh now'}
         </button>
       </div>
-      {error && <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" role="status">{error}</p>}
 
       <form key={queryString} method="get" className="card min-w-0 space-y-4 sm:!p-5">
         <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -279,12 +277,12 @@ export function MonitoringDashboard({ initialData }: { initialData: MonitoringSn
               <input id="turnout-max" className="input min-w-0 px-2.5" type="number" name="turnoutMax" min="0" max="100" step="0.1" defaultValue={currentFilters.turnoutMax} />
             </div>
           </div>
-          <div className="ml-auto flex min-w-0 flex-1 flex-wrap items-center justify-end gap-x-3 gap-y-2">
+          <div className="ml-auto flex w-full min-w-0 flex-wrap items-center justify-end gap-2 sm:w-auto">
             <label className="flex min-h-10 shrink-0 items-center gap-2 whitespace-nowrap text-sm">
               <input className="h-5 w-5 accent-indigo-700" type="checkbox" name="attention" value="true" defaultChecked={currentFilters.attention === 'true'} />
               Needs attention
             </label>
-              <button type="button" className="btn btn-secondary btn-sm min-h-10 shrink-0 whitespace-nowrap" disabled={!activeFilters} onClick={resetFilters}>
+            <button type="button" className="btn btn-secondary btn-sm min-h-10 shrink-0 whitespace-nowrap" disabled={!activeFilters} onClick={resetFilters}>
               Reset
             </button>
             <button className="btn btn-primary btn-sm min-h-10 shrink-0 whitespace-nowrap" type="submit">Apply filters</button>
