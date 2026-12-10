@@ -71,7 +71,7 @@ function wrapText(value: string, font: PDFFont, size: number, maxWidth: number):
   return lines;
 }
 
-type Cell = { text: string; width: number; bold?: boolean; color?: RGB };
+type Cell = { text: string; width: number; bold?: boolean; color?: RGB; image?: PDFImage };
 type PdfIdentity = { name?: string; address?: string; phone?: string; email?: string; website?: string };
 
 class Writer {
@@ -246,7 +246,7 @@ class Writer {
 
   private rowLines(cells: Cell[], size: number) {
     return cells.map((c) =>
-      wrapText(c.text, c.bold ? this.bold : this.regular, size, Math.max(8, c.width - 8)),
+      wrapText(c.text, c.bold ? this.bold : this.regular, size, Math.max(8, c.width - (c.image ? 34 : 8))),
     );
   }
 
@@ -256,7 +256,7 @@ class Writer {
   }
 
   private drawRow(cells: Cell[], size: number, header = false) {
-    const height = this.rowHeight(cells, size);
+    const height = Math.max(this.rowHeight(cells, size), cells.some((cell) => !!cell.image) ? 30 : 0);
     const lines = this.rowLines(cells, size);
     if (header) {
       this.page.drawRectangle({
@@ -271,9 +271,10 @@ class Writer {
     lines.forEach((cellLines, i) => {
       const cell = cells[i]!;
       const font = cell.bold || header ? this.bold : this.regular;
+      if (cell.image && !header) this.page.drawImage(cell.image, { x: x + 4, y: this.y - height + (height - 22) / 2, width: 22, height: 22 });
       cellLines.forEach((line, j) => {
         this.page.drawText(line, {
-          x: x + 4,
+          x: x + (cell.image ? 30 : 4),
           y: this.y - 3 - size - j * size * 1.25,
           size,
           font,
@@ -412,6 +413,8 @@ export type ResultsPdfInput = {
   exportedBy: string;
   exportedAt: Date;
   branding?: PdfBranding;
+  layout?: 'photos' | 'compact';
+  candidateImages?: Record<string, { bytes: Uint8Array; contentType: 'image/png' | 'image/jpeg' }>;
 };
 
 export async function buildResultsPdf(input: ResultsPdfInput): Promise<Uint8Array> {
@@ -419,6 +422,11 @@ export async function buildResultsPdf(input: ResultsPdfInput): Promise<Uint8Arra
   const runoffs = input.runoffs ?? [];
   const hash = resultsPayloadHash(electionId, results, runoffs);
   const { doc, w } = await openDocument(`${title} — Results`, input.branding);
+  const candidateImages = new Map<string, PDFImage>();
+  if (input.layout === 'photos') for (const [id, image] of Object.entries(input.candidateImages ?? {})) {
+    try { candidateImages.set(id, image.contentType === 'image/png' ? await doc.embedPng(image.bytes) : await doc.embedJpg(image.bytes)); } catch { /* use initials-free text fallback for unsupported images */ }
+  }
+  const titleCase = (value: string) => value.toLocaleLowerCase().replace(/(^|[\s'-])\p{L}/gu, (match) => match.toLocaleUpperCase());
 
   w.brand();
   w.centeredText(title, { size: 14, font: 'bold', gap: 2 });
@@ -471,7 +479,7 @@ export async function buildResultsPdf(input: ResultsPdfInput): Promise<Uint8Arra
         const winner = winnerIds.includes(candidate.optionId);
         const runnerUp = !winner && candidate.optionId === runnerUpId;
         return [
-          { text: candidate.label, width: 250, bold: winner },
+          { text: titleCase(candidate.label), width: 250, bold: winner, image: candidateImages.get(candidate.optionId) },
           { text: String(candidate.votes), width: 60 },
           { text: `${candidate.percent}%`, width: 80 },
           { text: winner ? 'Winner (Runoff)' : runnerUp ? 'Runner-up' : '', width: 100 },
@@ -504,7 +512,7 @@ export async function buildResultsPdf(input: ResultsPdfInput): Promise<Uint8Arra
       w.text(`${position.totalBallots} original-election ballot(s); candidate percentages use Round 1 ballots only.`, { size: 8, color: MUTED, gap: 4 });
       const roundOneCutoff = [...position.options].sort((a, b) => b.votes - a.votes)[Math.min(position.seats ?? 1, position.options.length) - 1]?.votes ?? 0;
       const originalRows: Cell[][] = [...position.options].sort((a, b) => b.votes - a.votes || a.optionId.localeCompare(b.optionId)).map((option) => [
-        { text: option.label, width: 250, bold: option.isWinner },
+        { text: titleCase(option.label), width: 250, bold: option.isWinner, image: candidateImages.get(option.optionId) },
         { text: String(option.votes), width: 60 },
         { text: `${option.percent}%`, width: 80 },
         { text: option.isWinner ? 'Winner (Round 1)' : position.tie && roundOneCutoff > 0 && option.votes === roundOneCutoff ? 'Tied at cutoff' : '', width: 100 },
@@ -534,7 +542,7 @@ export async function buildResultsPdf(input: ResultsPdfInput): Promise<Uint8Arra
     const rows: Cell[][] = [...position.options].sort((a, b) => b.votes - a.votes || a.optionId.localeCompare(b.optionId)).map((option) => {
       const winner = winnerIds.includes(option.optionId);
       return [
-        { text: option.label, width: 250, bold: winner },
+        { text: titleCase(option.label), width: 250, bold: winner, image: candidateImages.get(option.optionId) },
         { text: String(option.votes), width: 60 },
         { text: `${option.percent}%`, width: 80 },
         { text: winner ? position.resolution?.status === 'resolved' && !position.resolution.publishedAt ? 'Approved outcome' : 'Winner' : position.tie && positionCutoff > 0 && option.votes === positionCutoff ? 'Tied at cutoff' : '', width: 100 },
