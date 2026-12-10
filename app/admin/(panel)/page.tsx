@@ -26,9 +26,6 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     page: num(one(params, 'page')) ?? 1,
   };
   const data = await getMonitoringSnapshot(user, filters);
-  const refreshParams = new URLSearchParams();
-  for (const [key, value] of Object.entries(filters)) if (value !== undefined && value !== false) refreshParams.set(key, String(value));
-  const refreshUrl = `/api/admin/monitoring?${refreshParams.toString()}`;
   const helpText = `This dashboard covers ${isSuper(user) ? 'all elections system-wide' : 'the elections assigned to you'}. Summary metrics cover your full authorized scope; filters affect only the list. Participation counts never reveal vote choices, and candidate-level live results follow each election’s results policy. Metrics are computed on the server.`;
 
   return (
@@ -39,7 +36,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         </div>
         {isSuper(user) && <Link href="/admin/elections/new" className="btn btn-primary">+ New election</Link>}
       </div>
-      <MonitoringDashboard initialData={data} refreshUrl={refreshUrl} filters={Object.fromEntries(Object.entries(params).map(([key,value]) => [key, typeof value === 'string' ? value : '']))} />
+      <MonitoringDashboard initialData={data} />
     </div>
   );
 }

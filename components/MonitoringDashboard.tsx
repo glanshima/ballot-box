@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { CopyButton } from '@/components/CopyButton';
 import { ElectionCountdown } from '@/components/ElectionCountdown';
 import { StatusBadge } from '@/components/StatusBadge';
@@ -14,7 +14,6 @@ const statusOptions = [
   ['all', 'All'], ['live', 'Live'], ['scheduled', 'Scheduled'], ['draft', 'Draft'], ['closed', 'Closed'], ['published', 'Published'],
 ] as const;
 
-type FilterValues = Record<string, string>;
 const formatCount = (value: number) => new Intl.NumberFormat('en-NG').format(value);
 
 function isDefaultFilterValue(key: string, value: string) {
@@ -87,40 +86,63 @@ function MetricCard({
   );
 }
 
-export function MonitoringDashboard({ initialData, refreshUrl, filters }: { initialData: MonitoringSnapshot; refreshUrl: string; filters: FilterValues }) {
-  const router = useRouter();
+export function MonitoringDashboard({ initialData }: { initialData: MonitoringSnapshot }) {
   const searchParams = useSearchParams();
+  const queryString = searchParams.toString();
+  const snapshotUrl = queryString ? `/api/admin/monitoring?${queryString}` : '/api/admin/monitoring';
+  const currentFilters = Object.fromEntries(searchParams.entries());
   const [data, setData] = useState(initialData);
   const [stale, setStale] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [filtering, setFiltering] = useState(false);
   const [error, setError] = useState('');
-  const busy = useRef(false);
+  const lastQuery = useRef(queryString);
+  const requestId = useRef(0);
+  const activeRequest = useRef<AbortController | null>(null);
 
   useEffect(() => {
     setData(initialData);
     setStale(false);
     setError('');
+    lastQuery.current = queryString;
   }, [initialData]);
 
-  const refresh = useCallback(async () => {
-    if (busy.current || document.visibilityState === 'hidden') return;
-    busy.current = true;
-    setRefreshing(true);
+  const loadSnapshot = useCallback(async (url: string, kind: 'filter' | 'refresh') => {
+    if (kind === 'refresh' && (activeRequest.current || document.visibilityState === 'hidden')) return;
+    activeRequest.current?.abort();
+    const controller = new AbortController();
+    activeRequest.current = controller;
+    const currentRequestId = ++requestId.current;
+    if (kind === 'filter') setFiltering(true);
+    else setRefreshing(true);
     try {
-      const response = await fetch(refreshUrl, { cache: 'no-store', headers: { Accept: 'application/json' } });
-      if (!response.ok) throw new Error(response.status === 401 ? 'Your session has expired. Sign in again to resume monitoring.' : 'Could not refresh election data. Showing the last successful snapshot.');
+      const response = await fetch(url, { cache: 'no-store', headers: { Accept: 'application/json' }, signal: controller.signal });
+      if (!response.ok) throw new Error(response.status === 401 ? 'Your session has expired. Sign in again to resume monitoring.' : kind === 'filter' ? 'Could not load this election filter. Showing the previous list.' : 'Could not refresh election data. Showing the last successful snapshot.');
       const snapshot = await response.json() as MonitoringSnapshot;
+      if (currentRequestId !== requestId.current) return;
       setData(snapshot);
       setStale(false);
       setError('');
     } catch (cause) {
+      if (controller.signal.aborted || currentRequestId !== requestId.current) return;
       setStale(true);
       setError(cause instanceof Error ? cause.message : 'Could not refresh election data.');
     } finally {
-      busy.current = false;
-      setRefreshing(false);
+      if (currentRequestId === requestId.current) {
+        activeRequest.current = null;
+        setFiltering(false);
+        setRefreshing(false);
+      }
     }
-  }, [refreshUrl]);
+  }, []);
+
+  useEffect(() => {
+    if (lastQuery.current === queryString) return;
+    lastQuery.current = queryString;
+    void loadSnapshot(snapshotUrl, 'filter');
+  }, [loadSnapshot, queryString, snapshotUrl]);
+
+  const refresh = useCallback(() => loadSnapshot(snapshotUrl, 'refresh'), [loadSnapshot, snapshotUrl]);
 
   useEffect(() => {
     const timer = window.setInterval(() => { void refresh(); }, MONITORING_REFRESH_MS.statusAndParticipation);
@@ -130,23 +152,35 @@ export function MonitoringDashboard({ initialData, refreshUrl, filters }: { init
   }, [refresh]);
 
   function updateKpiFilter(next: { status?: string; attention?: boolean } | null) {
-    const params = next === null ? new URLSearchParams() : new URLSearchParams(searchParams.toString());
-    params.delete('page');
+    const currentParams = new URLSearchParams(queryString);
+    const isAlreadySelected = next?.status !== undefined
+      ? currentParams.get('status') === next.status && currentParams.get('attention') !== 'true'
+      : next?.attention !== undefined && currentParams.get('attention') === 'true';
+    const params = next === null ? new URLSearchParams() : currentParams;
     if (next) {
-      if (next.status !== undefined) {
-        if (next.status === 'all') params.delete('status');
-        else params.set('status', next.status);
-      }
-      if (next.attention !== undefined) {
-        if (next.attention) params.set('attention', 'true');
-        else params.delete('attention');
+      // KPI cards are mutually exclusive; keep the detailed filters while switching cards.
+      params.delete('status');
+      params.delete('attention');
+      params.delete('page');
+      if (isAlreadySelected) {
+        // Clicking the active card again returns to the unfiltered KPI list.
+      } else if (next.status !== undefined) {
+        if (next.status !== 'all') params.set('status', next.status);
+      } else if (next.attention) {
+        params.set('attention', 'true');
       }
     }
     const query = params.toString();
-    router.push(query ? `/admin?${query}` : '/admin', { scroll: false });
+    const href = query ? `/admin?${query}` : '/admin';
+    if (href === (window.location.pathname + window.location.search)) return;
+    window.history.pushState(null, '', href);
   }
 
-  const activeFilters = Object.entries(filters).some(([key, value]) => !isDefaultFilterValue(key, value));
+  function resetFilters() {
+    window.history.pushState(null, '', '/admin');
+  }
+
+  const activeFilters = Object.entries(currentFilters).some(([key, value]) => !isDefaultFilterValue(key, value));
   const allSelected = !activeFilters;
   const liveSelected = searchParams.get('status') === 'live';
   const publishedSelected = searchParams.get('status') === 'published';
@@ -191,17 +225,17 @@ export function MonitoringDashboard({ initialData, refreshUrl, filters }: { init
       </p>
 
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs text-slate-500" aria-live="polite">
-          {refreshing ? 'Refreshing…' : stale ? 'Showing stale data' : 'Last successful refresh'}: {formatInTimeZone(data.refreshedAt, 'Africa/Lagos')} WAT
+      <p className="text-xs text-slate-500" aria-live="polite">
+          {filtering ? 'Updating election list…' : refreshing ? 'Refreshing…' : stale ? 'Showing stale data' : 'Last successful refresh'}: {formatInTimeZone(data.refreshedAt, 'Africa/Lagos')} WAT
           {stale && <span className="ml-2 font-semibold text-amber-800">Update failed</span>}
         </p>
-        <button type="button" className="btn btn-secondary btn-sm !min-h-9 !py-1" onClick={() => void refresh()} disabled={refreshing}>
+        <button type="button" className="btn btn-secondary btn-sm !min-h-9 !py-1" onClick={() => void refresh()} disabled={refreshing || filtering}>
           {refreshing ? 'Refreshing…' : 'Refresh now'}
         </button>
       </div>
       {error && <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" role="status">{error}</p>}
 
-      <form key={searchParams.toString()} method="get" className="card min-w-0 space-y-4 sm:!p-5">
+      <form key={queryString} method="get" className="card min-w-0 space-y-4 sm:!p-5">
         <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="min-w-0">
             <label className="label" htmlFor="monitor-q">Search title or ID</label>
@@ -209,48 +243,48 @@ export function MonitoringDashboard({ initialData, refreshUrl, filters }: { init
               <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500">
                 <circle cx="8.75" cy="8.75" r="5.75" /><path d="m13 13 4 4" strokeLinecap="round" />
               </svg>
-              <input id="monitor-q" className="input min-w-0 pl-9" name="q" defaultValue={filters.q} maxLength={100} />
+              <input id="monitor-q" className="input min-w-0 pl-9" name="q" defaultValue={currentFilters.q} maxLength={100} />
             </div>
           </div>
           <div className="min-w-0">
             <label className="label" htmlFor="monitor-status">Lifecycle</label>
-            <select id="monitor-status" className="input min-w-0" name="status" defaultValue={filters.status || 'all'}>{statusOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
+            <select id="monitor-status" className="input min-w-0" name="status" defaultValue={currentFilters.status || 'all'}>{statusOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
           </div>
           <div className="min-w-0">
             <label className="label" htmlFor="monitor-type">Election type</label>
-            <select id="monitor-type" className="input min-w-0" name="type" defaultValue={filters.type || ''}><option value="">All types</option><option value="candidate">Candidate</option><option value="poll">Poll</option></select>
+            <select id="monitor-type" className="input min-w-0" name="type" defaultValue={currentFilters.type || ''}><option value="">All types</option><option value="candidate">Candidate</option><option value="poll">Poll</option></select>
           </div>
           <div className="min-w-0">
             <label className="label" htmlFor="monitor-manager">Election Manager</label>
-            <select id="monitor-manager" className="input min-w-0" name="manager" defaultValue={filters.manager || ''}><option value="">All managers</option>{data.managers.map((manager) => <option key={manager.id} value={manager.id}>{manager.name}</option>)}</select>
+            <select id="monitor-manager" className="input min-w-0" name="manager" defaultValue={currentFilters.manager || ''}><option value="">All managers</option>{data.managers.map((manager) => <option key={manager.id} value={manager.id}>{manager.name}</option>)}</select>
           </div>
         </div>
 
         <div className="flex min-w-0 flex-wrap items-end gap-3 border-t border-slate-100 pt-4">
           <div className="min-w-[9.25rem] flex-1">
             <label className="label" htmlFor="monitor-open-from">Opening from</label>
-            <input id="monitor-open-from" className="input min-w-0" type="date" name="opensFrom" defaultValue={filters.opensFrom} />
+            <input id="monitor-open-from" className="input min-w-0" type="date" name="opensFrom" defaultValue={currentFilters.opensFrom} />
           </div>
           <div className="min-w-[9.25rem] flex-1">
             <label className="label" htmlFor="monitor-close-to">Closing through</label>
-            <input id="monitor-close-to" className="input min-w-0" type="date" name="closesTo" defaultValue={filters.closesTo} />
+            <input id="monitor-close-to" className="input min-w-0" type="date" name="closesTo" defaultValue={currentFilters.closesTo} />
           </div>
           <div className="grid w-[14.5rem] min-w-0 grid-cols-2 gap-2">
             <div className="min-w-0">
               <label className="label whitespace-nowrap" htmlFor="turnout-min">Turnout min %</label>
-              <input id="turnout-min" className="input min-w-0 px-2.5" type="number" name="turnoutMin" min="0" max="100" step="0.1" defaultValue={filters.turnoutMin} />
+              <input id="turnout-min" className="input min-w-0 px-2.5" type="number" name="turnoutMin" min="0" max="100" step="0.1" defaultValue={currentFilters.turnoutMin} />
             </div>
             <div className="min-w-0">
               <label className="label whitespace-nowrap" htmlFor="turnout-max">Turnout max %</label>
-              <input id="turnout-max" className="input min-w-0 px-2.5" type="number" name="turnoutMax" min="0" max="100" step="0.1" defaultValue={filters.turnoutMax} />
+              <input id="turnout-max" className="input min-w-0 px-2.5" type="number" name="turnoutMax" min="0" max="100" step="0.1" defaultValue={currentFilters.turnoutMax} />
             </div>
           </div>
           <div className="ml-auto flex min-w-0 flex-1 flex-wrap items-center justify-end gap-x-3 gap-y-2">
             <label className="flex min-h-10 shrink-0 items-center gap-2 whitespace-nowrap text-sm">
-              <input className="h-5 w-5 accent-indigo-700" type="checkbox" name="attention" value="true" defaultChecked={filters.attention === 'true'} />
+              <input className="h-5 w-5 accent-indigo-700" type="checkbox" name="attention" value="true" defaultChecked={currentFilters.attention === 'true'} />
               Needs attention
             </label>
-            <button type="button" className="btn btn-secondary btn-sm min-h-10 shrink-0 whitespace-nowrap" disabled={!activeFilters} onClick={() => router.push('/admin', { scroll: false })}>
+              <button type="button" className="btn btn-secondary btn-sm min-h-10 shrink-0 whitespace-nowrap" disabled={!activeFilters} onClick={resetFilters}>
               Reset
             </button>
             <button className="btn btn-primary btn-sm min-h-10 shrink-0 whitespace-nowrap" type="submit">Apply filters</button>
@@ -325,17 +359,16 @@ export function MonitoringDashboard({ initialData, refreshUrl, filters }: { init
       <nav className="flex items-center justify-between gap-3" aria-label="Election pages">
         <span className="text-sm text-slate-600">Page {data.page} of {data.totalPages} · {data.total} election(s)</span>
         <div className="flex gap-2">
-          {data.page > 1 && <Link className="btn btn-secondary btn-sm" href={pageUrl(refreshUrl, data.page - 1)}>Previous</Link>}
-          {data.page < data.totalPages && <Link className="btn btn-secondary btn-sm" href={pageUrl(refreshUrl, data.page + 1)}>Next</Link>}
+          {data.page > 1 && <Link className="btn btn-secondary btn-sm" href={pageUrl(queryString, data.page - 1)}>Previous</Link>}
+          {data.page < data.totalPages && <Link className="btn btn-secondary btn-sm" href={pageUrl(queryString, data.page + 1)}>Next</Link>}
         </div>
       </nav>
     </div>
   );
 }
 
-function pageUrl(refreshUrl: string, page: number) {
-  const url = new URL(refreshUrl, 'https://internal.invalid');
-  url.pathname = '/admin';
-  url.searchParams.set('page', String(page));
-  return `${url.pathname}${url.search}`;
+function pageUrl(queryString: string, page: number) {
+  const params = new URLSearchParams(queryString);
+  params.set('page', String(page));
+  return `/admin?${params.toString()}`;
 }
