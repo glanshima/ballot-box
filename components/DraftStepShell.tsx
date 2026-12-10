@@ -4,7 +4,6 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { DraftStepNumber, DraftStepSummary } from '@/lib/election-setup';
-import { DraftStepProgress } from './DraftStepProgress';
 
 export function DraftStepShell({
   base,
@@ -113,7 +112,6 @@ export function DraftStepShell({
       onChange={(e) => markDirty(e.target)}
       className="space-y-6"
     >
-      <DraftStepProgress base={base} step={step} steps={steps} />
 
       {dirty && (
         <div
