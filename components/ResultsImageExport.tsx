@@ -76,8 +76,8 @@ function drawAbstentions(ctx: CanvasRenderingContext2D, abstentions: number, tot
 }
 
 function drawCandidateRows(ctx: CanvasRenderingContext2D, candidates: {
-  optionId: string; label: string; votes: number; percent: number; isWinner?: boolean;
-}[], y: number, winnerIds: string[] = [], winnerLabel = 'Winner', runnerUpId?: string): number {
+  optionId: string; label: string; votes: number; percent: number; isWinner?: boolean; imageUrl?: string | null;
+}[], y: number, winnerIds: string[] = [], winnerLabel = 'Winner', runnerUpId?: string, layout: 'photos' | 'compact' = 'photos', photos: Map<string, HTMLImageElement> = new Map()): number {
   const left = PAD + 22;
   const scoreWidth = 240;
   const labelWidth = WIDTH - PAD * 2 - scoreWidth - 54;
@@ -87,7 +87,7 @@ function drawCandidateRows(ctx: CanvasRenderingContext2D, candidates: {
     const isRunnerUp = !isWinner && candidate.optionId === runnerUpId;
     const font = `${isWinner ? '700' : '600'} 24px ${SANS}`;
     ctx.font = font;
-    const lines = wrap(ctx, candidate.label, labelWidth);
+    const lines = wrap(ctx, candidate.label.replace(/\b\w/g, (letter) => letter.toUpperCase()), labelWidth - (layout === 'photos' ? 62 : 0));
     const badgeHeight = isWinner || isRunnerUp ? 24 : 0;
     const rowHeight = 24 + lines.length * 31 + badgeHeight + 30 + 16;
     ctx.fillStyle = isWinner ? '#f0fdf4' : '#ffffff';
@@ -100,7 +100,15 @@ function drawCandidateRows(ctx: CanvasRenderingContext2D, candidates: {
 
     ctx.font = font;
     ctx.fillStyle = INK;
-    lines.forEach((line, index) => ctx.fillText(line, left, y + 13 + index * 31));
+    if (layout === 'photos') {
+      const photo = photos.get(candidate.optionId);
+      const px = PAD + 14, py = y + 12, size = 44;
+      ctx.save(); ctx.beginPath(); ctx.arc(px + size / 2, py + size / 2, size / 2, 0, Math.PI * 2); ctx.clip();
+      if (photo) { const scale = Math.max(size / photo.width, size / photo.height); const sw = size / scale, sh = size / scale; ctx.drawImage(photo, (photo.width - sw) / 2, (photo.height - sh) / 2, sw, sh, px, py, size, size); }
+      else { ctx.fillStyle = '#e2e8f0'; ctx.fillRect(px, py, size, size); ctx.fillStyle = '#334155'; ctx.font = `700 16px ${SANS}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(candidate.label.trim().split(/\\s+/).slice(0,2).map(x=>x[0]??'').join('').toUpperCase(), px+size/2, py+size/2); ctx.textAlign = 'start'; ctx.textBaseline = 'top'; }
+      ctx.restore();
+    }
+    lines.forEach((line, index) => ctx.fillText(line, left + (layout === 'photos' ? 56 : 0), y + 13 + index * 31));
     const score = `${candidate.percent}%  (${candidate.votes})`;
     ctx.font = `700 24px ${SANS}`;
     ctx.fillStyle = INK;
@@ -148,10 +156,12 @@ type RenderArgs = {
   status: string;
   publishedAt: string | null;
   timezone: string;
+  layout: 'photos' | 'compact';
+  photos: Map<string, HTMLImageElement>;
 };
 
 function drawResults(ctx: CanvasRenderingContext2D, args: RenderArgs): number {
-  const { title, results, runoffs, hash, orgName, status, publishedAt, timezone } = args;
+  const { title, results, runoffs, hash, orgName, status, publishedAt, timezone, layout, photos } = args;
   ctx.textBaseline = 'top';
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, WIDTH, ctx.canvas.height);
@@ -234,7 +244,7 @@ function drawResults(ctx: CanvasRenderingContext2D, args: RenderArgs): number {
       const runnerUpId = decidingRound.candidates.length === 2 && winners.length === 1
         ? decidingRound.candidates.find((candidate) => !winners.includes(candidate.optionId))?.optionId
         : undefined;
-      y = drawCandidateRows(ctx, decidingRound.candidates, y, winners, 'Winner (Runoff)', runnerUpId);
+      y = drawCandidateRows(ctx, decidingRound.candidates, y, winners, 'Winner (Runoff)', runnerUpId, layout, photos);
       y = drawAbstentions(ctx, decidingRound.abstentions, decidingRound.totalBallots, y);
 
       const tiedCounts = rank(position.options).map((option) => option.votes).join('–');
@@ -243,7 +253,7 @@ function drawResults(ctx: CanvasRenderingContext2D, args: RenderArgs): number {
       const firstRoundCandidates = rank(position.options).map((option) => ({ ...option }));
       const cutoff = rank(position.options)[Math.min(seats, position.options.length) - 1]?.votes ?? 0;
       const tieIds = position.tie && cutoff > 0 ? position.options.filter((option) => option.votes === cutoff).map((option) => option.optionId) : [];
-      y = drawCandidateRows(ctx, firstRoundCandidates, y, [], 'Winner', undefined);
+      y = drawCandidateRows(ctx, firstRoundCandidates, y, [], 'Winner', undefined, layout, photos);
       if (tieIds.length) y = drawWrapped(ctx, `Tied at the available-seat cutoff: ${tieIds.map((id) => position.options.find((option) => option.optionId === id)?.label).filter(Boolean).join(', ')}`, PAD + 12, y, WIDTH - PAD * 2 - 24, `500 15px ${SANS}`, MUTED, 20) + 4;
       y = drawAbstentions(ctx, position.abstentions, position.totalBallots, y);
       for (const earlier of runoff!.rounds.slice(0, -1)) y = drawRound(ctx, earlier, `Earlier Runoff ${earlier.roundNumber}`, y);
@@ -256,7 +266,7 @@ function drawResults(ctx: CanvasRenderingContext2D, args: RenderArgs): number {
       const winnerLabel = position.resolution?.status === 'resolved'
         ? position.resolution.publishedAt ? 'Winner' : 'Approved outcome'
         : status === 'published' ? 'Winner' : 'Leading';
-      y = drawCandidateRows(ctx, candidates, y, winners, winnerLabel);
+      y = drawCandidateRows(ctx, candidates, y, winners, winnerLabel, undefined, layout, photos);
       y = drawAbstentions(ctx, position.abstentions, position.totalBallots, y);
       if (position.tie && (!position.resolution || !['resolved', 'vacant'].includes(position.resolution.status))) {
         y = drawWrapped(ctx, 'Tie at the available-seat cutoff. No single winner is declared.', PAD + 10, y, WIDTH - PAD * 2 - 20, `600 17px ${SANS}`, '#92400e', 23) + 6;
@@ -302,6 +312,7 @@ export function ResultsImageExport({
   publishedAt,
   timezone,
   orgName,
+  layout,
 }: {
   title: string;
   results: ElectionResults;
@@ -311,16 +322,22 @@ export function ResultsImageExport({
   publishedAt: string | null;
   timezone: string;
   orgName?: string | null;
+  layout: 'photos' | 'compact';
 }) {
   const [busy, setBusy] = useState<'png' | 'jpeg' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  function download(type: 'png' | 'jpeg') {
+  async function download(type: 'png' | 'jpeg') {
     setError(null);
     setBusy(type);
     try {
       const canvas = document.createElement('canvas');
-      render(canvas, { title, results, runoffs, hash, status, publishedAt, timezone, orgName });
+      const photos = new Map<string, HTMLImageElement>();
+      if (layout === 'photos') {
+        const photoOptions = results.positions.flatMap(position => position.options).concat(runoffs.flatMap(runoff => runoff.rounds.flatMap(round => round.candidates))).filter(option => 'imageUrl' in option && !!option.imageUrl);
+        await Promise.all(photoOptions.map(async option => { if (!('imageUrl' in option) || !option.imageUrl) return; try { const img = new Image(); img.crossOrigin = 'anonymous'; img.src = option.imageUrl; await new Promise<void>((resolve,reject)=>{ img.onload=()=>resolve(); img.onerror=()=>reject(new Error('photo unavailable')); }); photos.set(option.optionId,img); } catch { /* initials fallback */ } }));
+      }
+      render(canvas, { title, results, runoffs, hash, status, publishedAt, timezone, orgName, layout, photos });
       canvas.toBlob((blob) => {
         setBusy(null);
         if (!blob) {
