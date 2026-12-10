@@ -125,7 +125,12 @@ export function ElectionWorkspaceNav({
                       <span className={`block truncate whitespace-nowrap text-[11.5px] font-medium ${current ? 'text-blue-600' : complete ? 'text-green-700' : 'text-slate-500'}`}>{item.statusCopy}</span>
                     </span>
                   </Link>
-                  <span id={tipId} role="tooltip" className={`pointer-events-none absolute left-1/2 top-[calc(100%+8px)] z-40 w-60 -translate-x-1/2 rounded-lg bg-slate-900 px-2.5 py-2 text-[11.5px] leading-[1.45] text-slate-50 shadow-[0_10px_15px_-3px_rgba(15,23,42,0.2)] ${showTooltip ? 'block' : 'hidden'}`}>
+                  <span
+                    id={tipId}
+                    role="tooltip"
+                    aria-hidden={!showTooltip}
+                    className={`pointer-events-none absolute left-1/2 top-[calc(100%+8px)] z-40 w-60 -translate-x-1/2 rounded-lg bg-slate-900 px-2.5 py-2 text-[11.5px] leading-[1.45] text-slate-50 shadow-[0_10px_15px_-3px_rgba(15,23,42,0.2)] transition-[opacity,transform,visibility] duration-150 ease-out ${showTooltip ? 'visible translate-y-0 opacity-100' : 'invisible translate-y-1 opacity-0'}`}
+                  >
                     <span aria-hidden="true" className="absolute -top-1 left-1/2 h-2 w-2 -translate-x-1/2 rotate-45 bg-slate-900" />
                     {item.tooltip}
                   </span>

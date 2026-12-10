@@ -1,5 +1,48 @@
 export const DEFAULT_ELECTION_TIMEZONE = 'Africa/Lagos';
 
+export type TimezoneOption = { value: string; label: string; offset: string };
+
+const TIMEZONE_FALLBACK = [
+  'Africa/Abidjan', 'Africa/Accra', 'Africa/Cairo', 'Africa/Johannesburg',
+  'Africa/Lagos', 'Africa/Nairobi', 'America/Anchorage', 'America/Chicago',
+  'America/Los_Angeles', 'America/New_York', 'America/Sao_Paulo', 'Asia/Dubai',
+  'Asia/Kolkata', 'Asia/Tokyo', 'Australia/Sydney', 'Europe/London',
+  'Europe/Paris', 'Pacific/Auckland', 'UTC',
+];
+
+/** Format an IANA zone with the offset in effect at the given instant. */
+export function formatTimezoneOption(timeZone: string, referenceDate = new Date()): TimezoneOption {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'shortOffset' }).formatToParts(referenceDate);
+    const raw = parts.find((part) => part.type === 'timeZoneName')?.value ?? 'GMT';
+    const match = /^(?:GMT|UTC)(?:([+-])(\d{1,2})(?::(\d{2}))?)?$/.exec(raw);
+    const sign = match?.[1];
+    const hours = match?.[2];
+    const minutes = match?.[3] ?? '00';
+    const offset = sign && hours
+      ? `UTC${sign}${hours.padStart(2, '0')}:${minutes.padStart(2, '0')}`
+      : 'UTC+00:00';
+    return { value: timeZone, label: `(${offset}) ${timeZone.replace(/_/g, ' ')}`, offset };
+  } catch {
+    return { value: timeZone, label: timeZone.replace(/_/g, ' '), offset: 'UTC+00:00' };
+  }
+}
+
+/** Return the runtime's supported zones, always including Lagos, UTC, and any stored value. */
+export function getAllTimezoneOptions(extraZones: string[] = [], referenceDate = new Date()) {
+  const intlWithTimeZones = Intl as typeof Intl & { supportedValuesOf?: (key: 'timeZone') => string[] };
+  let supported: string[];
+  try {
+    supported = intlWithTimeZones.supportedValuesOf?.('timeZone') ?? TIMEZONE_FALLBACK;
+  } catch {
+    supported = TIMEZONE_FALLBACK;
+  }
+
+  return [...new Set([DEFAULT_ELECTION_TIMEZONE, 'UTC', ...supported, ...extraZones])]
+    .map((zone) => formatTimezoneOption(zone, referenceDate))
+    .sort((a, b) => a.value.localeCompare(b.value));
+}
+
 const localDateTimePattern = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
 
 export function isValidTimeZone(value: string): boolean {
