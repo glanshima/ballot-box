@@ -82,7 +82,9 @@ function drawCandidateRows(ctx: CanvasRenderingContext2D, candidates: {
   const left = PAD + 22;
   const scoreWidth = 240;
   const labelWidth = WIDTH - PAD * 2 - scoreWidth - 54;
-  const barWidth = WIDTH - PAD * 2 - 44;
+  // Keep the vote bar visually secondary and contained within each candidate card.
+  // The percentage still uses the full 0–100 scale; only the track's display width is shorter.
+  const barWidth = Math.round((WIDTH - PAD * 2 - 44) * 0.35);
   for (const candidate of candidates) {
     const isWinner = winnerIds.includes(candidate.optionId) || candidate.isWinner === true;
     const isRunnerUp = !isWinner && candidate.optionId === runnerUpId;
