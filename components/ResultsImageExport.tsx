@@ -105,7 +105,7 @@ function drawCandidateRows(ctx: CanvasRenderingContext2D, candidates: {
       const px = PAD + 14, py = y + 12, size = 44;
       ctx.save(); ctx.beginPath(); ctx.arc(px + size / 2, py + size / 2, size / 2, 0, Math.PI * 2); ctx.clip();
       if (photo) { const scale = Math.max(size / photo.width, size / photo.height); const sw = size / scale, sh = size / scale; ctx.drawImage(photo, (photo.width - sw) / 2, (photo.height - sh) / 2, sw, sh, px, py, size, size); }
-      else { ctx.fillStyle = '#e2e8f0'; ctx.fillRect(px, py, size, size); ctx.fillStyle = '#334155'; ctx.font = `700 16px ${SANS}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(candidate.label.trim().split(/\\s+/).slice(0,2).map(x=>x[0]??'').join('').toUpperCase(), px+size/2, py+size/2); ctx.textAlign = 'start'; ctx.textBaseline = 'top'; }
+      else { ctx.fillStyle = '#e2e8f0'; ctx.fillRect(px, py, size, size); ctx.fillStyle = '#334155'; ctx.font = `700 16px ${SANS}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(candidate.label.trim().split(/\s+/).slice(0,2).map(x=>x[0]??'').join('').toUpperCase(), px+size/2, py+size/2); ctx.textAlign = 'start'; ctx.textBaseline = 'top'; }
       ctx.restore();
     }
     lines.forEach((line, index) => ctx.fillText(line, left + (layout === 'photos' ? 56 : 0), y + 13 + index * 31));
@@ -118,7 +118,11 @@ function drawCandidateRows(ctx: CanvasRenderingContext2D, candidates: {
       const badge = isWinner ? winnerLabel : 'Runner-up';
       ctx.font = `600 15px ${SANS}`;
       ctx.fillStyle = isWinner ? '#166534' : '#334155';
-      ctx.fillText(badge, left, barY);
+      if (isWinner) {
+        ctx.fillStyle = '#16a34a'; ctx.beginPath(); ctx.arc(left + 7, barY + 8, 7, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.moveTo(left + 3.5, barY + 8); ctx.lineTo(left + 6, barY + 10.5); ctx.lineTo(left + 10.5, barY + 5); ctx.stroke();
+        ctx.fillStyle = '#166534'; ctx.fillText(badge, left + 19, barY);
+      } else ctx.fillText(badge, left, barY);
       barY += 23;
     }
     ctx.fillStyle = '#e2e8f0';
@@ -137,13 +141,10 @@ function drawCandidateRows(ctx: CanvasRenderingContext2D, candidates: {
   return y;
 }
 
-function drawRound(ctx: CanvasRenderingContext2D, round: RunoffRoundPresentation, label: string, y: number): number {
+function drawRound(ctx: CanvasRenderingContext2D, round: RunoffRoundPresentation, label: string, y: number, layout: 'photos' | 'compact', photos: Map<string, HTMLImageElement>): number {
   y = drawWrapped(ctx, `${label} · ${round.totalBallots} ballot(s) · ${round.participation} of ${round.eligibleVoters} eligible voters participated`, PAD + 12, y, WIDTH - PAD * 2 - 24, `700 19px ${SANS}`, INK, 25);
   y += 6;
-  for (const candidate of rank(round.candidates)) {
-    const text = `${candidate.label} — ${candidate.percent}% (${candidate.votes})`;
-    y = drawWrapped(ctx, text, PAD + 24, y, WIDTH - PAD * 2 - 48, `500 18px ${SANS}`, INK, 24) + 3;
-  }
+  y = drawCandidateRows(ctx, round.candidates, y, [], 'Winner', undefined, layout, photos);
   return drawAbstentions(ctx, round.abstentions, round.totalBallots, y + 2);
 }
 
@@ -256,7 +257,7 @@ function drawResults(ctx: CanvasRenderingContext2D, args: RenderArgs): number {
       y = drawCandidateRows(ctx, firstRoundCandidates, y, [], 'Winner', undefined, layout, photos);
       if (tieIds.length) y = drawWrapped(ctx, `Tied at the available-seat cutoff: ${tieIds.map((id) => position.options.find((option) => option.optionId === id)?.label).filter(Boolean).join(', ')}`, PAD + 12, y, WIDTH - PAD * 2 - 24, `500 15px ${SANS}`, MUTED, 20) + 4;
       y = drawAbstentions(ctx, position.abstentions, position.totalBallots, y);
-      for (const earlier of runoff!.rounds.slice(0, -1)) y = drawRound(ctx, earlier, `Earlier Runoff ${earlier.roundNumber}`, y);
+      for (const earlier of runoff!.rounds.slice(0, -1)) y = drawRound(ctx, earlier, `Earlier Runoff ${earlier.roundNumber}`, y, layout, photos);
     } else {
       const winners = position.resolution && ['resolved', 'vacant'].includes(position.resolution.status)
         ? position.resolution.winnerOptionIds
