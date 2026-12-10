@@ -2,27 +2,22 @@
 
 import { useState } from 'react';
 import type { ElectionResults } from '@/lib/results';
+import { rankOptionResults } from '@/lib/result-presentation';
+import type { PublishedRunoffPosition, RunoffRoundPresentation } from '@/lib/runoff-results';
 
 const WIDTH = 1600;
 const PAD = 72;
 const SANS = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
 const MONO = 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace';
-
 const INK = '#0f172a';
 const MUTED = '#64748b';
-const INDIGO = '#4338ca';
-const GREEN = '#047857';
+const BLUE = '#2563eb';
+const GREEN = '#16a34a';
 const RULE = '#e2e8f0';
 const PALE = '#f1f5f9';
 
 function slug(value: string): string {
-  return (
-    value
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, 60) || 'results'
-  );
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'results';
 }
 
 function stamp(): string {
@@ -39,189 +34,282 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): st
       continue;
     }
     if (line) lines.push(line);
-    line = word;
+    if (ctx.measureText(word).width <= maxWidth) {
+      line = word;
+      continue;
+    }
+    line = '';
+    for (const character of word) {
+      if (ctx.measureText(line + character).width > maxWidth && line) {
+        lines.push(line);
+        line = character;
+      } else line += character;
+    }
   }
   if (line) lines.push(line);
   return lines.length ? lines : [''];
 }
 
-function ellipsize(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
-  if (ctx.measureText(text).width <= maxWidth) return text;
-  let out = text;
-  while (out.length > 1 && ctx.measureText(`${out}\u2026`).width > maxWidth) out = out.slice(0, -1);
-  return `${out}\u2026`;
+function drawWrapped(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, maxWidth: number, font: string, color: string, lineHeight: number): number {
+  ctx.font = font;
+  ctx.fillStyle = color;
+  const lines = wrap(ctx, text, maxWidth);
+  lines.forEach((line, index) => ctx.fillText(line, x, y + index * lineHeight));
+  return y + lines.length * lineHeight;
 }
 
-const pct = (n: number, d: number) => (d === 0 ? 0 : Math.round((n / d) * 1000) / 10);
+function rank<T extends { optionId: string; votes: number }>(values: T[]): T[] {
+  return rankOptionResults(values);
+}
 
-function render(canvas: HTMLCanvasElement, title: string, results: ElectionResults, hash: string, orgName?: string | null): void {
-  const measure = document.createElement('canvas').getContext('2d');
-  if (!measure) throw new Error('Canvas is not available');
+function drawAbstentions(ctx: CanvasRenderingContext2D, abstentions: number, totalBallots: number, y: number): number {
+  if (abstentions === 0) return drawWrapped(ctx, 'Abstentions: 0', PAD + 10, y + 2, WIDTH - PAD * 2 - 20, `500 18px ${SANS}`, MUTED, 24) + 8;
+  const percentage = totalBallots === 0 ? 0 : Math.round((abstentions / totalBallots) * 1000) / 10;
+  ctx.fillStyle = PALE;
+  ctx.beginPath();
+  ctx.roundRect(PAD, y, WIDTH - PAD * 2, 44, 10);
+  ctx.fill();
+  ctx.fillStyle = INK;
+  ctx.font = `600 18px ${SANS}`;
+  ctx.fillText(`Abstentions: ${abstentions} (${percentage}%)`, PAD + 16, y + 12);
+  return y + 56;
+}
 
-  measure.font = `700 54px ${SANS}`;
-  const titleLines = wrap(measure, title, WIDTH - PAD * 2);
+function drawCandidateRows(ctx: CanvasRenderingContext2D, candidates: {
+  optionId: string; label: string; votes: number; percent: number; isWinner?: boolean;
+}[], y: number, winnerIds: string[] = [], winnerLabel = 'Winner', runnerUpId?: string): number {
+  const left = PAD + 22;
+  const scoreWidth = 240;
+  const labelWidth = WIDTH - PAD * 2 - scoreWidth - 54;
+  const barWidth = WIDTH - PAD * 2 - 44;
+  for (const candidate of candidates) {
+    const isWinner = winnerIds.includes(candidate.optionId) || candidate.isWinner === true;
+    const isRunnerUp = !isWinner && candidate.optionId === runnerUpId;
+    const font = `${isWinner ? '700' : '600'} 24px ${SANS}`;
+    ctx.font = font;
+    const lines = wrap(ctx, candidate.label, labelWidth);
+    const badgeHeight = isWinner || isRunnerUp ? 24 : 0;
+    const rowHeight = 24 + lines.length * 31 + badgeHeight + 30 + 16;
+    ctx.fillStyle = isWinner ? '#f0fdf4' : '#ffffff';
+    ctx.strokeStyle = isWinner ? '#86efac' : RULE;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(PAD, y, WIDTH - PAD * 2, rowHeight, 14);
+    ctx.fill();
+    ctx.stroke();
 
-  const rowH = 82;
-  const positionHeight = (p: ElectionResults['positions'][number]) =>
-    58 + p.options.length * rowH + 48 + (p.tie ? 44 : 0) + 40;
-  const height =
-    600 +
-    titleLines.length * 64 +
-    results.positions.reduce((sum, p) => sum + positionHeight(p), 0);
+    ctx.font = font;
+    ctx.fillStyle = INK;
+    lines.forEach((line, index) => ctx.fillText(line, left, y + 13 + index * 31));
+    const score = `${candidate.percent}%  (${candidate.votes})`;
+    ctx.font = `700 24px ${SANS}`;
+    ctx.fillStyle = INK;
+    ctx.fillText(score, WIDTH - PAD - 22 - ctx.measureText(score).width, y + 13);
+    let barY = y + 13 + lines.length * 31;
+    if (isWinner || isRunnerUp) {
+      const badge = isWinner ? winnerLabel : 'Runner-up';
+      ctx.font = `600 15px ${SANS}`;
+      ctx.fillStyle = isWinner ? '#166534' : '#334155';
+      ctx.fillText(badge, left, barY);
+      barY += 23;
+    }
+    ctx.fillStyle = '#e2e8f0';
+    ctx.beginPath();
+    ctx.roundRect(left, barY, barWidth, 10, 5);
+    ctx.fill();
+    const fillWidth = Math.max(0, Math.min(barWidth, (candidate.percent / 100) * barWidth));
+    if (fillWidth > 0) {
+      ctx.fillStyle = isWinner ? GREEN : BLUE;
+      ctx.beginPath();
+      ctx.roundRect(left, barY, fillWidth, 10, 5);
+      ctx.fill();
+    }
+    y += rowHeight + 12;
+  }
+  return y;
+}
 
-  canvas.width = WIDTH;
-  canvas.height = Math.min(Math.max(height, 900), 16000);
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Canvas is not available');
+function drawRound(ctx: CanvasRenderingContext2D, round: RunoffRoundPresentation, label: string, y: number): number {
+  y = drawWrapped(ctx, `${label} · ${round.totalBallots} ballot(s) · ${round.participation} of ${round.eligibleVoters} eligible voters participated`, PAD + 12, y, WIDTH - PAD * 2 - 24, `700 19px ${SANS}`, INK, 25);
+  y += 6;
+  for (const candidate of rank(round.candidates)) {
+    const text = `${candidate.label} — ${candidate.percent}% (${candidate.votes})`;
+    y = drawWrapped(ctx, text, PAD + 24, y, WIDTH - PAD * 2 - 48, `500 18px ${SANS}`, INK, 24) + 3;
+  }
+  return drawAbstentions(ctx, round.abstentions, round.totalBallots, y + 2);
+}
 
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = INDIGO;
-  ctx.fillRect(0, 0, canvas.width, 14);
+type RenderArgs = {
+  title: string;
+  results: ElectionResults;
+  runoffs: PublishedRunoffPosition[];
+  hash: string;
+  orgName?: string | null;
+  status: string;
+  publishedAt: string | null;
+  timezone: string;
+};
 
-  let y = PAD + 10;
+function drawResults(ctx: CanvasRenderingContext2D, args: RenderArgs): number {
+  const { title, results, runoffs, hash, orgName, status, publishedAt, timezone } = args;
   ctx.textBaseline = 'top';
-  ctx.fillStyle = INDIGO;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, WIDTH, ctx.canvas.height);
+  ctx.fillStyle = '#1d4ed8';
+  ctx.fillRect(0, 0, WIDTH, 12);
+  let y = PAD;
   ctx.font = `700 22px ${SANS}`;
+  ctx.fillStyle = '#1d4ed8';
   ctx.fillText(orgName || 'Ballot Box', PAD, y);
   ctx.fillStyle = MUTED;
-  ctx.font = `500 20px ${SANS}`;
-  ctx.fillText('Official results', WIDTH - PAD - ctx.measureText('Official results').width, y + 2);
-  y += 48;
+  ctx.font = `600 18px ${SANS}`;
+  const statusText = status === 'published' ? 'Official Results Published' : status === 'open' ? 'Live results · Provisional' : 'Closed · Awaiting publication';
+  ctx.fillText(statusText, WIDTH - PAD - ctx.measureText(statusText).width, y + 2);
+  y += 46;
 
-  ctx.fillStyle = INK;
-  ctx.font = `700 54px ${SANS}`;
-  for (const line of titleLines) {
-    ctx.fillText(line, PAD, y);
-    y += 64;
-  }
+  y = drawWrapped(ctx, title, PAD, y, WIDTH - PAD * 2, `700 50px ${SANS}`, INK, 60) + 10;
+  const publishedText = publishedAt
+    ? `Published ${new Intl.DateTimeFormat('en-GB', { timeZone: timezone, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(publishedAt))} (${timezone})`
+    : status === 'published' ? 'Publication timestamp unavailable in audit history.' : 'Results have not been published.';
+  y = drawWrapped(ctx, publishedText, PAD, y, WIDTH - PAD * 2, `500 18px ${SANS}`, MUTED, 24) + 16;
 
-  y += 10;
-  ctx.fillStyle = MUTED;
-  ctx.font = `500 21px ${SANS}`;
-  const generated = new Date().toLocaleString(undefined, { dateStyle: 'long', timeStyle: 'short' });
-  ctx.fillText(`Generated ${generated}`, PAD, y);
-  y += 38;
-
+  const scope = runoffs.length > 0
+    ? 'Hash v2 covers the original election result payload and the published runoff rounds shown here, kept separate by round.'
+    : 'Hash v1 covers the existing original election result payload; no published runoff data is included.';
+  const scopeLines = wrap(ctx, scope, WIDTH - PAD * 2 - 48);
+  const hashHeight = 38 + scopeLines.length * 22 + 38;
   ctx.fillStyle = PALE;
-  const hashH = 86;
   ctx.beginPath();
-  ctx.roundRect(PAD, y, WIDTH - PAD * 2, hashH, 14);
+  ctx.roundRect(PAD, y, WIDTH - PAD * 2, hashHeight, 14);
   ctx.fill();
   ctx.fillStyle = MUTED;
-  ctx.font = `700 16px ${SANS}`;
-  ctx.fillText('RESULTS SHA-256', PAD + 24, y + 18);
+  ctx.font = `700 15px ${SANS}`;
+  ctx.fillText(`RESULTS SHA-256 · ${runoffs.length > 0 ? 'V2' : 'V1'}`, PAD + 22, y + 14);
   ctx.fillStyle = INK;
-  ctx.font = `500 20px ${MONO}`;
-  ctx.fillText(hash, PAD + 24, y + 46);
-  y += hashH + 28;
+  ctx.font = `500 18px ${MONO}`;
+  ctx.fillText(hash, PAD + 22, y + 36);
+  ctx.fillStyle = MUTED;
+  ctx.font = `500 15px ${SANS}`;
+  scopeLines.forEach((line, index) => ctx.fillText(line, PAD + 22, y + 64 + index * 22));
+  y += hashHeight + 24;
 
   const stats: [string, string][] = [
-    ['Turnout', `${results.turnout.percent}%`],
-    ['Ballots cast', String(results.turnout.voted)],
-    ['Eligible voters', String(results.turnout.total)],
+    ['Turnout Rate', `${results.turnout.percent}%`],
+    ['Ballots Cast', String(results.turnout.voted)],
+    ['Eligible Voters', String(results.turnout.total)],
   ];
-  const gap = 20;
-  const boxW = (WIDTH - PAD * 2 - gap * 2) / 3;
-  const boxH = 108;
-  stats.forEach(([label, value], i) => {
-    const x = PAD + i * (boxW + gap);
+  const gap = 18;
+  const boxWidth = (WIDTH - PAD * 2 - gap * 2) / 3;
+  stats.forEach(([label, value], index) => {
+    const x = PAD + index * (boxWidth + gap);
     ctx.fillStyle = PALE;
     ctx.beginPath();
-    ctx.roundRect(x, y, boxW, boxH, 16);
+    ctx.roundRect(x, y, boxWidth, 92, 14);
     ctx.fill();
     ctx.fillStyle = MUTED;
-    ctx.font = `700 17px ${SANS}`;
-    ctx.fillText(label.toUpperCase(), x + 24, y + 22);
-    ctx.fillStyle = i === 0 ? INDIGO : INK;
-    ctx.font = `700 40px ${SANS}`;
-    ctx.fillText(value, x + 24, y + 52);
-  });
-  y += boxH + 46;
-
-  for (const p of results.positions) {
+    ctx.font = `700 16px ${SANS}`;
+    ctx.fillText(label.toUpperCase(), x + 20, y + 17);
     ctx.fillStyle = INK;
-    ctx.font = `700 32px ${SANS}`;
-    ctx.fillText(ellipsize(ctx, p.position ?? 'Results', WIDTH - PAD * 2 - 260), PAD, y);
-    const total = `${p.totalBallots} ${p.totalBallots === 1 ? 'ballot' : 'ballots'}`;
-    ctx.fillStyle = MUTED;
-    ctx.font = `500 19px ${SANS}`;
-    ctx.fillText(total, WIDTH - PAD - ctx.measureText(total).width, y + 10);
-    y += 58;
+    ctx.font = `700 34px ${SANS}`;
+    ctx.fillText(value, x + 20, y + 44);
+  });
+  y += 122;
 
-    for (const o of p.options) {
-      ctx.fillStyle = o.isWinner ? GREEN : INK;
-      ctx.font = `${o.isWinner ? 700 : 600} 24px ${SANS}`;
-      const label = ellipsize(ctx, o.label, WIDTH - PAD * 2 - 240);
-      ctx.fillText(label, PAD, y);
-      if (o.isWinner) {
-        const labelWidth = ctx.measureText(label).width;
-        ctx.fillStyle = GREEN;
-        ctx.font = `700 15px ${SANS}`;
-        ctx.fillText('WINNER', PAD + labelWidth + 16, y + 7);
+  const runoffByPosition = new Map(runoffs.map((runoff) => [runoff.position, runoff]));
+  for (const position of results.positions) {
+    y += 10;
+    y = drawWrapped(ctx, position.position ?? 'Results', PAD, y, WIDTH - PAD * 2, `700 30px ${SANS}`, INK, 38) + 4;
+    const runoff = runoffByPosition.get(position.position ?? '');
+    const decidingRound = runoff?.rounds.at(-1);
+    const runoffOutcome = !!runoff && !!decidingRound && position.resolution?.method === 'runoff';
+    const seats = position.seats ?? 1;
+    if (runoffOutcome) {
+      y = drawWrapped(ctx, `Decided in Runoff ${decidingRound.roundNumber} · ${decidingRound.participation} of ${decidingRound.eligibleVoters} eligible voters participated · ${decidingRound.totalBallots} runoff ballots cast`, PAD + 10, y, WIDTH - PAD * 2 - 20, `600 18px ${SANS}`, '#166534', 25) + 6;
+      const fixed = rank(position.options).filter((option) => runoff.fixedWinnerOptionIds.includes(option.optionId));
+      if (fixed.length) {
+        const fixedText = `Seats secured in Round 1: ${fixed.map((option) => `${option.label} (${option.votes} votes, ${option.percent}%)`).join(', ')}`;
+        y = drawWrapped(ctx, fixedText, PAD + 10, y, WIDTH - PAD * 2 - 20, `500 17px ${SANS}`, '#166534', 23) + 8;
       }
-      const score = `${o.percent}%  (${o.votes})`;
-      ctx.fillStyle = INK;
-      ctx.font = `700 24px ${SANS}`;
-      ctx.fillText(score, WIDTH - PAD - ctx.measureText(score).width, y);
-      y += 38;
+      const winners = runoff.winnerOptionIds.filter((id) => !runoff.fixedWinnerOptionIds.includes(id));
+      const runnerUpId = decidingRound.candidates.length === 2 && winners.length === 1
+        ? decidingRound.candidates.find((candidate) => !winners.includes(candidate.optionId))?.optionId
+        : undefined;
+      y = drawCandidateRows(ctx, decidingRound.candidates, y, winners, 'Winner (Runoff)', runnerUpId);
+      y = drawAbstentions(ctx, decidingRound.abstentions, decidingRound.totalBallots, y);
 
-      const barW = WIDTH - PAD * 2;
-      ctx.fillStyle = RULE;
-      ctx.beginPath();
-      ctx.roundRect(PAD, y, barW, 13, 7);
-      ctx.fill();
-      const fillW = Math.max(0, Math.min(barW, (o.percent / 100) * barW));
-      if (fillW > 0) {
-        ctx.fillStyle = o.isWinner ? GREEN : INDIGO;
-        ctx.beginPath();
-        ctx.roundRect(PAD, y, fillW, 13, 7);
-        ctx.fill();
+      const tiedCounts = rank(position.options).map((option) => option.votes).join('–');
+      y = drawWrapped(ctx, `Round 1 Breakdown (Tied ${tiedCounts})`, PAD + 8, y, WIDTH - PAD * 2 - 16, `700 20px ${SANS}`, BLUE, 28) + 4;
+      y = drawWrapped(ctx, `${position.totalBallots} original-election ballot(s)`, PAD + 12, y, WIDTH - PAD * 2 - 24, `500 15px ${SANS}`, MUTED, 20) + 4;
+      const firstRoundCandidates = rank(position.options).map((option) => ({ ...option }));
+      const cutoff = rank(position.options)[Math.min(seats, position.options.length) - 1]?.votes ?? 0;
+      const tieIds = position.tie && cutoff > 0 ? position.options.filter((option) => option.votes === cutoff).map((option) => option.optionId) : [];
+      y = drawCandidateRows(ctx, firstRoundCandidates, y, [], 'Winner', undefined);
+      if (tieIds.length) y = drawWrapped(ctx, `Tied at the available-seat cutoff: ${tieIds.map((id) => position.options.find((option) => option.optionId === id)?.label).filter(Boolean).join(', ')}`, PAD + 12, y, WIDTH - PAD * 2 - 24, `500 15px ${SANS}`, MUTED, 20) + 4;
+      y = drawAbstentions(ctx, position.abstentions, position.totalBallots, y);
+      for (const earlier of runoff!.rounds.slice(0, -1)) y = drawRound(ctx, earlier, `Earlier Runoff ${earlier.roundNumber}`, y);
+    } else {
+      const winners = position.resolution && ['resolved', 'vacant'].includes(position.resolution.status)
+        ? position.resolution.winnerOptionIds
+        : position.options.filter((option) => option.isWinner).map((option) => option.optionId);
+      const candidates = rank(position.options);
+      y = drawWrapped(ctx, `${position.totalBallots} election ballot(s)`, PAD + 10, y, WIDTH - PAD * 2 - 20, `500 17px ${SANS}`, MUTED, 23) + 4;
+      const winnerLabel = position.resolution?.status === 'resolved'
+        ? position.resolution.publishedAt ? 'Winner' : 'Approved outcome'
+        : status === 'published' ? 'Winner' : 'Leading';
+      y = drawCandidateRows(ctx, candidates, y, winners, winnerLabel);
+      y = drawAbstentions(ctx, position.abstentions, position.totalBallots, y);
+      if (position.tie && (!position.resolution || !['resolved', 'vacant'].includes(position.resolution.status))) {
+        y = drawWrapped(ctx, 'Tie at the available-seat cutoff. No single winner is declared.', PAD + 10, y, WIDTH - PAD * 2 - 20, `600 17px ${SANS}`, '#92400e', 23) + 6;
       }
-      y += 44;
+      if (position.noResult) y = drawWrapped(ctx, 'No result: no votes were cast for this position.', PAD + 10, y, WIDTH - PAD * 2 - 20, `600 17px ${SANS}`, MUTED, 23) + 6;
+      if (position.resolution?.status === 'resolved' && position.resolution.reason) y = drawWrapped(ctx, `Outcome note: ${position.resolution.reason}`, PAD + 10, y, WIDTH - PAD * 2 - 20, `500 16px ${SANS}`, MUTED, 22) + 6;
+      if (position.resolution?.status === 'vacant') y = drawWrapped(ctx, `Position declared vacant. ${position.resolution.reason ?? ''}`, PAD + 10, y, WIDTH - PAD * 2 - 20, `500 16px ${SANS}`, MUTED, 22) + 6;
     }
-
-    const ap = pct(p.abstentions, p.totalBallots);
-    ctx.fillStyle = MUTED;
-    ctx.font = `500 20px ${SANS}`;
-    ctx.fillText('Abstained', PAD, y);
-    const abstainScore = `${ap}%  (${p.abstentions})`;
-    ctx.fillText(abstainScore, WIDTH - PAD - ctx.measureText(abstainScore).width, y);
-    y += 48;
-
-    if (p.tie) {
-      ctx.fillStyle = '#fffbeb';
-      ctx.beginPath();
-      ctx.roundRect(PAD, y, WIDTH - PAD * 2, 40, 10);
-      ctx.fill();
-      ctx.fillStyle = '#78350f';
-      ctx.font = `600 19px ${SANS}`;
-      ctx.fillText('Tie: more than one option has the highest vote count, so no winner is declared.', PAD + 16, y + 11);
-      y += 44;
-    }
-    y += 40;
+    y += 20;
   }
 
+  y = drawWrapped(ctx, 'Methodology: Candidate percentages use ballots cast for the relevant position and round as the denominator, including abstentions. Runoff percentages use only runoff-round ballots and are never combined with Round 1 ballots.', PAD, y + 10, WIDTH - PAD * 2, `500 17px ${SANS}`, MUTED, 24) + 16;
   ctx.strokeStyle = RULE;
-  ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.moveTo(PAD, canvas.height - 86);
-  ctx.lineTo(WIDTH - PAD, canvas.height - 86);
+  ctx.moveTo(PAD, y);
+  ctx.lineTo(WIDTH - PAD, y);
   ctx.stroke();
-  ctx.fillStyle = MUTED;
-  ctx.font = `500 17px ${SANS}`;
-  ctx.fillText('Generated by Ballot Box. Verify against the results hash above.', PAD, canvas.height - 66);
+  drawWrapped(ctx, 'Generated by Ballot Box. Verify the result data against the SHA-256 hash above.', PAD, y + 16, WIDTH - PAD * 2, `500 15px ${SANS}`, MUTED, 20);
+  return y + 64;
+}
+
+function render(canvas: HTMLCanvasElement, args: RenderArgs): void {
+  const measureCanvas = document.createElement('canvas');
+  measureCanvas.width = WIDTH;
+  const measureContext = measureCanvas.getContext('2d');
+  if (!measureContext) throw new Error('Canvas is not available');
+  const measuredHeight = drawResults(measureContext, args);
+  const height = Math.ceil(measuredHeight + PAD);
+  if (height > 32000) throw new Error('These results are too long for one image. Use the PDF export to keep the complete report together.');
+  canvas.width = WIDTH;
+  canvas.height = Math.max(height, 900);
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Canvas is not available');
+  drawResults(context, args);
 }
 
 export function ResultsImageExport({
   title,
   results,
+  runoffs = [],
   hash,
+  status,
+  publishedAt,
+  timezone,
   orgName,
 }: {
   title: string;
   results: ElectionResults;
+  runoffs?: PublishedRunoffPosition[];
   hash: string;
+  status: string;
+  publishedAt: string | null;
+  timezone: string;
   orgName?: string | null;
 }) {
   const [busy, setBusy] = useState<'png' | 'jpeg' | null>(null);
@@ -232,52 +320,35 @@ export function ResultsImageExport({
     setBusy(type);
     try {
       const canvas = document.createElement('canvas');
-      render(canvas, title, results, hash, orgName);
-      canvas.toBlob(
-        (blob) => {
-          setBusy(null);
-          if (!blob) {
-            setError('The image could not be generated. Please try again.');
-            return;
-          }
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = `${slug(title)}-results-${stamp()}.${type === 'png' ? 'png' : 'jpg'}`;
-          document.body.appendChild(a);
-          a.click();
-          a.remove();
-          setTimeout(() => URL.revokeObjectURL(url), 2000);
-        },
-        type === 'png' ? 'image/png' : 'image/jpeg',
-        0.92,
-      );
-    } catch {
+      render(canvas, { title, results, runoffs, hash, status, publishedAt, timezone, orgName });
+      canvas.toBlob((blob) => {
+        setBusy(null);
+        if (!blob) {
+          setError('The image could not be generated. Please try again or use the PDF export.');
+          return;
+        }
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = `${slug(title)}-results-${stamp()}.${type === 'png' ? 'png' : 'jpg'}`;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+      }, type === 'png' ? 'image/png' : 'image/jpeg', 0.92);
+    } catch (cause) {
       setBusy(null);
-      setError('The image could not be generated in this browser.');
+      setError(cause instanceof Error ? cause.message : 'The image could not be generated in this browser.');
     }
   }
 
-  return (
-    <div className="card">
-      <h2 className="font-bold text-slate-900">Export results image</h2>
-      <p className="hint mb-3">
-        A shareable image with the title, generation time and results hash. PNG is sharpest; JPEG is smaller for messaging
-        apps that compress uploads.
-      </p>
-      <div className="flex flex-wrap gap-2">
-        <button type="button" className="btn btn-secondary" onClick={() => download('png')} disabled={busy !== null}>
-          {busy === 'png' ? 'Rendering…' : 'Download PNG'}
-        </button>
-        <button type="button" className="btn btn-secondary" onClick={() => download('jpeg')} disabled={busy !== null}>
-          {busy === 'jpeg' ? 'Rendering…' : 'Download JPEG'}
-        </button>
-      </div>
-      {error && (
-        <p role="alert" className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
-          {error}
-        </p>
-      )}
+  return <div className="card">
+    <h2 className="font-bold text-slate-900">Export results image</h2>
+    <p className="hint mb-3">The image includes the publication status, results hash, round-separated totals, candidate ranking, methodology note, and full Round 1 breakdown regardless of the page disclosure state. PNG is sharpest; JPEG is smaller for messaging apps.</p>
+    <div className="flex flex-wrap gap-2">
+      <button type="button" className="btn btn-secondary" onClick={() => download('png')} disabled={busy !== null}>{busy === 'png' ? 'Rendering…' : 'Download PNG'}</button>
+      <button type="button" className="btn btn-secondary" onClick={() => download('jpeg')} disabled={busy !== null}>{busy === 'jpeg' ? 'Rendering…' : 'Download JPEG'}</button>
     </div>
-  );
+    {error && <p role="alert" className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
+  </div>;
 }

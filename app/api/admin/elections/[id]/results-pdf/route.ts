@@ -4,7 +4,8 @@ import { electionFor, getAdminUser } from '@/lib/authz';
 import { reconcileElection } from '@/lib/integrity';
 import { buildResultsPdf, pdfResponseBody } from '@/lib/pdf';
 import { checkLimit } from '@/lib/ratelimit';
-import { loadResultsForViewer, resultsPayloadHash } from '@/lib/results';
+import { loadResultsForViewer, loadResultsPublishedAt, resultsPayloadHash } from '@/lib/results';
+import { loadPublishedRunoffResults } from '@/lib/runoff-results';
 import { loadPdfBranding } from '@/lib/pdf-branding';
 
 export const dynamic = 'force-dynamic';
@@ -26,12 +27,15 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
 
   const integrity = await reconcileElection(id);
   const exportedAt = new Date();
-  const hash = resultsPayloadHash(id, res.results);
+  const [runoffs, publishedAt] = await Promise.all([loadPublishedRunoffResults(id), loadResultsPublishedAt(id)]);
+  const hash = resultsPayloadHash(id, res.results, runoffs);
   const pdf = await buildResultsPdf({
     electionId: id,
     title: res.election.title,
     status: res.election.status,
     results: res.results,
+    runoffs,
+    publishedAt,
     integrity,
     exportedBy: user.email,
     exportedAt,

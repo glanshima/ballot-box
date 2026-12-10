@@ -32,9 +32,9 @@ export function ExportResults({ electionId }: { electionId: string }) {
 
   return (
     <div className="card">
-      <div className="flex items-center gap-2"><h2 className="font-bold text-slate-900">Export results</h2><HelpTip label="Results exports">The CSV contains option vote totals, percentages, outcomes, abstentions, and turnout; its SHA-256 hash is recorded in the audit log and shown here. The PDF includes turnout, tallies, integrity reconciliation, and the same results hash.</HelpTip></div>      <p className="hint mb-3">
-        The SHA-256 hash is also stored in the audit log. The PDF includes turnout, tallies, the integrity check and the same
-        results hash. Re-hash the downloaded file to verify it is unchanged.
+      <div className="flex items-center gap-2"><h2 className="font-bold text-slate-900">Export results</h2><HelpTip label="Results exports">The CSV keeps original election and published runoff tallies in separately labelled rounds; its SHA-256 verifies the exact downloaded file. The PDF includes turnout, original-election integrity reconciliation, runoff results, and the versioned results-payload hash.</HelpTip></div>
+      <p className="hint mb-3">
+        The CSV checksum is stored in the audit log. Original election and published runoff rows stay separate. The PDF includes the same round separation, an original-election integrity check, and a results-payload hash.
       </p>
       <div className="flex flex-wrap gap-2">
         <button type="button" className="btn btn-secondary" onClick={run} disabled={busy}>

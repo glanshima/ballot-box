@@ -4,9 +4,10 @@ import { ResultsImageExport } from '@/components/ResultsImageExport';
 import { ResultsView } from '@/components/ResultsView';
 import { VoterHeader } from '@/components/VoterHeader';
 import { isUuid } from '@/lib/db/queries';
-import { loadResultsForViewer, resultsPayloadHash } from '@/lib/results';
+import { loadResultsForViewer, loadResultsPublishedAt, resultsPayloadHash } from '@/lib/results';
 import { getElection } from '@/lib/db/queries';
-import { PublicRunoffResults } from '@/components/PublicRunoffResults';
+import { loadPublishedRunoffResults } from '@/lib/runoff-results';
+import { ResultsVerificationStrip } from '@/components/ResultsVerificationStrip';
 
 // Published results are immutable, so cache the page (ISR). publishElection()
 // calls revalidatePath() so a previously cached "not available" page is replaced.
@@ -23,6 +24,11 @@ export default async function PublicResults({ params, searchParams }: { params: 
   // Otherwise 404 (the API returns 403): never reveals that the election exists.
   const res = await loadResultsForViewer(electionId, 'public');
   if (!res.ok) notFound();
+  const [runoffs, publishedAt] = await Promise.all([
+    loadPublishedRunoffResults(electionId),
+    loadResultsPublishedAt(electionId),
+  ]);
+  const hash = resultsPayloadHash(electionId, res.results, runoffs);
   return (
     <main className="mx-auto max-w-3xl px-4 py-8">
       <VoterHeader
@@ -38,13 +44,17 @@ export default async function PublicResults({ params, searchParams }: { params: 
         orgEmail={res.election.brandingOrgEmail}
         orgWebsite={res.election.brandingOrgWebsite}
       />
-      <ResultsView results={res.results} published viewer="public" />
-      <PublicRunoffResults electionId={electionId} />
+      <ResultsVerificationStrip status={res.election.status} publishedAt={publishedAt} timezone={res.election.timezone} hash={hash} runoffCount={runoffs.length} />
+      <ResultsView results={res.results} runoffs={runoffs} published viewer="public" />
       <div className="mt-6">
         <ResultsImageExport
           title={res.election.title}
           results={res.results}
-          hash={resultsPayloadHash(electionId, res.results)}
+          runoffs={runoffs}
+          hash={hash}
+          status={res.election.status}
+          publishedAt={publishedAt}
+          timezone={res.election.timezone}
           orgName={res.election.brandingOrgName}
         />
       </div>

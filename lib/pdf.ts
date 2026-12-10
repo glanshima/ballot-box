@@ -3,6 +3,7 @@ import type { IntegrityReport } from './integrity';
 import type { ElectionResults } from './results';
 import { resultsPayloadHash } from './results';
 import type { PdfBranding } from './pdf-branding';
+import type { PublishedRunoffPosition, RunoffRoundPresentation } from './runoff-results';
 
 const PAGE_WIDTH = 595.28; // A4 portrait
 const PAGE_HEIGHT = 841.89;
@@ -405,6 +406,8 @@ export type ResultsPdfInput = {
   title: string;
   status: string;
   results: ElectionResults;
+  runoffs?: PublishedRunoffPosition[];
+  publishedAt?: string | null;
   integrity: IntegrityReport;
   exportedBy: string;
   exportedAt: Date;
@@ -413,7 +416,8 @@ export type ResultsPdfInput = {
 
 export async function buildResultsPdf(input: ResultsPdfInput): Promise<Uint8Array> {
   const { electionId, title, status, results, integrity, exportedBy, exportedAt } = input;
-  const hash = resultsPayloadHash(electionId, results);
+  const runoffs = input.runoffs ?? [];
+  const hash = resultsPayloadHash(electionId, results, runoffs);
   const { doc, w } = await openDocument(`${title} — Results`, input.branding);
 
   w.brand();
@@ -422,12 +426,16 @@ export async function buildResultsPdf(input: ResultsPdfInput): Promise<Uint8Arra
   const statusLabel =
     status === 'open' ? 'Open (live view — not final)' : status === 'published' ? 'Published (final)' : 'Closed (awaiting publication)';
   w.text(statusLabel, { size: 10, color: MUTED, gap: 2 });
+  if (input.publishedAt) w.text(`Official results published: ${input.publishedAt}`, { size: 9, color: MUTED, gap: 1 });
   w.text(`Exported: ${exportedAt.toISOString()}`, { size: 9, color: MUTED, gap: 1 });
   w.text(`Exported by: ${exportedBy}`, { size: 9, color: MUTED, gap: 1 });
   w.text(`Election reference: ${electionId}`, { size: 9, color: MUTED, gap: 8 });
 
   w.rule();
-  w.label('RESULTS PAYLOAD SHA-256');
+  w.label(`RESULTS PAYLOAD SHA-256 · V${runoffs.length > 0 ? '2' : '1'}`);
+  w.text(runoffs.length > 0
+    ? 'Covers the original results and the published runoff rounds below; round totals remain separate.'
+    : 'Covers the original election results payload; no published runoff data is included.', { size: 8, color: MUTED, gap: 3 });
   w.text(hash, { size: 8, gap: 10 });
 
   w.h2('Turnout');
@@ -436,7 +444,7 @@ export async function buildResultsPdf(input: ResultsPdfInput): Promise<Uint8Arra
     { size: 10, gap: 8 },
   );
 
-  w.h2('Integrity check');
+  w.h2('Original election integrity check');
   w.text(integrity.ok ? 'PASS — ballot rows reconcile with turnout.' : 'FAILED — see the checks below.', {
     size: 10,
     font: 'bold',
@@ -455,36 +463,99 @@ export async function buildResultsPdf(input: ResultsPdfInput): Promise<Uint8Arra
   for (const position of results.positions) {
     w.ensure(60);
     w.h2(position.position ?? (results.positions.length === 1 ? 'Poll result' : 'No position'));
-    w.text(
-      `${position.totalBallots} ballot(s) for this position; ${position.abstentions} explicit abstention(s).`,
-      { size: 9, color: MUTED, gap: 3 },
-    );
-    const rows: Cell[][] = position.options.map((o) => [
-      { text: o.isWinner ? `${o.label} (winner)` : o.label, width: 250, bold: o.isWinner },
-      { text: String(o.votes), width: 60 },
-      { text: `${o.percent}%`, width: 80 },
-      {
-        text: o.isWinner ? 'Winner' : position.tie && o.votes === Math.max(...position.options.map((x) => x.votes)) ? 'Tie' : '',
-        width: 100,
-      },
-    ]);
-    rows.push([
+    const runoff = runoffs.find((item) => item.position === (position.position ?? ''));
+    const decidingRound = runoff?.rounds.at(-1);
+    const hasPublishedRunoff = !!runoff && !!decidingRound && position.resolution?.method === 'runoff';
+    const roundTable = (candidates: RunoffRoundPresentation['candidates'], abstentions: number, totalBallots: number, winnerIds: string[] = [], runnerUpId?: string) => {
+      const rows: Cell[][] = [...candidates].sort((a, b) => b.votes - a.votes || a.optionId.localeCompare(b.optionId)).map((candidate) => {
+        const winner = winnerIds.includes(candidate.optionId);
+        const runnerUp = !winner && candidate.optionId === runnerUpId;
+        return [
+          { text: candidate.label, width: 250, bold: winner },
+          { text: String(candidate.votes), width: 60 },
+          { text: `${candidate.percent}%`, width: 80 },
+          { text: winner ? 'Winner (Runoff)' : runnerUp ? 'Runner-up' : '', width: 100 },
+        ];
+      });
+      if (abstentions > 0) rows.push([
+        { text: '(abstain)', width: 250, color: MUTED },
+        { text: String(abstentions), width: 60 },
+        { text: `${totalBallots === 0 ? 0 : Math.round((abstentions / totalBallots) * 1000) / 10}%`, width: 80 },
+        { text: '', width: 100 },
+      ]);
+      w.table([
+        { text: 'Candidate', width: 250, bold: true },
+        { text: 'Votes', width: 60, bold: true },
+        { text: '% of ballots', width: 80, bold: true },
+        { text: 'Outcome', width: 100, bold: true },
+      ], rows);
+      if (abstentions === 0) w.text('Abstentions: 0', { size: 8, color: MUTED, gap: 4 });
+    };
+
+    if (hasPublishedRunoff) {
+      w.text(`Decided in Runoff ${decidingRound.roundNumber} — ${decidingRound.participation} of ${decidingRound.eligibleVoters} eligible voters participated; ${decidingRound.totalBallots} runoff ballot(s).`, { size: 9, color: GREEN, gap: 5 });
+      const fixed = position.options.filter((option) => runoff!.fixedWinnerOptionIds.includes(option.optionId)).sort((a, b) => b.votes - a.votes || a.optionId.localeCompare(b.optionId));
+      if (fixed.length) w.text(`Seats secured in Round 1: ${fixed.map((option) => `${option.label} (${option.votes} votes, ${option.percent}%)`).join(', ')}`, { size: 9, color: GREEN, gap: 5 });
+      const winnerIds = runoff!.winnerOptionIds.filter((id) => !runoff!.fixedWinnerOptionIds.includes(id));
+      const runnerUpId = decidingRound.candidates.length === 2 && winnerIds.length === 1 ? decidingRound.candidates.find((candidate) => !winnerIds.includes(candidate.optionId))?.optionId : undefined;
+      roundTable(decidingRound.candidates, decidingRound.abstentions, decidingRound.totalBallots, winnerIds, runnerUpId);
+
+      w.text('Round 1 Breakdown', { size: 10, font: 'bold', gap: 3 });
+      w.text(`${position.totalBallots} original-election ballot(s); candidate percentages use Round 1 ballots only.`, { size: 8, color: MUTED, gap: 4 });
+      const roundOneCutoff = [...position.options].sort((a, b) => b.votes - a.votes)[Math.min(position.seats ?? 1, position.options.length) - 1]?.votes ?? 0;
+      const originalRows: Cell[][] = [...position.options].sort((a, b) => b.votes - a.votes || a.optionId.localeCompare(b.optionId)).map((option) => [
+        { text: option.label, width: 250, bold: option.isWinner },
+        { text: String(option.votes), width: 60 },
+        { text: `${option.percent}%`, width: 80 },
+        { text: option.isWinner ? 'Winner (Round 1)' : position.tie && roundOneCutoff > 0 && option.votes === roundOneCutoff ? 'Tied at cutoff' : '', width: 100 },
+      ]);
+      if (position.abstentions > 0) originalRows.push([
+        { text: '(abstain)', width: 250, color: MUTED },
+        { text: String(position.abstentions), width: 60 },
+        { text: `${position.totalBallots === 0 ? 0 : Math.round((position.abstentions / position.totalBallots) * 1000) / 10}%`, width: 80 },
+        { text: '', width: 100 },
+      ]);
+      w.table([{ text: 'Candidate', width: 250, bold: true }, { text: 'Votes', width: 60, bold: true }, { text: '% of ballots', width: 80, bold: true }, { text: 'Outcome', width: 100, bold: true }], originalRows);
+      if (position.abstentions === 0) w.text('Abstentions: 0', { size: 8, color: MUTED, gap: 4 });
+
+      for (const earlierRound of runoff!.rounds.slice(0, -1)) {
+        w.text(`Earlier Runoff ${earlierRound.roundNumber}`, { size: 10, font: 'bold', gap: 3 });
+        w.text(`${earlierRound.participation} of ${earlierRound.eligibleVoters} eligible voters participated; ${earlierRound.totalBallots} runoff ballot(s).`, { size: 8, color: MUTED, gap: 4 });
+        roundTable(earlierRound.candidates, earlierRound.abstentions, earlierRound.totalBallots);
+      }
+      continue;
+    }
+
+    w.text(`${position.totalBallots} ballot(s) for this position.`, { size: 9, color: MUTED, gap: 3 });
+    const winnerIds = position.resolution && ['resolved', 'vacant'].includes(position.resolution.status)
+      ? position.resolution.winnerOptionIds
+      : position.options.filter((option) => option.isWinner).map((option) => option.optionId);
+    const positionCutoff = [...position.options].sort((a, b) => b.votes - a.votes)[Math.min(position.seats ?? 1, position.options.length) - 1]?.votes ?? 0;
+    const rows: Cell[][] = [...position.options].sort((a, b) => b.votes - a.votes || a.optionId.localeCompare(b.optionId)).map((option) => {
+      const winner = winnerIds.includes(option.optionId);
+      return [
+        { text: option.label, width: 250, bold: winner },
+        { text: String(option.votes), width: 60 },
+        { text: `${option.percent}%`, width: 80 },
+        { text: winner ? position.resolution?.status === 'resolved' && !position.resolution.publishedAt ? 'Approved outcome' : 'Winner' : position.tie && positionCutoff > 0 && option.votes === positionCutoff ? 'Tied at cutoff' : '', width: 100 },
+      ];
+    });
+    if (position.abstentions > 0) rows.push([
       { text: '(abstain)', width: 250, color: MUTED },
       { text: String(position.abstentions), width: 60 },
       { text: `${position.totalBallots === 0 ? 0 : Math.round((position.abstentions / position.totalBallots) * 1000) / 10}%`, width: 80 },
       { text: '', width: 100 },
     ]);
-    w.table(
-      [
-        { text: 'Option', width: 250, bold: true },
-        { text: 'Votes', width: 60, bold: true },
-        { text: '% of ballots', width: 80, bold: true },
-        { text: 'Outcome', width: 100, bold: true },
-      ],
-      rows,
-    );
-    if (position.tie) w.text('Tie for first place: no winner is declared for this position.', { size: 9, color: RED, gap: 6 });
+    w.table([{ text: 'Candidate', width: 250, bold: true }, { text: 'Votes', width: 60, bold: true }, { text: '% of ballots', width: 80, bold: true }, { text: 'Outcome', width: 100, bold: true }], rows);
+    if (position.abstentions === 0) w.text('Abstentions: 0', { size: 8, color: MUTED, gap: 4 });
+    if (position.tie) w.text('Tie at the available-seat cutoff: no winner is declared for the tied seat(s).', { size: 9, color: RED, gap: 6 });
+    if (position.noResult) w.text('No result: no votes were cast for this position.', { size: 9, color: MUTED, gap: 5 });
+    if (position.resolution?.status === 'resolved' && position.resolution.reason) w.text(`Outcome note: ${position.resolution.reason}`, { size: 8, color: MUTED, gap: 4 });
+    if (position.resolution?.status === 'vacant') w.text(`Position declared vacant. ${position.resolution.reason ?? ''}`, { size: 8, color: MUTED, gap: 4 });
   }
+
+  w.gap(6);
+  w.text('Methodology: Candidate percentages use ballots cast for the relevant position and round, including abstentions. Runoff percentages use only runoff-round ballots; they are never combined with Round 1 ballots.', { size: 8, color: MUTED, gap: 8 });
 
   w.finish(footerFor(exportedBy, exportedAt));
   return doc.save();
