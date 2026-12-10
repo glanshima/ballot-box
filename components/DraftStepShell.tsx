@@ -124,7 +124,7 @@ export function DraftStepShell({
                   href={`${base}?step=${item.step}`}
                   aria-current={active ? 'step' : undefined}
                   aria-describedby={tooltipId}
-                  className={`group relative flex min-w-0 items-center gap-2 rounded-control border px-2.5 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2 ${
+                  className={`draft-step-link relative flex min-w-0 items-center gap-2 rounded-control border px-2.5 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2 ${
                     active
                       ? 'border-indigo-600 bg-indigo-50'
                       : 'border-transparent bg-transparent hover:bg-slate-50'
@@ -148,7 +148,7 @@ export function DraftStepShell({
                   <span
                     id={tooltipId}
                     role="tooltip"
-                    className="pointer-events-none absolute left-0 top-full z-30 mt-2 hidden w-64 rounded-control border border-slate-200 bg-slate-900 px-3 py-2 text-xs font-normal leading-relaxed text-white shadow-lg md:group-hover:block md:group-focus-within:block"
+                    className="draft-step-tooltip pointer-events-none absolute left-0 top-full z-30 mt-2 w-64 rounded-control border border-slate-200 bg-slate-900 px-3 py-2 text-xs font-normal leading-relaxed text-white shadow-lg"
                   >
                     {item.tooltip}
                   </span>
