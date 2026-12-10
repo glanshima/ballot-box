@@ -116,7 +116,7 @@ export async function MembersSection({
   const memberTabs = [
     ...(canView ? [{ id: 'register', label: 'Register' }] : []),
     ...(canManage && election.status === 'draft' ? [{ id: 'import', label: 'Import and add' }] : []),
-    ...(canConfigure ? [{ id: 'rules', label: 'Verification & eligibility rules' }] : []),
+    ...(canConfigure ? [{ id: 'rules', label: 'Verification/Rules' }] : []),
     ...(superAdmin ? [{ id: 'roles', label: 'Roles' }] : []),
   ];
 
@@ -146,7 +146,7 @@ export async function MembersSection({
               key={tab.id}
               href={tabHref(tab.id)}
               aria-current={section === tab.id ? 'page' : undefined}
-              className={`tab membership-section-tab min-w-0 text-center whitespace-normal ${tab.id === 'rules' ? 'col-span-2 lg:col-span-1' : ''}`}
+              className="tab membership-section-tab min-w-0 text-center whitespace-nowrap"
             >
               {tab.label}
             </a>
