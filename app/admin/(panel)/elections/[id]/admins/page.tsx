@@ -22,7 +22,7 @@ export default async function ElectionAdminsTab({ params }: { params: Promise<{ 
         Assigned election managers can edit draft setup and review results. They can approve and publish resolved position outcomes. The super admin still controls election-wide publication and public visibility.
       </p>
       {all.length === 0 ? <p className="text-sm text-slate-700">No admins exist yet. Create them on the Admins page.</p> : (
-        <ActionForm action={setElectionAdmins.bind(null, id)} className="form-stack" submitLabel="Save assignments" submitClass="btn btn-primary sticky-bar w-full sm:w-auto">
+        <ActionForm action={setElectionAdmins.bind(null, id)} className="form-stack" submitLabel="Save assignments" submitClass="btn btn-primary w-full sm:w-auto">
           {all.map((a) => (
             <label key={a.id} className="flex min-h-14 items-start gap-3 rounded-control border border-slate-200 p-3 text-sm sm:items-center">
               <input type="checkbox" name="adminIds" value={a.id} defaultChecked={assigned.has(a.id)} className="mt-0.5 h-6 w-6 shrink-0 accent-indigo-700 sm:mt-0" />
