@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
+import { DraftStepProgress } from './DraftStepProgress';
 import {
   parseDraftStep,
   type DraftStepSummary,
@@ -84,8 +85,7 @@ export function ElectionWorkspaceNav({
             </div>
           )}
         </div>
-
-
+        <DraftStepProgress base={base} step={activeStep} steps={draftSteps} />
       </div>
     );
   }
