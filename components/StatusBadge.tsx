@@ -1,4 +1,7 @@
+import { LiveIndicator } from '@/components/LiveIndicator';
+
 const STYLES: Record<string, string> = {
+  live: 'bg-emerald-50 text-emerald-800 ring-1 ring-inset ring-emerald-200',
   draft: 'bg-slate-100 text-slate-700 ring-1 ring-inset ring-slate-300/70',
   open: 'bg-emerald-50 text-emerald-800 ring-1 ring-inset ring-emerald-200',
   closed: 'bg-amber-50 text-amber-900 ring-1 ring-inset ring-amber-200',
@@ -28,5 +31,8 @@ const LABELS: Record<string, string> = {
 
 export function StatusBadge({ value }: { value: string }) {
   const label = LABELS[value] ?? value.replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
+  if (value === 'live') {
+    return <span className={`badge badge-live ${STYLES.live}`}><LiveIndicator active />{label}</span>;
+  }
   return <span className={`badge ${STYLES[value] ?? STYLES.draft}`}>{label}</span>;
 }

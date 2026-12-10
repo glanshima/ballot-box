@@ -51,7 +51,7 @@ export function ElectionBrandingForm({ election }: { election: Election }) {
           <label className="label" htmlFor="brandingOrgWebsite">Website (optional)</label>
           <input className="input" id="brandingOrgWebsite" name="brandingOrgWebsite" maxLength={200} value={orgWebsite} onChange={(event) => setOrgWebsite(event.target.value)} placeholder="https://example.org" />
         </div>
-        <p className="hint sm:col-span-2">With one logo, it is centered; with two, they sit at the top left and right. The organization name and optional contact details are centered beneath, followed by a brand-color divider.</p>
+        <p className="hint sm:col-span-2">With one logo, it is centered above the association details; with two, they sit at the top left and right with the association title and address centered between them.</p>
       </div>
       <div hidden={mode !== 'logos'}>
         <label className="label" htmlFor="brandingLogoLayout">Logo placement</label>

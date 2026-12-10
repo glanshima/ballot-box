@@ -26,20 +26,17 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     page: num(one(params, 'page')) ?? 1,
   };
   const data = await getMonitoringSnapshot(user, filters);
-  const refreshParams = new URLSearchParams();
-  for (const [key, value] of Object.entries(filters)) if (value !== undefined && value !== false) refreshParams.set(key, String(value));
-  const refreshUrl = `/api/admin/monitoring?${refreshParams.toString()}`;
+  const helpText = 'Summary cards cover your full authorized scope; filters affect only the list. Eligible voter entries may count the same person in multiple elections.';
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2"><h1 className="text-2xl font-bold tracking-tight text-slate-950">Election monitoring</h1><HelpTip label="Monitoring dashboard">This view summarizes elections you are authorized to manage. Participation figures are counts only; candidate-level live results follow the election’s existing results policy.</HelpTip></div>
-          <p className="mt-1 text-sm text-slate-600">{isSuper(user) ? 'System-wide election scope' : 'Elections assigned to you'} · filters and metrics are computed on the server.</p>
+          <div className="flex items-center gap-2"><h1 className="text-2xl font-bold tracking-tight text-slate-950">Election monitoring</h1><HelpTip label="Monitoring scope details" ariaLabel="Monitoring scope details" openOnHover dark>{helpText}</HelpTip></div>
         </div>
         {isSuper(user) && <Link href="/admin/elections/new" className="btn btn-primary">+ New election</Link>}
       </div>
-      <MonitoringDashboard initialData={data} refreshUrl={refreshUrl} filters={Object.fromEntries(Object.entries(params).map(([key,value]) => [key, typeof value === 'string' ? value : '']))} />
+      <MonitoringDashboard initialData={data} />
     </div>
   );
 }

@@ -1,8 +1,10 @@
 import { ExportResults } from '@/components/ExportResults';
 import { ResultsImageExport } from '@/components/ResultsImageExport';
 import { ResultsView } from '@/components/ResultsView';
+import { ResultsVerificationStrip } from '@/components/ResultsVerificationStrip';
 import { requireElectionPage } from '@/lib/authz';
-import { loadResultsForViewer, resultsPayloadHash } from '@/lib/results';
+import { loadResultsForViewer, loadResultsPublishedAt, resultsPayloadHash } from '@/lib/results';
+import { loadPublishedRunoffResults } from '@/lib/runoff-results';
 import { HelpTip } from '@/components/HelpTip';
 import { TieManagement } from '@/components/TieManagement';
 import { getDb } from '@/lib/db/client';
@@ -36,10 +38,13 @@ export default async function ResultsTab({ params }: { params: Promise<{ id: str
     );
   }
 
-  const [resolutions, rounds] = await Promise.all([
+  const [resolutions, rounds, runoffs, publishedAt] = await Promise.all([
     getDb().select().from(tieResolutions).where(eq(tieResolutions.electionId, id)),
     getDb().select().from(runoffRounds).where(eq(runoffRounds.electionId, id)).orderBy(runoffRounds.roundNumber),
+    loadPublishedRunoffResults(id),
+    loadResultsPublishedAt(id),
   ]);
+  const hash = resultsPayloadHash(id, res.results, runoffs);
   const now = serverNow;
   const liveRunoff = rounds.find((round) => (round.status === 'scheduled' || round.status === 'open') && now >= round.opensAt && now < round.closesAt);
   const shouldAutoRefresh = (election.status === 'open' && election.liveResults) || !!liveRunoff;
@@ -53,11 +58,11 @@ export default async function ResultsTab({ params }: { params: Promise<{ id: str
         <LiveResultsRefresh intervalSeconds={liveRunoff ? MONITORING_REFRESH_MS.runoffResults / 1000 : MONITORING_REFRESH_MS.statusAndParticipation / 1000} />
       </div>}
       <div className="flex items-center gap-2"><h2 className="text-lg font-bold">Results</h2><HelpTip label="Results and outcome">While voting remains open, leaders are provisional. A tie at the available-seat cutoff does not produce a winner; assigned election managers can record a permitted resolution or run a separate runoff, then publish that position’s outcome.</HelpTip></div>
-      {resolutions.some((resolution) => resolution.resolutionMethod === 'runoff') && <p className="rounded-lg border border-indigo-200 bg-indigo-50 p-3 text-sm text-indigo-950">The totals below are from the original election. Runoff round totals are listed separately under Tie resolution.</p>}
-      <ResultsView results={res.results} published={election.status === 'published'} />
+      <ResultsVerificationStrip status={res.election.status} publishedAt={publishedAt} timezone={res.election.timezone} hash={hash} runoffCount={runoffs.length} />
+      <ResultsView results={res.results} runoffs={runoffs} published={election.status === 'published'} />
       <TieManagement election={election} results={res.results} resolutions={resolutions} rounds={rounds} />
       <ExportResults electionId={id} />
-      <ResultsImageExport title={res.election.title} results={res.results} hash={resultsPayloadHash(id, res.results)} orgName={res.election.brandingOrgName} />
+      <ResultsImageExport title={res.election.title} results={res.results} runoffs={runoffs} hash={hash} status={res.election.status} publishedAt={publishedAt} timezone={res.election.timezone} orgName={res.election.brandingOrgName} />
     </div>
   );
 }

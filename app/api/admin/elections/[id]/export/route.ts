@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { logAudit } from '@/lib/audit';
 import { electionFor, getAdminUser } from '@/lib/authz';
 import { loadResultsForViewer, resultsToCsv, sha256Hex } from '@/lib/results';
+import { loadPublishedRunoffResults } from '@/lib/runoff-results';
 import { errorPayload } from '@/lib/errors/catalogue';
 import { unexpectedApiError } from '@/lib/errors/api';
 
@@ -19,7 +20,8 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   const res = await loadResultsForViewer(id, 'admin');
   if (!res.ok) return NextResponse.json(errorPayload('RES_NOT_AVAILABLE'), { status: res.status, headers: { 'Cache-Control': 'no-store' } });
 
-  const csv = resultsToCsv(res.election, res.results);
+  const publishedRunoffs = await loadPublishedRunoffResults(id);
+  const csv = resultsToCsv(res.election, res.results, publishedRunoffs);
   const hash = sha256Hex(csv);
   await logAudit({ actor: user.email, action: 'results.export', electionId: id, meta: { sha256: hash } });
 

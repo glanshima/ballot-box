@@ -30,13 +30,17 @@ export function ActionForm({ action, children, className, submitLabel, submitCla
   const [resetKey, setResetKey] = useState(0);
   const [dismissed, setDismissed] = useState(false);
   const [pendingFd, setPendingFd] = useState<FormData | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
   const confirmBtnRef = useRef<HTMLButtonElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
   const dialogTitleId = useId();
 
   useEffect(() => {
     setDismissed(false);
-    if (resetOnSuccess && state?.ok) setResetKey((k) => k + 1);
+    if (state?.ok) {
+      window.dispatchEvent(new CustomEvent('ballotbox:form-saved', { detail: { form: formRef.current } }));
+      if (resetOnSuccess) setResetKey((k) => k + 1);
+    }
   }, [state, resetOnSuccess]);
 
   useEffect(() => {
@@ -71,6 +75,7 @@ export function ActionForm({ action, children, className, submitLabel, submitCla
   return (
     <>
       <form
+        ref={formRef}
         className={className}
         onSubmit={(e) => {
           e.preventDefault();

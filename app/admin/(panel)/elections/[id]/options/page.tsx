@@ -8,6 +8,7 @@ import { getOptions } from '@/lib/db/queries';
 import type { Election, Option } from '@/lib/db/schema';
 import { HelpTip } from '@/components/HelpTip';
 import { CopyButton } from '@/components/CopyButton';
+import { redirectDraftElection } from '@/lib/election-setup-redirect';
 
 export const metadata = { title: 'Options' };
 
@@ -78,6 +79,7 @@ function OptionFields({ election, option }: { election: Election; option?: Optio
 export default async function OptionsTab({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { election } = await requireElectionPage(id);
+  redirectDraftElection(election.status, id, 2);
   const list = await getOptions(id);
   const locked = election.status !== 'draft';
   const publicPdfPath = `/api/election/${id}/options-pdf`;

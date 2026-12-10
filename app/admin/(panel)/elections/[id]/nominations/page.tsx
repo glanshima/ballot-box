@@ -13,6 +13,7 @@ import { nominationAttachments, nominations, nominees, nominators, type Election
 import { appUrl } from '@/lib/env';
 import { HelpTip } from '@/components/HelpTip';
 import { nominationLinkAvailability, nominationLinkUnavailableMessage } from '@/lib/public-link-state';
+import { redirectDraftElection } from '@/lib/election-setup-redirect';
 import {
   canApproveConsent,
   canRejectNominee,
@@ -277,6 +278,7 @@ function MemberNominations({
 export default async function NominationsTab({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { user, election } = await requireElectionPage(id);
+  redirectDraftElection(election.status, id, 2);
   const db = getDb();
   const draft = election.status === 'draft';
 

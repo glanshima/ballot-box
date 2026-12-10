@@ -12,6 +12,7 @@ import { appUrl } from '@/lib/env';
 import { HelpTip } from '@/components/HelpTip';
 import { countsTowardCap, type SuggestionStatus } from '@/lib/suggestions';
 import { nominationLinkAvailability, nominationLinkUnavailableMessage } from '@/lib/public-link-state';
+import { redirectDraftElection } from '@/lib/election-setup-redirect';
 
 export const metadata = { title: 'Suggestions' };
 
@@ -83,6 +84,7 @@ function SuggestionCard({ electionId, suggestion, draft }: { electionId: string;
 export default async function SuggestionsTab({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { election } = await requireElectionPage(id);
+  redirectDraftElection(election.status, id, 2);
   const draft = election.status === 'draft';
   const suggestUrl = `${appUrl()}/nominate/${id}`;
   const suggestionLinkState = nominationLinkAvailability(election);
