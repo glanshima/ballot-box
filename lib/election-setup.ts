@@ -10,6 +10,8 @@ export type DraftStepSummary = {
   shortLabel: string;
   status: ReadinessState;
   detail: string;
+  statusCopy: string;
+  tooltip: string;
 };
 
 export type ChecklistItem = {
@@ -181,17 +183,45 @@ export function buildDraftReadiness(args: {
       : 'Ready to launch';
 
   const steps: DraftStepSummary[] = [
-    { step: 1, label: 'Basics & Schedule', shortLabel: 'Basics', status: step1Status, detail: step1Detail },
+    {
+      step: 1, label: 'Basics & Schedule', shortLabel: 'Basics', status: step1Status, detail: step1Detail,
+      statusCopy: isCandidate
+        ? step1Status === 'complete'
+          ? `${election.nominationPositions.length} positions set`
+          : !positionsConfigured ? 'Needs positions' : 'Needs schedule'
+        : scheduleValid && titleValid ? 'Ready' : 'Needs setup',
+      tooltip: 'Select at least one position, set seat counts, and set the election start and end voting window.',
+    },
     {
       step: 2,
       label: isCandidate ? 'Candidates & Nominations' : 'Options & Suggestions',
       shortLabel: isCandidate ? 'Candidates' : 'Options',
       status: step2Status,
       detail: step2Detail,
+      statusCopy: `${options.length} ${isCandidate ? 'candidates' : 'options'}`,
+      tooltip: isCandidate
+        ? 'Add at least one candidate or nominee to each configured position.'
+        : 'Add at least two ballot options before launching the poll.',
     },
-    { step: 3, label: 'Voters & Eligibility', shortLabel: 'Voters', status: step3Status, detail: step3Detail },
-    { step: 4, label: 'Delivery & Branding', shortLabel: 'Delivery', status: step4Status, detail: step4Detail },
-    { step: 5, label: 'Review & Launch', shortLabel: 'Review', status: step5Status, detail: step5Detail },
+    {
+      step: 3, label: 'Voters & Eligibility', shortLabel: 'Voters', status: step3Status, detail: step3Detail,
+      statusCopy: `${voterCount} voters`,
+      tooltip: 'Upload or select eligible voters and configure membership ID or phone verification rules.',
+    },
+    {
+      step: 4, label: 'Delivery & Branding', shortLabel: 'Delivery', status: step4Status, detail: step4Detail,
+      statusCopy: step4Attention ? 'Needs setup' : 'Configured ✓',
+      tooltip: step4Attention
+        ? 'Configure voting channels, access controls, and ballot branding.'
+        : 'Voting channels, access controls, and ballot branding are configured.',
+    },
+    {
+      step: 5, label: 'Review & Launch', shortLabel: 'Review', status: step5Status, detail: step5Detail,
+      statusCopy: launchReady ? 'Ready to launch' : `${problems.length} blockers`,
+      tooltip: launchReady
+        ? 'All checks passed. Ready to publish and launch the election.'
+        : `Launch blockers: ${problems.join('; ')}.`,
+    },
   ];
 
   const checklist: ChecklistItem[] = [

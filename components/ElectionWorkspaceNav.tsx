@@ -6,15 +6,8 @@ import { useEffect, useRef, useState } from 'react';
 import {
   parseDraftStep,
   type DraftStepSummary,
-  type ReadinessState,
   type WorkspaceTab,
 } from '@/lib/election-setup';
-
-const STATUS_STYLE: Record<ReadinessState, { pill: string; icon: string; label: string }> = {
-  complete: { pill: 'bg-stamp-soft text-stamp-ink', icon: '✓', label: 'Complete' },
-  attention: { pill: 'bg-amber-100 text-amber-950', icon: '!', label: 'Needs attention' },
-  blocked: { pill: 'bg-red-100 text-red-900', icon: '!', label: 'Incomplete' },
-};
 
 export function ElectionWorkspaceNav({
   base,
@@ -92,42 +85,36 @@ export function ElectionWorkspaceNav({
           )}
         </div>
 
-        <nav aria-label="Draft setup steps">
-          <ol className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+        <nav aria-label="Election setup steps" className="rounded-xl border border-slate-200 bg-white p-1.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <ol className="flex snap-x snap-mandatory gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:grid lg:grid-cols-5 lg:overflow-visible">
             {draftSteps.map((item) => {
               const current = pathname === base && activeStep === item.step;
-              const badge = STATUS_STYLE[item.status];
+              const complete = item.status === 'complete';
+              const tipId = `draft-step-tip-${item.step}`;
               return (
-                <li key={item.step} className={item.step === 5 ? 'col-span-2 sm:col-span-1' : ''}>
+                <li key={item.step} className="group relative min-w-[185px] snap-start lg:min-w-0">
                   <Link
                     href={`${base}?step=${item.step}`}
                     aria-current={current ? 'step' : undefined}
-                    className={`flex h-full flex-col justify-between rounded-control border p-2.5 text-left transition ${
+                    aria-describedby={tipId}
+                    className={`flex h-full min-h-[54px] items-center gap-2.5 rounded-lg border-[1.5px] px-3 py-2.5 text-left transition ${
                       current
-                        ? 'border-indigo-700 bg-indigo-50/80 ring-1 ring-indigo-700'
-                        : 'border-slate-200 bg-white hover:border-indigo-300'
+                        ? 'border-blue-600 bg-blue-50'
+                        : 'border-transparent bg-transparent hover:bg-slate-50'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span
-                        className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
-                          current ? 'bg-indigo-700 text-white' : badge.pill
-                        }`}
-                        title={badge.label}
-                      >
-                        {item.status === 'complete' && !current ? '✓' : item.step}
-                      </span>
-                      <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${badge.pill}`}>
-                        {badge.label}
-                      </span>
-                    </div>
-                    <div className="mt-2">
-                      <p className={`text-xs font-bold sm:text-sm ${current ? 'text-indigo-950' : 'text-slate-900'}`}>
-                        {item.label}
-                      </p>
-                      <p className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-slate-600">{item.detail}</p>
-                    </div>
+                    <span className={`inline-flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-full text-xs ${current ? 'bg-blue-700 font-bold text-white' : complete ? 'bg-green-100 font-bold text-green-700' : 'bg-slate-100 font-semibold text-slate-500'}`}>
+                      {complete && !current ? '✓' : item.step}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className={`block truncate whitespace-nowrap text-[13px] font-semibold ${current ? 'text-blue-900' : 'text-slate-900'}`}>{item.step === 1 || item.step === 5 ? item.label : item.shortLabel}</span>
+                      <span className={`block truncate whitespace-nowrap text-[11.5px] font-medium ${current ? 'text-blue-600' : complete ? 'text-green-700' : 'text-slate-500'}`}>{item.statusCopy}</span>
+                    </span>
                   </Link>
+                  <span id={tipId} role="tooltip" className="pointer-events-none absolute left-1/2 top-[calc(100%+8px)] z-40 hidden w-60 -translate-x-1/2 rounded-lg bg-slate-900 px-2.5 py-2 text-[11.5px] leading-[1.45] text-slate-50 shadow-[0_10px_15px_-3px_rgba(15,23,42,0.2)] group-hover:block group-focus-within:block">
+                    <span aria-hidden="true" className="absolute -top-1 left-1/2 h-2 w-2 -translate-x-1/2 rotate-45 bg-slate-900" />
+                    {item.tooltip}
+                  </span>
                 </li>
               );
             })}
