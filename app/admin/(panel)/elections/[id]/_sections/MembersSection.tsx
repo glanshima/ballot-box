@@ -140,13 +140,13 @@ export async function MembersSection({
       </div>
 
       {memberTabs.length > 0 && (
-        <nav aria-label="Member register sections" className="tab-scroll border-b border-slate-200">
+        <nav aria-label="Member register sections" className="membership-section-tabs grid grid-cols-2 gap-2 border-b border-slate-200 lg:flex lg:flex-wrap lg:gap-0">
           {memberTabs.map((tab) => (
             <a
               key={tab.id}
               href={tabHref(tab.id)}
               aria-current={section === tab.id ? 'page' : undefined}
-              className="tab"
+              className={`tab membership-section-tab min-w-0 text-center whitespace-normal ${tab.id === 'rules' ? 'col-span-2 lg:col-span-1' : ''}`}
             >
               {tab.label}
             </a>
