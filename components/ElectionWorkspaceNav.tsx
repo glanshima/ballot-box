@@ -25,6 +25,8 @@ export function ElectionWorkspaceNav({
   const pathname = usePathname();
   const params = useSearchParams();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [hoveredStep, setHoveredStep] = useState<number | null>(null);
+  const [focusedStep, setFocusedStep] = useState<number | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -91,8 +93,20 @@ export function ElectionWorkspaceNav({
               const current = pathname === base && activeStep === item.step;
               const complete = item.status === 'complete';
               const tipId = `draft-step-tip-${item.step}`;
+              const showTooltip = hoveredStep !== null
+                ? hoveredStep === item.step
+                : focusedStep === item.step;
               return (
-                <li key={item.step} className="group relative min-w-[185px] snap-start lg:min-w-0">
+                <li
+                  key={item.step}
+                  className="relative min-w-[185px] snap-start lg:min-w-0"
+                  onMouseEnter={() => setHoveredStep(item.step)}
+                  onMouseLeave={() => setHoveredStep(null)}
+                  onFocusCapture={(event) => {
+                    setFocusedStep(event.target instanceof HTMLElement && event.target.matches(':focus-visible') ? item.step : null);
+                  }}
+                  onBlurCapture={() => setFocusedStep(null)}
+                >
                   <Link
                     href={`${base}?step=${item.step}`}
                     aria-current={current ? 'step' : undefined}
@@ -111,7 +125,7 @@ export function ElectionWorkspaceNav({
                       <span className={`block truncate whitespace-nowrap text-[11.5px] font-medium ${current ? 'text-blue-600' : complete ? 'text-green-700' : 'text-slate-500'}`}>{item.statusCopy}</span>
                     </span>
                   </Link>
-                  <span id={tipId} role="tooltip" className="pointer-events-none absolute left-1/2 top-[calc(100%+8px)] z-40 hidden w-60 -translate-x-1/2 rounded-lg bg-slate-900 px-2.5 py-2 text-[11.5px] leading-[1.45] text-slate-50 shadow-[0_10px_15px_-3px_rgba(15,23,42,0.2)] group-hover:block group-focus-within:block">
+                  <span id={tipId} role="tooltip" className={`pointer-events-none absolute left-1/2 top-[calc(100%+8px)] z-40 w-60 -translate-x-1/2 rounded-lg bg-slate-900 px-2.5 py-2 text-[11.5px] leading-[1.45] text-slate-50 shadow-[0_10px_15px_-3px_rgba(15,23,42,0.2)] ${showTooltip ? 'block' : 'hidden'}`}>
                     <span aria-hidden="true" className="absolute -top-1 left-1/2 h-2 w-2 -translate-x-1/2 rotate-45 bg-slate-900" />
                     {item.tooltip}
                   </span>
