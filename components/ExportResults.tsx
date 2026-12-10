@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { CopyButton } from './CopyButton';
 import { HelpTip } from './HelpTip';
 /** Downloads the results CSV and shows the SHA-256 the server computed over those exact bytes. */
-export function ExportResults({ electionId }: { electionId: string }) {
+export function ExportResults({ electionId, layout }: { electionId: string; layout: 'photos' | 'compact' }) {
   const [hash, setHash] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -40,7 +40,7 @@ export function ExportResults({ electionId }: { electionId: string }) {
         <button type="button" className="btn btn-secondary" onClick={run} disabled={busy}>
           {busy ? 'Exporting…' : 'Download CSV'}
         </button>
-        <a className="btn btn-secondary" href={`/api/admin/elections/${electionId}/results-pdf`}>
+        <a className="btn btn-secondary" href={`/api/admin/elections/${electionId}/results-pdf?layout=${layout}`}>
           Download PDF
         </a>
       </div>
