@@ -188,28 +188,28 @@ export function buildDraftReadiness(args: {
       statusCopy: isCandidate
         ? step1Status === 'complete'
           ? `${election.nominationPositions.length} positions set`
-          : !positionsConfigured ? 'Needs positions' : 'Needs schedule'
+          : 'Needs positions'
         : scheduleValid && titleValid ? 'Ready' : 'Needs setup',
-      tooltip: 'Select at least one position, set seat counts, and set the election start and end voting window.',
+      tooltip: 'Select at least one position, seat count, and set the voting window.',
     },
     {
       step: 2,
-      label: isCandidate ? 'Candidates & Nominations' : 'Options & Suggestions',
-      shortLabel: isCandidate ? 'Candidates' : 'Options',
+      label: 'Candidates',
+      shortLabel: 'Candidates',
       status: step2Status,
       detail: step2Detail,
-      statusCopy: `${options.length} ${isCandidate ? 'candidates' : 'options'}`,
+      statusCopy: isCandidate ? (step2Status === 'complete' ? `${options.length} candidates` : `${options.length} candidates`) : `${options.length} options`,
       tooltip: isCandidate
         ? 'Add at least one candidate or nominee to each configured position.'
         : 'Add at least two ballot options before launching the poll.',
     },
     {
-      step: 3, label: 'Voters & Eligibility', shortLabel: 'Voters', status: step3Status, detail: step3Detail,
+      step: 3, label: 'Voters', shortLabel: 'Voters', status: step3Status, detail: step3Detail,
       statusCopy: `${voterCount} voters`,
-      tooltip: 'Upload or select eligible voters and configure membership ID or phone verification rules.',
+      tooltip: 'Add eligible voters and configure membership ID / phone verification rules.',
     },
     {
-      step: 4, label: 'Delivery & Branding', shortLabel: 'Delivery', status: step4Status, detail: step4Detail,
+      step: 4, label: 'Delivery', shortLabel: 'Delivery', status: step4Status, detail: step4Detail,
       statusCopy: step4Attention ? 'Needs setup' : 'Configured ✓',
       tooltip: step4Attention
         ? 'Configure voting channels, access controls, and ballot branding.'
@@ -219,8 +219,13 @@ export function buildDraftReadiness(args: {
       step: 5, label: 'Review & Launch', shortLabel: 'Review', status: step5Status, detail: step5Detail,
       statusCopy: launchReady ? 'Ready to launch' : `${problems.length} blockers`,
       tooltip: launchReady
-        ? 'All checks passed. Ready to publish and launch the election.'
-        : `Launch blockers: ${problems.join('; ')}.`,
+        ? 'All checks passed. Ready to launch.'
+        : `Launch blockers: ${[
+            step1Status !== 'complete' ? 'Basics & Schedule' : null,
+            step2Status !== 'complete' ? 'Candidates' : null,
+            step3Status !== 'complete' ? 'Voters' : null,
+            step4Status !== 'complete' ? 'Delivery' : null,
+          ].filter(Boolean).join(', ')}.`,
     },
   ];
 
