@@ -198,7 +198,7 @@ export function buildDraftReadiness(args: {
       shortLabel: 'Candidates',
       status: step2Status,
       detail: step2Detail,
-      statusCopy: isCandidate ? (step2Status === 'complete' ? `${options.length} candidates` : `${options.length} candidates`) : `${options.length} options`,
+      statusCopy: isCandidate ? `${options.length} candidates` : `${options.length} options`,
       tooltip: isCandidate
         ? 'Add at least one candidate or nominee to each configured position.'
         : 'Add at least two ballot options before launching the poll.',
