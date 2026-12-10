@@ -56,6 +56,7 @@ export default async function PublicResults({ params, searchParams }: { params: 
           publishedAt={publishedAt}
           timezone={res.election.timezone}
           orgName={res.election.brandingOrgName}
+          layout="photos"
         />
       </div>
     </main>
