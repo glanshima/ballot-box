@@ -11,9 +11,27 @@ import { loadPdfBranding } from '@/lib/pdf-branding';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
+async function loadCandidateImage(url: string): Promise<{ bytes: Uint8Array; contentType: 'image/png' | 'image/jpeg' } | null> {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return null;
+    const response = await fetch(parsed, { signal: AbortSignal.timeout(5000), redirect: 'error', cache: 'no-store' });
+    if (!response.ok) return null;
+    const contentType = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
+    if (contentType !== 'image/png' && contentType !== 'image/jpeg') return null;
+    const declaredLength = Number(response.headers.get('content-length') ?? 0);
+    if (declaredLength > 2 * 1024 * 1024) return null;
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength === 0 || bytes.byteLength > 2 * 1024 * 1024) return null;
+    return { bytes, contentType };
+  } catch { return null; }
+}
+
 /** Results PDF with turnout, tallies, reconciliation and the results payload hash. */
-export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
+  const requestedLayout = new URL(req.url).searchParams.get('layout');
+  const layout = requestedLayout === 'compact' ? 'compact' : 'photos';
   const user = await getAdminUser();
   if (!user) return NextResponse.json({ error: 'Unauthorised' }, { status: 401 });
   const election = await electionFor(user, id);
@@ -29,6 +47,16 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   const exportedAt = new Date();
   const [runoffs, publishedAt] = await Promise.all([loadPublishedRunoffResults(id), loadResultsPublishedAt(id)]);
   const hash = resultsPayloadHash(id, res.results, runoffs);
+  const candidateImages: Record<string, { bytes: Uint8Array; contentType: 'image/png' | 'image/jpeg' }> = {};
+  if (layout === 'photos') {
+    const candidates = [...res.results.positions.flatMap((position) => position.options), ...runoffs.flatMap((runoff) => runoff.rounds.flatMap((round) => round.candidates))];
+    const unique = [...new Map(candidates.filter((candidate) => !!candidate.imageUrl).map((candidate) => [candidate.optionId, candidate])).values()];
+    await Promise.all(unique.map(async (candidate) => {
+      if (!candidate.imageUrl) return;
+      const image = await loadCandidateImage(candidate.imageUrl);
+      if (image) candidateImages[candidate.optionId] = image;
+    }));
+  }
   const pdf = await buildResultsPdf({
     electionId: id,
     title: res.election.title,
@@ -40,6 +68,8 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     exportedBy: user.email,
     exportedAt,
     branding: await loadPdfBranding(res.election),
+    layout,
+    candidateImages,
   });
   await logAudit({
     actor: user.email,
@@ -51,7 +81,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   return new NextResponse(pdfResponseBody(pdf), {
     headers: {
       'Content-Type': 'application/pdf',
-      'Content-Disposition': `attachment; filename="results-${id}.pdf"`,
+      'Content-Disposition': `attachment; filename="results-${id}-${layout}.pdf"`,
       'X-Content-SHA256': hash,
       'Cache-Control': 'private, no-store',
     },
