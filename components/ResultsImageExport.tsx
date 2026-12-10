@@ -335,7 +335,7 @@ export function ResultsImageExport({
       const canvas = document.createElement('canvas');
       const photos = new Map<string, HTMLImageElement>();
       if (layout === 'photos') {
-        const photoOptions = results.positions.flatMap(position => position.options).concat(runoffs.flatMap(runoff => runoff.rounds.flatMap(round => round.candidates))).filter(option => 'imageUrl' in option && !!option.imageUrl);
+        const photoOptions = [...results.positions.flatMap(position => position.options), ...runoffs.flatMap(runoff => runoff.rounds.flatMap(round => round.candidates))].filter(option => !!option.imageUrl);
         await Promise.all(photoOptions.map(async option => { if (!('imageUrl' in option) || !option.imageUrl) return; try { const img = new Image(); img.crossOrigin = 'anonymous'; img.src = option.imageUrl; await new Promise<void>((resolve,reject)=>{ img.onload=()=>resolve(); img.onerror=()=>reject(new Error('photo unavailable')); }); photos.set(option.optionId,img); } catch { /* initials fallback */ } }));
       }
       render(canvas, { title, results, runoffs, hash, status, publishedAt, timezone, orgName, layout, photos });
