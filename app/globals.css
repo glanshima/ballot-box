@@ -128,3 +128,11 @@ details[open] > :not(summary) { animation: disclosure-enter 160ms ease-out both;
   .login-submit { height: 3.125rem; margin-top: 0.75rem; }
   .login-note { margin-top: 0.75rem; padding-top: 0.625rem; }
 }
+
+
+/* Election setup step tooltips are desktop-only and require a true hover pointer. */
+.draft-step-tooltip { display: none; }
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
+  .draft-step-link:hover .draft-step-tooltip,
+  .draft-step-link:focus-visible .draft-step-tooltip { display: block; }
+}
