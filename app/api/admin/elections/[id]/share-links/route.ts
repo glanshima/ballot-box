@@ -23,21 +23,21 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       if (category === 'contestants') url = `${appUrl()}/election/${id}?view=contestants`;
       if (category === 'announcement') url = `${appUrl()}/election/${id}`;
       if (url) {
-        const orgName = election.brandingMode !== 'none' ? election.brandingOrgName?.trim() : '';
-        const contact = [
-          election.brandingOrgAddress?.trim(),
-          election.brandingOrgPhone?.trim(),
-          election.brandingOrgEmail?.trim(),
-          election.brandingOrgWebsite?.trim(),
-        ].filter(Boolean);
+        const brandingEnabled = election.brandingMode !== 'none';
+        const orgName = brandingEnabled ? election.brandingOrgName?.trim() : '';
+        const contact = brandingEnabled ? [
+          election.brandingOrgAddress?.trim() ? `Address: ${election.brandingOrgAddress.trim()}` : '',
+          election.brandingOrgPhone?.trim() ? `Phone: ${election.brandingOrgPhone.trim()}` : '',
+          election.brandingOrgEmail?.trim() ? `Email: ${election.brandingOrgEmail.trim()}` : '',
+          election.brandingOrgWebsite?.trim() ? `Website: ${election.brandingOrgWebsite.trim()}` : '',
+        ].filter(Boolean) : [];
         const message = [
           orgName || 'Ballot Box',
           election.title,
           election.description?.trim(),
           title,
-          contact.length ? '' : undefined,
           ...contact,
-        ].filter((line): line is string => !!line).join('\n');
+        ].filter((line): line is string => !!line).join('\\n');
         items.push({ category, title, url, message });
       }
     }
