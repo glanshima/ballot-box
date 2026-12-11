@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
+import type { CSSProperties } from 'react';
 import type { ElectionResults, PositionResult } from '@/lib/results';
 import { rankOptionResults } from '@/lib/result-presentation';
 import type { PublishedRunoffPosition, RunoffRoundPresentation } from '@/lib/runoff-results';
@@ -40,16 +41,16 @@ function CandidateRows({
   tiedAtCutoffIds?: string[];
 }) {
   const ranked = [...candidates].sort((a, b) => b.votes - a.votes || a.optionId.localeCompare(b.optionId));
-  return <ul className="space-y-2.5">
+  return <ul className="space-y-3">
     {ranked.map((candidate) => {
       const isWinner = winnerIds.includes(candidate.optionId) || candidate.isWinner === true;
       const isRunnerUp = !isWinner && candidate.optionId === runnerUpId;
-      return <li key={candidate.optionId} className={`rounded-xl border p-3.5 ${isWinner ? 'border-emerald-200 bg-emerald-50/65' : 'border-slate-200 bg-white'}`}>
-        <div className="flex min-w-0 items-center justify-between gap-3">
+      return <li key={candidate.optionId} className={`rounded-xl border p-4 sm:p-5 ${isWinner ? 'border-emerald-200 bg-emerald-50/65' : 'border-slate-200 bg-white'}`}>
+        <div className="flex min-w-0 items-start justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
             {candidate.imageUrl && <OptionAvatar label={candidate.label} imageUrl={candidate.imageUrl} size="sm" />}
-            <div className="min-w-0">
-              <span className="block truncate font-semibold capitalize text-slate-900">{candidate.label}</span>
+            <div className="min-w-0 flex-1">
+              <span className="block break-words font-semibold leading-snug capitalize text-slate-900">{candidate.label}</span>
               {isWinner && <WinnerBadge label={winnerLabel} />}
               {isRunnerUp && <span className="mt-1 inline-flex min-h-6 items-center rounded-full bg-slate-100 px-2.5 text-xs font-semibold text-slate-700">Runner-up</span>}
               {!isWinner && !isRunnerUp && tiedAtCutoffIds.includes(candidate.optionId) && <span className="mt-1 inline-flex min-h-6 items-center rounded-full bg-amber-100 px-2.5 text-xs font-semibold text-amber-950">Tied at seat cutoff</span>}
@@ -60,8 +61,8 @@ function CandidateRows({
             <span className="ml-1.5 text-xs text-slate-600">({candidate.votes})</span>
           </div>
         </div>
-        <div className="mt-2.5 h-2.5 w-full overflow-hidden rounded-full bg-slate-100" role="img" aria-label={`${candidate.label}: ${candidate.percent} percent (${candidate.votes} votes)`}>
-          <div className={`h-full rounded-full ${isWinner ? 'bg-emerald-600' : 'bg-blue-600'}`} style={{ width: `${Math.max(0, Math.min(100, candidate.percent))}%` }} />
+        <div className="results-progress-track mt-3 h-2.5 w-full overflow-hidden rounded-full bg-slate-100" role="img" aria-label={`${candidate.label}: ${candidate.percent} percent (${candidate.votes} votes)`}>
+          <div className={`results-progress-fill h-full rounded-full ${isWinner ? 'bg-emerald-600' : 'bg-blue-600'}`} style={{ '--results-progress': `${Math.max(0, Math.min(100, candidate.percent))}%` } as CSSProperties} />
         </div>
       </li>;
     })}
@@ -76,7 +77,7 @@ function RoundBreakdown({ round, label, winnerIds = [] }: { round: RunoffRoundPr
     </div>
     <div className="mt-2 space-y-1.5">
       {round.candidates.map((candidate) => <div key={candidate.optionId} className="flex justify-between gap-3 text-sm">
-        <span className="min-w-0 truncate capitalize">{candidate.label}{winnerIds.includes(candidate.optionId) ? ' · Winner' : ''}</span>
+        <span className="min-w-0 flex-1 break-words capitalize leading-snug">{candidate.label}{winnerIds.includes(candidate.optionId) ? ' · Winner' : ''}</span>
         <span className="shrink-0 tabular-nums">{candidate.percent}% ({candidate.votes})</span>
       </div>)}
     </div>
@@ -92,7 +93,7 @@ function roundOneLabel(position: PositionResult) {
 function RoundOneBreakdown({ position, runoff }: { position: PositionResult; runoff: PublishedRunoffPosition }) {
  const [open,setOpen]=useState(false); const panelId=useId(); const ranked=rankOptions(position.options); const max=ranked[0]?.votes??0; const topTie=max>0&&ranked.filter(o=>o.votes===max).length>1; const cutoff=ranked[Math.min(position.seats??1,ranked.length)-1]?.votes??0; const cutoffIds=position.tie&&cutoff>0?ranked.filter(o=>o.votes===cutoff).map(o=>o.optionId):[];
  return <section className="mt-3"><button type="button" className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-left text-sm font-semibold text-slate-800 transition-colors hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600" aria-expanded={open} aria-controls={panelId} onClick={()=>setOpen(v=>!v)}><span>{open?'Hide':'View'} Round 1 Breakdown <span className="font-medium text-slate-500">({roundOneLabel(position)})</span></span><svg className={`h-4 w-4 shrink-0 transition-transform duration-300 ease-out ${open?'rotate-180':''}`} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m5 7.5 5 5 5-5" strokeLinecap="round" strokeLinejoin="round"/></svg></button>
- <div id={panelId} className={`round-one-accordion ${open?'is-open':''}`} aria-hidden={!open} inert={!open}><div className="round-one-accordion-inner"><div className="mt-2 rounded-2xl border border-slate-200/80 bg-slate-50/90 p-3.5" aria-label="Original election Round 1 breakdown"><div className="flex flex-wrap items-baseline justify-between gap-1"><h3 className="text-sm font-semibold text-slate-900">Round 1</h3><p className="text-xs text-slate-600">{position.totalBallots} ballot{position.totalBallots===1?'':'s'}</p></div><div className="mt-3 space-y-3">{ranked.map(o=>{const tiedFirst=topTie&&o.votes===max;const tiedCutoff=cutoffIds.includes(o.optionId);const eliminated=o.votes<cutoff;const status=tiedFirst?'Tied 1st':tiedCutoff?'Tied at cutoff':eliminated?'Eliminated':o.isWinner?'Winner (Round 1)':'';return <div key={o.optionId}><div className="flex items-center justify-between gap-3 text-sm"><span className="min-w-0 truncate font-medium capitalize text-slate-800">{o.label}</span><span className="shrink-0 tabular-nums text-slate-700">{o.percent}% ({o.votes})</span></div>{status&&<span className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${tiedFirst||tiedCutoff?'bg-amber-100 text-amber-900':o.isWinner?'bg-emerald-100 text-emerald-800':'bg-slate-200 text-slate-700'}`}>{status}</span>}<div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-200"><div className="h-full rounded-full bg-blue-600 transition-[width] duration-500 ease-out" style={{width:open?`${Math.max(0,Math.min(100,o.percent))}%`:'0%'}}/></div></div>})}</div><AbstentionLine abstentions={position.abstentions} totalBallots={position.totalBallots} compact /></div>{runoff.rounds.slice(0,-1).map(round=><RoundBreakdown key={round.roundNumber} round={round} label={`Earlier Runoff ${round.roundNumber}`}/>)}</div></div></section>;
+ <div id={panelId} className={`round-one-accordion ${open?'is-open':''}`} aria-hidden={!open} inert={!open}><div className="round-one-accordion-inner"><div className="mt-2 rounded-2xl border border-slate-200/80 bg-slate-50/90 p-3.5" aria-label="Original election Round 1 breakdown"><div className="flex flex-wrap items-baseline justify-between gap-1"><h3 className="text-sm font-semibold text-slate-900">Round 1</h3><p className="text-xs text-slate-600">{position.totalBallots} ballot{position.totalBallots===1?'':'s'}</p></div><div className="mt-3 space-y-3">{ranked.map(o=>{const tiedFirst=topTie&&o.votes===max;const tiedCutoff=cutoffIds.includes(o.optionId);const eliminated=o.votes<cutoff;const status=tiedFirst?'Tied 1st':tiedCutoff?'Tied at cutoff':eliminated?'Eliminated':o.isWinner?'Winner (Round 1)':'';return <div key={o.optionId}><div className="flex items-center justify-between gap-3 text-sm"><span className="min-w-0 truncate font-medium capitalize text-slate-800">{o.label}</span><span className="shrink-0 tabular-nums text-slate-700">{o.percent}% ({o.votes})</span></div>{status&&<span className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${tiedFirst||tiedCutoff?'bg-amber-100 text-amber-900':o.isWinner?'bg-emerald-100 text-emerald-800':'bg-slate-200 text-slate-700'}`}>{status}</span>}<div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-200"><div className="results-progress-fill h-full rounded-full bg-blue-600" style={{ '--results-progress': `${Math.max(0,Math.min(100,o.percent))}%` } as CSSProperties}/></div></div>})}</div><AbstentionLine abstentions={position.abstentions} totalBallots={position.totalBallots} compact /></div>{runoff.rounds.slice(0,-1).map(round=><RoundBreakdown key={round.roundNumber} round={round} label={`Earlier Runoff ${round.roundNumber}`}/>)}</div></div></section>;
 }
 
 /** Responsive, round-separated results shared by admin and public viewers. */
@@ -109,17 +110,28 @@ export function ResultsView({
 }) {
   const { turnout, positions } = results;
   const runoffByPosition = new Map(runoffs.map((runoff) => [runoff.position, runoff]));
-  return <div className="space-y-5">
+  const resultsRootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const root = resultsRootRef.current;
+    if (!root || typeof IntersectionObserver === 'undefined') return;
+    const sections = root.querySelectorAll<HTMLElement>('.results-race');
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) (entry.target as HTMLElement).dataset.inView = entry.isIntersecting ? 'true' : 'false';
+    }, { threshold: 0 });
+    sections.forEach((section) => observer.observe(section));
+    return () => observer.disconnect();
+  }, [positions.length]);
+  return <div ref={resultsRootRef} className="space-y-5">
     <div className="grid min-w-0 grid-cols-3 gap-2 sm:gap-3" aria-label="Election summary">
-      <div className="card min-w-0 !p-3 sm:!p-4">
+      <div className="card min-w-0 !p-3.5 sm:!p-4">
         <p className="truncate text-[10px] font-semibold uppercase tracking-wide text-slate-500 sm:text-xs">Turnout Rate</p>
         <p className="mt-1 truncate text-xl font-bold text-indigo-700 tabular-nums sm:text-3xl">{turnout.percent}%</p>
       </div>
-      <div className="card min-w-0 !p-3 sm:!p-4">
+      <div className="card min-w-0 !p-3.5 sm:!p-4">
         <p className="truncate text-[10px] font-semibold uppercase tracking-wide text-slate-500 sm:text-xs">Ballots Cast</p>
         <p className="mt-1 truncate text-xl font-bold text-slate-900 tabular-nums sm:text-3xl">{turnout.voted.toLocaleString('en-NG')}</p>
       </div>
-      <div className="card min-w-0 !p-3 sm:!p-4">
+      <div className="card min-w-0 !p-3.5 sm:!p-4">
         <p className="truncate text-[10px] font-semibold uppercase tracking-wide text-slate-500 sm:text-xs">Eligible Voters</p>
         <p className="mt-1 truncate text-xl font-bold text-slate-900 tabular-nums sm:text-3xl">{turnout.total.toLocaleString('en-NG')}</p>
       </div>
@@ -147,9 +159,9 @@ export function ResultsView({
       const tiedAtCutoffIds = position.tie && cutoff > 0 ? position.options.filter((option) => option.votes === cutoff).map((option) => option.optionId) : [];
       const hasRunoffOutcome = hasDecidingRunoff && position.resolution?.method === 'runoff';
 
-      return <section key={position.position ?? 'poll'} className="card" aria-labelledby={`results-position-${index}`}>
+      return <section key={position.position ?? 'poll'} className="card results-race" data-in-view="false" aria-labelledby={`results-position-${index}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-          <h2 id={`results-position-${index}`} className="text-lg font-bold text-slate-900">{position.position ?? 'Results'}</h2>
+          <h2 id={`results-position-${index}`} className="text-lg font-bold leading-snug text-slate-900">{position.position ?? 'Results'}</h2>
           <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500 tabular-nums"><span>{seats} {seats===1?'seat':'seats'} · {hasDecidingRunoff?`${decidingRound!.totalBallots} runoff ballot${decidingRound!.totalBallots===1?'':'s'}`:`${position.totalBallots} ballot${position.totalBallots===1?'':'s'}`}</span>{hasRunoffOutcome&&<RunoffInfoPopover round={decidingRound!} tieSummary={rankOptions(position.options).map(o=>o.votes).join('–')}/>}</div>
         </div>
 
@@ -179,7 +191,7 @@ export function ResultsView({
       </section>;
     })}
 
-    <p className="px-1 text-xs leading-relaxed text-slate-600">
+    <p className="px-1 pt-1 text-xs leading-relaxed text-slate-600">
       Candidate percentages use ballots cast for that position and round as the denominator, including abstentions. Runoff percentages use only ballots cast in that runoff round; they are never combined with Round 1 ballots.
     </p>
   </div>;
