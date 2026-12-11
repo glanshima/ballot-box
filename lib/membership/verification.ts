@@ -9,7 +9,7 @@ import { channelBudget, otpReservePct, recordSent, sentToday } from '@/lib/messa
 import { remainingBudget } from '@/lib/messaging/channels';
 import type { MembershipParticipant } from './session';
 import { getEnv } from '@/lib/env';
-import { renderElectionEmailBranding } from '@/lib/email-branding';
+import { renderElectionEmailShell } from '@/lib/email-branding';
 
 export type MembershipMethod = 'email' | 'phone' | 'membership_number';
 export type VerificationIdentity = { record: typeof membershipRecords.$inferSelect; target: string; channel: 'email' | 'sms' };
@@ -80,9 +80,10 @@ export async function startMembershipOtp(args: {
   });
   const sent = await sendMessage(identity.channel, {
     to: identity.target,
+    fromName: election.brandingMode && election.brandingMode !== 'none' && election.brandingOrgName ? `${election.brandingOrgName.trim().slice(0, 70)} via Ballot Box` : undefined,
     subject: `Your verification code for ${election.title}`,
     text: `Your Ballot Box verification code is ${code}. It expires in 10 minutes. Do not share it.`,
-    html: `<div style="max-width:600px;margin:0 auto;padding:24px;font-family:Arial,sans-serif;color:#0f172a;">${renderElectionEmailBranding(election)}<p>Your Ballot Box verification code is <strong>${code}</strong>.</p><p>It expires in 10 minutes. Do not share it.</p></div>`,
+    html: identity.channel === 'email' ? renderElectionEmailShell(`<p>Your Ballot Box verification code is <strong>${code}</strong>.</p><p>It expires in 10 minutes. Do not share it.</p>`, election) : undefined,
     templateKey: 'otp',
   });
   if (!sent.ok) {
