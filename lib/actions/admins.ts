@@ -10,7 +10,7 @@ import { logAudit } from '@/lib/audit';
 import { hasOrganisationPermission, requireAdminAction, requireOrganisationAction, requireSuperAction } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
 import { isUuid } from '@/lib/db/queries';
-import { adminOrganisationAssignments, admins } from '@/lib/db/schema';
+import { adminOrganisationAssignments, admins, organisations } from '@/lib/db/schema';
 import { appUrl } from '@/lib/env';
 import { issuePasswordToken, type PasswordTokenPurpose } from '@/lib/password-tokens';
 import { generateToken } from '@/lib/tokens';
@@ -72,12 +72,19 @@ export async function createElectionAccount(organisationId: string, role: 'elect
     }).onConflictDoNothing().returning({ id: admins.id });
     if (!created) throw new AppError('An account with that email already exists.');
     await db.insert(adminOrganisationAssignments).values({ adminId: created.id, organisationId, assignedBy: user.id, status: 'active' });
+    const [organisation] = await db.select({
+      name: organisations.name,
+      email: organisations.contactEmail,
+      phone: organisations.contactPhone,
+      address: organisations.address,
+      logoUrl: organisations.logoUrl,
+    }).from(organisations).where(eq(organisations.id, organisationId)).limit(1);
     const raw = await issuePasswordToken(created.id, 'invite');
     const link = resetLink(raw);
     const roleLabel = role === 'election_manager' ? 'Election Manager' : 'Assistant Election Manager';
     let emailSent = false;
     try {
-      await sendAdminSetupEmail({ to: v.email, name: v.name, roleLabel, link });
+      await sendAdminSetupEmail({ to: v.email, name: v.name, roleLabel, link, branding: organisation ? { brandingMode: 'logos', brandingLeftLogoUrl: organisation.logoUrl, brandingOrgName: organisation.name, brandingOrgAddress: organisation.address, brandingOrgPhone: organisation.phone, brandingOrgEmail: organisation.email } : undefined });
       emailSent = true;
     } catch {
       // Keep the newly provisioned account and expose a copy/share fallback to its creator.
