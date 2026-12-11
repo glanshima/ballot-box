@@ -99,7 +99,29 @@ Coverage includes:
 6. Inspect rendering in Gmail web/mobile and Outlook. Confirm images-disabled and plain-text fallbacks remain readable.
 7. Only promote the branch after the repository checks and provider smoke tests pass.
 
-## 7. Verification status and limitations
+
+## 8. Direct administrator setup email and branded sharing
+
+The administrator creation flows now send the one-time setup link directly to the email address entered for the new account:
+
+- System Admin creation on the Super Admin Admins page.
+- Election Manager and Assistant Election Manager provisioning through the organisation account action.
+
+The setup email uses the shared Ballot Box HTML shell and a clear **Set up my account** button. The one-time link remains single-use and expires after 30 minutes. Account creation is not rolled back if email delivery fails; the creator receives an explicit delivery-failure message and the generated link remains available for copy/share fallback. Audit metadata records whether the direct email was sent. The setup link is not placed in logs.
+
+The Admins page primary action now reads **Create admin & send setup link**. Existing copy/share/WhatsApp/SMS/email fallback actions remain available after the link is created.
+
+For public election sharing, the share-links API now builds share text from the election's saved branding configuration:
+
+- When branding is enabled, it includes the organisation name and available address, phone, email, and website.
+- When branding mode is `none`, it does not inject stale organisation details and uses the Ballot Box identity.
+- Election title, description, share category label, and destination URL remain included.
+- Runoff invitation share text also uses the election's organisation identity and available contact details.
+- The same text is passed to the native Share sheet and WhatsApp. Email/SMS fallback content can include the organisation sign-off.
+
+**Important platform limitation:** the browser's native Share sheet accepts text and URLs; it does not reliably accept a fully designed HTML email or a set of logo/banner assets. Therefore, this implementation brands native shares through their message text. The full logo/banner/letterhead visual is applied to email HTML. If the product should share a branded visual card in WhatsApp/social apps, that should be a separate generated PNG/share-card feature, not an assumption about native share support.
+
+## 9. Verification status and limitations
 
 The repository files and changes were committed to `development`. Regression tests were added, but this implementation session did not execute the local npm scripts or send live email through Resend/Brevo. Do not treat the changes as build-verified or provider-verified until the following pass in a local checkout or CI:
 
