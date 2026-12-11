@@ -245,7 +245,7 @@ async function deliverOne(row: OutboxRow, summary: DrainSummary): Promise<'ok' |
   const r = renderTemplate(key, channel, vars);
   const res = await sendMessage(channel, {
     to: row.toAddress,
-    fromName: e.brandingOrgName ? `${e.brandingOrgName} via Ballot Box` : undefined,
+    fromName: e.brandingMode && e.brandingMode !== 'none' && e.brandingOrgName ? `${e.brandingOrgName.trim().slice(0, 70)} via Ballot Box` : undefined,
     subject: r.subject,
     text: r.text,
     html: r.html,
