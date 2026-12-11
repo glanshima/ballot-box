@@ -1,12 +1,13 @@
 import { asc, eq, isNull } from 'drizzle-orm';
 import { redirect } from 'next/navigation';
 import { ActionForm } from '@/components/ActionForm';
+import { ImageUploader } from '@/components/ImageUploader';
 import { StatusBadge } from '@/components/StatusBadge';
 import { createElectionAccount } from '@/lib/actions/admins';
-import { assignLegacyElection, createOrganisation, setSystemAdminOrganisation } from '@/lib/actions/organisations';
+import { assignLegacyElection, createDepartment, createOrganisation, saveDepartmentBranding, saveOrganisationBranding, setSystemAdminOrganisation } from '@/lib/actions/organisations';
 import { isSuper, requireAdminPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
-import { adminOrganisationAssignments, admins, elections, organisations } from '@/lib/db/schema';
+import { adminOrganisationAssignments, admins, departments, elections, organisations } from '@/lib/db/schema';
 
 export const metadata = { title: 'Organisations' };
 
@@ -14,12 +15,13 @@ export default async function OrganisationsPage() {
   const user = await requireAdminPage();
   const superAdmin = isSuper(user);
   const db = getDb();
-  const [allOrgs, systemAdmins, assignments, unassignedElections] = await Promise.all([
+  const [allOrgs, systemAdmins, assignments, unassignedElections, allDepartments] = await Promise.all([
     db.select().from(organisations).orderBy(asc(organisations.name)),
     db.select({ id: admins.id, name: admins.name, email: admins.email, status: admins.accountStatus }).from(admins).where(eq(admins.role, 'system_admin')).orderBy(asc(admins.name)),
     db.select({ adminId: adminOrganisationAssignments.adminId, organisationId: adminOrganisationAssignments.organisationId, status: adminOrganisationAssignments.status })
       .from(adminOrganisationAssignments),
     db.select({ id: elections.id, title: elections.title }).from(elections).where(isNull(elections.organisationId)).orderBy(asc(elections.title)),
+    db.select().from(departments).orderBy(asc(departments.name)),
   ]);
   const orgs = superAdmin ? allOrgs : user.role === 'system_admin'
     ? allOrgs.filter((org) => assignments.some((item) => item.adminId === user.id && item.organisationId === org.id && item.status === 'active'))
@@ -49,6 +51,51 @@ export default async function OrganisationsPage() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div><h3 className="font-semibold text-slate-900">{org.name}</h3><p className="text-xs text-slate-500">/{org.slug}</p></div>
               <StatusBadge value={org.status} />
+            </div>
+            <div className="rounded-xl border border-slate-200 p-4">
+              <h4 className="mb-3 text-sm font-semibold text-slate-800">Organisation identity and branding</h4>
+              <ActionForm action={saveOrganisationBranding.bind(null, org.id)} className="space-y-3" submitLabel="Save organisation branding">
+                <div><label className="label" htmlFor={`org-name-${org.id}`}>Organisation name</label><input className="input" id={`org-name-${org.id}`} name="name" required maxLength={120} defaultValue={org.name} /></div>
+                <div><label className="label" htmlFor={`org-address-${org.id}`}>Address</label><textarea className="input" id={`org-address-${org.id}`} name="address" maxLength={300} defaultValue={org.address ?? ''} /></div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div><label className="label" htmlFor={`org-phone-${org.id}`}>Contact phone</label><input className="input" id={`org-phone-${org.id}`} name="phone" maxLength={40} defaultValue={org.contactPhone ?? ''} /></div>
+                  <div><label className="label" htmlFor={`org-email-${org.id}`}>Contact email</label><input className="input" id={`org-email-${org.id}`} name="email" type="email" maxLength={254} defaultValue={org.contactEmail ?? ''} /></div>
+                </div>
+                <div><label className="label" htmlFor={`org-website-${org.id}`}>Website</label><input className="input" id={`org-website-${org.id}`} name="website" maxLength={200} defaultValue={org.brandingWebsite ?? ''} placeholder="https://example.org" /></div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div><label className="label" htmlFor={`org-mode-${org.id}`}>Default branding style</label><select className="input" id={`org-mode-${org.id}`} name="brandingMode" defaultValue={org.brandingMode}><option value="none">No branding</option><option value="banner">Banner</option><option value="logos">Logos</option><option value="letterhead">Letterhead</option></select></div>
+                  <div><label className="label" htmlFor={`org-layout-${org.id}`}>Logo layout</label><select className="input" id={`org-layout-${org.id}`} name="brandingLogoLayout" defaultValue={org.brandingLogoLayout}><option value="left">Primary logo</option><option value="right">Secondary logo</option><option value="both">Both logos</option></select></div>
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <ImageUploader kind="branding" organisationId={org.id} label="Organisation banner" hint="JPEG/PNG, minimum 1600 × 400 px." urlName="bannerUrl" pathName="bannerPath" initialUrl={org.brandingBannerUrl} initialPath={org.brandingBannerUrl ? decodeURIComponent(new URL(org.brandingBannerUrl).pathname.replace(/^\//,'')) : null} />
+                  <ImageUploader kind="branding" organisationId={org.id} label="Primary logo" hint="JPEG/PNG, minimum 120 × 60 px." urlName="primaryLogoUrl" pathName="primaryLogoPath" initialUrl={org.logoUrl} initialPath={org.logoUrl ? decodeURIComponent(new URL(org.logoUrl).pathname.replace(/^\//,'')) : null} previewFit="contain" />
+                  <ImageUploader kind="branding" organisationId={org.id} label="Secondary logo" hint="JPEG/PNG, minimum 120 × 60 px." urlName="secondaryLogoUrl" pathName="secondaryLogoPath" initialUrl={org.secondaryLogoUrl} initialPath={org.secondaryLogoUrl ? decodeURIComponent(new URL(org.secondaryLogoUrl).pathname.replace(/^\//,'')) : null} previewFit="contain" />
+                </div>
+              </ActionForm>
+            </div>
+            <div className="rounded-xl border border-slate-200 p-4">
+              <h4 className="mb-3 text-sm font-semibold text-slate-800">Departments</h4>
+              <ActionForm action={createDepartment.bind(null, org.id)} className="flex flex-wrap items-end gap-2" submitLabel="Add department" submitClass="btn btn-secondary btn-sm" resetOnSuccess>
+                <div className="min-w-48 flex-1"><label className="label" htmlFor={`department-name-${org.id}`}>Department name</label><input className="input" id={`department-name-${org.id}`} name="name" required maxLength={120} /></div>
+              </ActionForm>
+              <div className="mt-4 space-y-4">
+                {allDepartments.filter((department) => department.organisationId === org.id).map((department) => (
+                  <div key={department.id} className="rounded-lg border border-slate-100 p-3">
+                    <h5 className="mb-3 font-medium text-slate-800">{department.name}</h5>
+                    <ActionForm action={saveDepartmentBranding.bind(null, department.id)} className="space-y-3" submitLabel="Save department logos">
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div><label className="label" htmlFor={`dept-primary-mode-${department.id}`}>Primary logo</label><select className="input" id={`dept-primary-mode-${department.id}`} name="primaryLogoMode" defaultValue={department.primaryLogoMode}><option value="inherit">Use organisation logo</option><option value="custom">Use department logo</option><option value="hidden">Hide this logo</option></select></div>
+                        <div><label className="label" htmlFor={`dept-secondary-mode-${department.id}`}>Secondary logo</label><select className="input" id={`dept-secondary-mode-${department.id}`} name="secondaryLogoMode" defaultValue={department.secondaryLogoMode}><option value="inherit">Use organisation logo</option><option value="custom">Use department logo</option><option value="hidden">Hide this logo</option></select></div>
+                      </div>
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <ImageUploader kind="branding" departmentId={department.id} organisationId={org.id} label="Department primary logo" urlName="primaryLogoUrl" pathName="primaryLogoPath" initialUrl={department.primaryLogoUrl} initialPath={department.primaryLogoUrl ? decodeURIComponent(new URL(department.primaryLogoUrl).pathname.replace(/^\//,'')) : null} previewFit="contain" />
+                        <ImageUploader kind="branding" departmentId={department.id} organisationId={org.id} label="Department secondary logo" urlName="secondaryLogoUrl" pathName="secondaryLogoPath" initialUrl={department.secondaryLogoUrl} initialPath={department.secondaryLogoUrl ? decodeURIComponent(new URL(department.secondaryLogoUrl).pathname.replace(/^\//,'')) : null} previewFit="contain" />
+                      </div>
+                    </ActionForm>
+                  </div>
+                ))}
+                {allDepartments.every((department) => department.organisationId !== org.id) && <p className="hint">No departments created yet.</p>}
+              </div>
             </div>
             <div>
               <h4 className="mb-2 text-sm font-semibold text-slate-800">System Admin access</h4>
