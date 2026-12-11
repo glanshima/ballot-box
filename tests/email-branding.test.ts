@@ -69,6 +69,10 @@ describe('email sender identity', () => {
     })).toBe('Ballot Box <no-reply@example.com>');
   });
 
+  it('allows an election display name to override the platform default safely', () => {
+    expect(formatEmailFrom({ EMAIL_FROM: 'no-reply@example.com' }, 'Example Association via Ballot Box')).toBe('Example Association via Ballot Box <no-reply@example.com>');
+  });
+
   it('lets EMAIL_FROM_NAME override a name embedded in EMAIL_FROM', () => {
     expect(formatEmailFrom({
       EMAIL_FROM: 'Old Name <no-reply@example.com>',
