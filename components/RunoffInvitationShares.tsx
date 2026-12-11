@@ -5,7 +5,7 @@ import { ShareLinkButton } from './ShareLinkButton';
 import { mailtoHref } from '@/lib/mailto';
 
 type Invitation = { voterId: string; name: string; email: string | null; phone: string | null; hasVoted: boolean; link: string | null };
-type ElectionMailBrand = { title: string; organizationName: string | null; organizationEmail: string | null };
+type ElectionMailBrand = { title: string; brandingMode: string; organizationName: string | null; organizationEmail: string | null; organizationPhone: string | null; organizationAddress: string | null; organizationWebsite: string | null };
 
 function invitationCsv(rows: (string | null)[][]) {
   const cell = (value: string | null) => {
@@ -87,7 +87,19 @@ export function RunoffInvitationShares({ electionId, roundId, roundNumber }: { e
         : <ul className="space-y-3">
       {invitations.filter((invite) => scope === 'all' || (scope === 'voted' ? invite.hasVoted : !invite.hasVoted)).map((invite) => {
         const electionTitle = election?.title || 'the election';
-        const message = `You are invited to vote in runoff round ${roundNumber} for ${electionTitle}. Use your personal voting link:`;
+        const brandEnabled = election?.brandingMode !== 'none';
+        const organizationName = brandEnabled ? election?.organizationName?.trim() : '';
+        const contact = brandEnabled ? [
+          election?.organizationAddress?.trim() ? `Address: ${election.organizationAddress.trim()}` : '',
+          election?.organizationPhone?.trim() ? `Phone: ${election.organizationPhone.trim()}` : '',
+          election?.organizationEmail?.trim() ? `Email: ${election.organizationEmail.trim()}` : '',
+          election?.organizationWebsite?.trim() ? `Website: ${election.organizationWebsite.trim()}` : '',
+        ].filter(Boolean) : [];
+        const message = [
+          organizationName || 'Ballot Box',
+          `You are invited to vote in runoff round ${roundNumber} for ${electionTitle}. Use your personal voting link:`,
+          ...contact,
+        ].join('\\n');
         const sharedText = `${message}\n${invite.link}`;
         return <li key={invite.link} className="rounded-lg border border-slate-200 p-3">
           <label className="mb-2 flex min-h-11 items-center gap-3"><input type="checkbox" className="h-5 w-5 accent-indigo-700" checked={selected.includes(invite.voterId)} disabled={invite.hasVoted} onChange={(event) => setSelected((current) => event.target.checked ? [...new Set([...current, invite.voterId])] : current.filter((id) => id !== invite.voterId))} /><span><strong>{invite.name}</strong><span className="ml-2 text-sm text-slate-600">{invite.email ?? invite.phone ?? 'No contact details'} · {invite.hasVoted ? 'Voted' : 'Not voted'}</span></span></label>
