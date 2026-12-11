@@ -7,7 +7,9 @@ import { logAudit } from '@/lib/audit';
 import { requireSuperAction } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
 import { isUuid } from '@/lib/db/queries';
-import { adminOrganisationAssignments, admins, elections, organisations } from '@/lib/db/schema';
+import { adminOrganisationAssignments, admins, departments, elections, organisations } from '@/lib/db/schema';
+import { isOwnUpload } from '@/lib/upload-policy';
+import { imageDimensions } from '@/lib/image-dimensions';
 
 const slugify = (value: string) => value.normalize('NFKD').toLowerCase().replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
 
@@ -23,6 +25,100 @@ export async function createOrganisation(_p: ActionState, fd: FormData) {
     await logAudit({ actor: actor.email, actorId: actor.id, action: 'organisation.create', organisationId: row.id, targetType: 'organisation', targetId: row.id, meta: { name, slug } });
     revalidatePath('/admin/organisations');
     return 'Organisation created.';
+  });
+}
+
+
+async function checkedBrandAsset(ownerId: string, url: string | undefined, path: string | undefined, minimumWidth = 120, minimumHeight = 60) {
+  if (!url && !path) return null;
+  if (!url || !path || !isOwnUpload('branding', ownerId, url, path)) throw new AppError('Please upload the branding image again.');
+  const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+  if (!response.ok) throw new AppError('Could not verify the uploaded branding image.');
+  const type = response.headers.get('content-type')?.split(';')[0];
+  if (type !== 'image/jpeg' && type !== 'image/png') throw new AppError('Branding images must be JPEG or PNG.');
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes.length > 2 * 1024 * 1024) throw new AppError('Branding images must be no larger than 2 MB.');
+  const dimensions = imageDimensions(bytes);
+  if (!dimensions || dimensions.width < minimumWidth || dimensions.height < minimumHeight) throw new AppError(`Image must be at least ${minimumWidth} × ${minimumHeight} pixels.`);
+  return { url, path };
+}
+
+export async function saveOrganisationBranding(organisationId: string, _p: ActionState, fd: FormData) {
+  return run(async () => {
+    const actor = await requireSuperAction();
+    if (!isUuid(organisationId)) throw new AppError('Organisation not found.');
+    const db = getDb();
+    const [org] = await db.select({ id: organisations.id }).from(organisations).where(eq(organisations.id, organisationId)).limit(1);
+    if (!org) throw new AppError('Organisation not found.');
+    const name = (getStr(fd, 'name') ?? '').trim();
+    const address = (getStr(fd, 'address') ?? '').trim();
+    const phone = (getStr(fd, 'phone') ?? '').trim();
+    const email = (getStr(fd, 'email') ?? '').trim();
+    const website = (getStr(fd, 'website') ?? '').trim();
+    const mode = getStr(fd, 'brandingMode') ?? 'logos';
+    const layout = getStr(fd, 'brandingLogoLayout') ?? 'left';
+    if (!name || name.length > 120 || address.length > 300 || phone.length > 40 || email.length > 254 || website.length > 200) throw new AppError('Check the organisation branding fields and their maximum lengths.');
+    if (email && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) throw new AppError('Enter a valid organisation email address.');
+    if (website && !/^https?:\\/\\//i.test(website)) throw new AppError('Website must begin with http:// or https://.');
+    if (!['none','banner','logos','letterhead'].includes(mode) || !['left','right','both'].includes(layout)) throw new AppError('Choose a valid branding style.');
+    const banner = await checkedBrandAsset(organisationId, getStr(fd, 'bannerUrl'), getStr(fd, 'bannerPath'), 1600, 400);
+    const primary = await checkedBrandAsset(organisationId, getStr(fd, 'primaryLogoUrl'), getStr(fd, 'primaryLogoPath'));
+    const secondary = await checkedBrandAsset(organisationId, getStr(fd, 'secondaryLogoUrl'), getStr(fd, 'secondaryLogoPath'));
+    if (mode === 'banner' && !banner) throw new AppError('Upload an organisation banner before selecting banner style.');
+    if (mode === 'logos' && layout !== 'right' && !primary) throw new AppError('Upload the primary organisation logo.');
+    if (mode === 'logos' && layout !== 'left' && !secondary) throw new AppError('Upload the secondary organisation logo.');
+    await db.update(organisations).set({
+      name, address: address || null, contactPhone: phone || null, contactEmail: email || null, brandingWebsite: website || null,
+      brandingMode: mode as 'none'|'banner'|'logos'|'letterhead', brandingLogoLayout: layout as 'left'|'right'|'both',
+      brandingBannerUrl: banner?.url ?? null, logoUrl: primary?.url ?? null, secondaryLogoUrl: secondary?.url ?? null,
+      updatedAt: new Date(),
+    }).where(eq(organisations.id, organisationId));
+    await logAudit({ actor: actor.email, actorId: actor.id, action: 'organisation.branding.update', organisationId, targetType: 'organisation', targetId: organisationId, meta: { mode, layout } });
+    revalidatePath('/admin/organisations');
+    revalidatePath('/admin/elections/new');
+    return 'Organisation details and branding saved.';
+  });
+}
+
+export async function createDepartment(organisationId: string, _p: ActionState, fd: FormData) {
+  return run(async () => {
+    const actor = await requireSuperAction();
+    if (!isUuid(organisationId)) throw new AppError('Organisation not found.');
+    const name = (getStr(fd, 'name') ?? '').trim();
+    if (!name || name.length > 120) throw new AppError('Enter a department name up to 120 characters.');
+    const slug = slugify(name);
+    if (!slug) throw new AppError('Enter a valid department name.');
+    const [row] = await getDb().insert(departments).values({ organisationId, name, slug }).onConflictDoNothing().returning({ id: departments.id });
+    if (!row) throw new AppError('A department with this name already exists in the organisation.');
+    await logAudit({ actor: actor.email, actorId: actor.id, action: 'department.create', organisationId, targetType: 'department', targetId: row.id, meta: { name } });
+    revalidatePath('/admin/organisations');
+    return 'Department created.';
+  });
+}
+
+export async function saveDepartmentBranding(departmentId: string, _p: ActionState, fd: FormData) {
+  return run(async () => {
+    const actor = await requireSuperAction();
+    if (!isUuid(departmentId)) throw new AppError('Department not found.');
+    const db = getDb();
+    const [department] = await db.select().from(departments).where(eq(departments.id, departmentId)).limit(1);
+    if (!department) throw new AppError('Department not found.');
+    const primaryMode = getStr(fd, 'primaryLogoMode') ?? 'inherit';
+    const secondaryMode = getStr(fd, 'secondaryLogoMode') ?? 'inherit';
+    if (!['inherit','custom','hidden'].includes(primaryMode) || !['inherit','custom','hidden'].includes(secondaryMode)) throw new AppError('Choose valid logo inheritance settings.');
+    const primary = primaryMode === 'custom' ? await checkedBrandAsset(departmentId, getStr(fd, 'primaryLogoUrl'), getStr(fd, 'primaryLogoPath')) : null;
+    const secondary = secondaryMode === 'custom' ? await checkedBrandAsset(departmentId, getStr(fd, 'secondaryLogoUrl'), getStr(fd, 'secondaryLogoPath')) : null;
+    if (primaryMode === 'custom' && !primary) throw new AppError('Upload the department primary logo.');
+    if (secondaryMode === 'custom' && !secondary) throw new AppError('Upload the department secondary logo.');
+    await db.update(departments).set({
+      primaryLogoMode: primaryMode as 'inherit'|'custom'|'hidden', primaryLogoUrl: primary?.url ?? null,
+      secondaryLogoMode: secondaryMode as 'inherit'|'custom'|'hidden', secondaryLogoUrl: secondary?.url ?? null,
+      updatedAt: new Date(),
+    }).where(eq(departments.id, departmentId));
+    await logAudit({ actor: actor.email, actorId: actor.id, action: 'department.branding.update', organisationId: department.organisationId, targetType: 'department', targetId: departmentId, meta: { primaryMode, secondaryMode } });
+    revalidatePath('/admin/organisations');
+    revalidatePath('/admin/elections/new');
+    return 'Department logo settings saved.';
   });
 }
 
