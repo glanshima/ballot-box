@@ -25,8 +25,9 @@ The following are locked requirements for implementation.
 ### 2.1 Paid elections
 
 1. Organisations purchase election entitlements.
-2. Each entitlement covers one real election.
-3. An organisation may have only one active real election cycle at a time.
+2. Each payment purchases exactly one real-election entitlement. Multi-election bundles, bulk credits, subscriptions, and prepaid packages are out of scope for the initial release.
+3. The Super Admin sets the price and currency for one election. Every order stores an immutable snapshot of the amount and currency confirmed at order creation; later price changes do not alter existing orders.
+4. An organisation may have only one active real election cycle at a time.
 4. An organisation may retain multiple historical elections after completion.
 5. Editing a draft, changing its schedule, or using an already-supported rescheduling path must not require another payment.
 6. Returning a not-yet-open election to draft must not consume another entitlement.
@@ -49,8 +50,10 @@ The following are locked requirements for implementation.
 
 ### 2.3 Authority and roles
 
-- **Super Admin:** controls packages/pricing, grants or adjusts entitlements, reviews payment exceptions, manages organisation commercial status, authorises exceptional demo replacement, and views platform-wide commercial reports.
-- **System Admin:** manages the organisation's elections and commercial account view, can initiate a purchase where enabled, and sees available/reserved/consumed entitlements. System Admin must not be able to self-grant paid entitlements or mark a payment as verified.
+- **Super Admin:** sets the single-election price and currency; controls which payment methods are enabled platform-wide; assigns enabled methods to individual organisations; configures BallotBox's receiving bank details and cash-payment instructions; manages orders, payment verification, refunds, entitlement exceptions, organisation commercial status, demo replacement, and platform-wide commercial reports.
+- **Authorised BallotBox finance staff:** verify direct bank-transfer evidence and cash receipts, reconcile payments, and process approved refunds. Payment verification must be permission-separated from election administration. Paystack payments are verified server-side.
+- **System Admin:** manages the organisation's elections, views its commercial account and payment/order status, and initiates a purchase. System Admin has no payment-method administration access: cannot enable/disable methods, select or assign methods, configure receiving accounts/instructions, set prices, verify payments, or grant entitlements. At checkout, the System Admin sees only payment methods that the Super Admin has both enabled globally and assigned to that organisation.
+- **Election Manager / Assistant Election Manager:** continue to work within their existing election assignments and permissions. They do not manage payments or entitlements.
 - **Election Manager / Assistant Election Manager:** continue to work within their existing election assignments and permissions. They do not manage payments or entitlements.
 - Existing organisation assignment and election permission checks remain authoritative. Do not introduce a replacement role hierarchy.
 
@@ -109,8 +112,10 @@ Keep payment state and entitlement state separate. A payment transaction being s
 - **Close without votes and reschedule:** keep the same reservation.
 - **Runoff:** keep the same reservation.
 - **Publish:** mark the reservation consumed and free the organisation's active-real-election slot.
-- **Delete a draft:** the current application allows Super Admin deletion of draft elections. If the deleted election has a paid entitlement reservation, release it only under an explicit, auditable release rule. Do not silently discard or duplicate the entitlement.
-- **Other cancellation/refund cases:** do not invent automatic refunds or automatic entitlement restoration. Route exceptional releases/refunds through a Super Admin-controlled, audited action until a formal cancellation policy is approved.
+- **Delete/cancel a draft or other real election:** apply the approved cancellation schedule in Section 6.7. Record any monetary refund separately from entitlement release, restoration, or replacement. Do not assume that a refund automatically restores an entitlement or that releasing an entitlement automatically refunds money.
+- **Rescheduling:** rescheduling is not cancellation and attracts no cancellation penalty. Keep the same entitlement reservation.
+- **Technical failure:** where a verified BallotBox technical failure prevents the organisation from conducting its election, the Super Admin may authorise a full refund or a replacement entitlement, with a recorded reason and audit trail. The two remedies are distinct and must not be automatically coupled.
+- **Duplicate payment:** after verification, refund the duplicate payment. Do not issue a second entitlement for the same order unless the duplicate payment is deliberately converted through an audited Super Admin decision.
 
 The one-active-election restriction is about the organisation's real election cycle, not its demo. A `draft`, `open`, or `closed` real election holds the slot. A `published` election does not.
 
@@ -178,21 +183,17 @@ The safeguards must cover all relevant server actions, route handlers, backgroun
 
 Names below are proposed design names, not permission to implement without checking existing naming conventions and migration patterns.
 
-### 6.1 `election_packages`
+### 6.1 Single-election pricing configuration
 
-Defines purchasable packages.
+The initial commercial model is strictly one payment for one real-election entitlement. Do not implement multi-election bundles, bulk-credit packages, subscriptions, or quantity selection.
 
-Suggested fields:
-- `id` UUID primary key
-- `name`
-- `description`
-- `election_quantity`
-- `price_minor` (integer in the currency's minor unit; never floating point)
-- `currency` (ISO currency code)
-- `is_active`
-- `created_at`, `updated_at`
+Use a simple Super Admin-managed pricing configuration (or equivalent existing settings pattern) containing:
+- `price_minor` (integer in the currency's minor unit; never floating point);
+- `currency` (ISO 4217 currency code);
+- active/effective state and timestamps;
+- actor/audit metadata for price changes.
 
-Do not hardcode prices or assume package quantities beyond the initial one-election purchase. Super Admin should be able to configure packages. Any multi-election package should issue the corresponding number of individual entitlements.
+The Super Admin can change the price and currency for future orders. Each order must snapshot the exact amount and currency shown and accepted when it is created. Existing orders and confirmed payments must never be repriced by later settings changes.
 
 ### 6.2 `election_orders`
 
@@ -201,8 +202,8 @@ Represents an organisation's purchase request.
 Suggested fields:
 - `id`
 - `organisation_id`
-- `package_id`
-- immutable snapshot of package name, quantity, price, and currency at order time
+- immutable snapshot of the one-election product description, amount, and currency at order time
+- selected payment method (Paystack, direct bank transfer, or cash)
 - `status` (for example `pending`, `paid`, `failed`, `cancelled`, `refunded`)
 - `created_by_admin_id`
 - timestamps
@@ -223,9 +224,18 @@ Suggested fields:
 - provider verification metadata with secrets/payment credentials excluded
 - `verified_at`, timestamps
 
-Payment confirmation must be server-side. Verify the transaction against the provider and compare the expected amount, currency, order reference, and final provider status. Webhook handlers must verify signatures and be idempotent. Never trust a browser redirect or client-submitted `success=true`.
+Payment confirmation must be server-side. For Paystack, verify the transaction against Paystack and compare the expected amount, currency, order reference, and final provider status. Webhook handlers must verify signatures and be idempotent. Never trust a browser redirect, screenshot, or client-submitted `success=true`.
 
-**Provider decision remains open.** No payment provider was found in the inspected repository. Do not choose or integrate a provider, invent credentials, or add provider-specific environment variables until the product owner selects one. Keep the order/transaction boundary provider-neutral.
+**Approved payment methods:**
+1. **Paystack:** the online payment gateway. Confirm only through a verified Paystack webhook and/or server-side transaction verification. Never expose secret keys to the client.
+2. **Direct bank transfer:** the organisation pays into the BallotBox receiving bank account configured by the Super Admin. The System Admin submits the transfer reference, date, amount, sending bank where useful, and evidence. The payment remains awaiting verification until authorised BallotBox finance staff reconcile it against the actual BallotBox bank transaction/statement.
+3. **Cash payment:** no bank details or account-number fields are shown. The System Admin sees only Super Admin-configured instructions explaining where/how to pay BallotBox in cash and how to obtain a receipt/confirmation. An authorised BallotBox representative records the payer, amount, date, receipt/reference details and issues/records a receipt. Authorised finance staff verify/confirm the cash receipt; use a second-person check where operationally available.
+
+Direct bank transfer and cash are separate methods and have separate Super Admin configuration. Direct bank transfer configuration includes BallotBox bank name, account name, account number, and instructions. Cash configuration contains instructions only and must not contain or display bank/account fields. The Super Admin may use one BallotBox receiving account for bank transfer and any separately relevant cash-related banking process, or configure different bank-transfer account details per organisation if the product's assignment model requires it; however, cash checkout itself must never display bank details. The organisation is paying BallotBox, not receiving payment into its own account.
+
+No partial payments are supported initially: each order must be paid in full. Payment statuses should distinguish at least `awaiting_payment`, `awaiting_verification`, `confirmed`, `rejected`, `refunded`, and `partially_refunded`. Keep payment status separate from entitlement status. An unverified payment cannot unlock an entitlement.
+
+The order/payment boundary should remain provider-neutral where practical, while Paystack is the approved online provider. Do not invent credentials; configure merchant credentials securely through deployment secrets/environment configuration.
 
 ### 6.4 `election_entitlements`
 
@@ -274,11 +284,63 @@ Add only the minimum fields needed, likely:
 
 Do not change the existing `status` enum to add a commercial `completed` state. Use the existing `published` state to trigger entitlement consumption.
 
-### 6.7 Audit events
+### 6.7 Cancellation, refund, and payment-method configuration
+
+#### Cancellation schedule
+
+Calculate the retained amount and customer refund from the original amount actually paid and confirmed for that order, not from a later advertised price. Apply the highest applicable stage reached when the cancellation is accepted:
+
+| Cancellation point | BallotBox retains | Customer refund |
+|---|---:|---:|
+| Payment confirmed, no election created | 10% | 90% |
+| Election created, still draft | 20% | 80% |
+| Election setup completed and launch scheduled | 40% | 60% |
+| Election launched, voting not yet open | 60% | 40% |
+| Voting opened | 100% | 0% |
+| Voting closed or results published | 100% | 0% |
+
+The implementation must define the exact persisted lifecycle evidence used to determine the stage (for example, creation timestamp, setup-complete/launch-scheduled event, launch event, voting-open event, close event, and publication event). Do not infer a more favourable stage from the current status alone if the audit/lifecycle history proves a later stage was reached.
+
+Additional approved rules:
+- Rescheduling is not cancellation and has no cancellation penalty.
+- A runoff is part of the original paid election and attracts no separate fee.
+- A verified BallotBox technical failure preventing the election may be remedied by a Super Admin-authorised full refund or replacement entitlement.
+- Verified duplicate payments are refunded.
+- System Admin may submit a cancellation/refund request and see its status, but cannot approve their own refund, release, restore, or replacement entitlement.
+- Super Admin/authorised finance personnel decide and record the outcome, reason, amount, actor, timestamps, and related order/payment/entitlement references.
+- Monetary refunds, entitlement release/restoration, and replacement entitlement issuance are separate audited decisions. Never couple them automatically.
+- Refund calculations must use integer minor units and define deterministic rounding so the retained amount plus refund equals the original confirmed amount exactly.
+
+Have the cancellation terms reviewed against applicable Nigerian consumer-protection requirements and payment-provider rules before launch. Do not represent this blueprint as legal advice.
+
+#### Payment-method availability and receiving instructions
+
+Payment methods are controlled only by the BallotBox Super Admin. The three approved methods are Paystack, Direct Bank Transfer, and Cash Payment.
+
+Use two platform-controlled layers:
+- **Global availability:** the Super Admin enables or disables each method for BallotBox as a whole.
+- **Organisation assignment:** for each globally enabled method, the Super Admin determines which organisations may use it. An organisation may have a different combination of available methods from another organisation.
+
+Effective availability is `globally_enabled AND assigned_to_organisation`. If a method is globally disabled, no organisation can see it or use it, even if a stale assignment exists. If globally enabled but not assigned to an organisation, that organisation cannot see or use it. System Admins have no payment-method settings page and cannot enable, disable, assign, or configure methods. They only see the resulting available methods at checkout.
+
+Super Admin configuration:
+- **Paystack:** enable/disable globally and assign to organisations; securely manage gateway configuration outside client-visible settings.
+- **Direct Bank Transfer:** enable/disable globally, assign to organisations, and configure BallotBox receiving bank name, account name, account number, and payment instructions. Support a platform default receiving account and, if required, organisation-specific BallotBox receiving-account overrides. These are BallotBox accounts, never the organisation's own accounts.
+- **Cash Payment:** enable/disable globally, assign to organisations, and configure cash-payment instructions only (where/how to pay BallotBox, collection/representative guidance, receipt and confirmation steps). Do not provide bank name, account name, account number, or bank-detail fields for cash.
+
+The Super Admin may configure the same or different BallotBox bank accounts for direct bank transfer across organisations. Direct bank transfer and cash have separate configurations; cash remains instructions-only regardless of any bank account configuration.
+
+Disabling a method prevents new orders/payment attempts from starting with that method. Preserve existing orders, already-submitted evidence, initiated Paystack transactions, confirmed payments, entitlements, and refund processing. Existing in-flight payments may finish verification under their original order/payment record; do not silently cancel them or rewrite their selected method. If an organisation loses access to a method, it must not affect an already-confirmed entitlement.
+
+Manual bank-transfer evidence and cash receipts are verified only by authorised BallotBox finance personnel. Organisation System Admins cannot verify their own payments. Prevent reuse of a bank-transfer reference or cash receipt number across unrelated orders where the reference format allows reliable uniqueness.
+
+### 6.8 Audit events
 
 Record all commercial actions in the existing audit system:
-- package create/update/activate/deactivate;
-- order creation and payment verification outcome;
+- single-election price/currency changes;
+- global payment-method enable/disable and organisation-method assignments;
+- BallotBox bank-account and cash-instruction changes (never store credentials/secrets in audit metadata);
+- order creation, selected method, payment verification outcome, manual evidence/receipt review, and refund decisions;
 - entitlement issuance;
 - entitlement reservation, consumption, release, refund, and manual grant;
 - demo provisioning and exceptional replacement;
@@ -357,14 +419,18 @@ The server must repeat both checks at submission. A stale page must not bypass t
 ### 9.3 Super Admin commercial management
 
 Provide controlled management for:
-- packages and prices;
-- organisation orders and payment status;
+- the single-election price and currency;
+- global payment-method availability and per-organisation method assignments;
+- BallotBox direct bank-transfer receiving details (including optional organisation-specific BallotBox account overrides);
+- cash-payment instructions only, with no bank-detail fields;
+- Paystack configuration status (credentials remain in secure deployment configuration);
+- organisation orders and payment status, including manual bank-transfer/cash verification queues;
 - entitlements by source and state;
 - manual grants and release/refund exceptions;
 - demo provisioning status and exceptional demo replacement;
 - audit history and basic usage/conversion reporting.
 
-Do not give System Admin a control to change prices, confirm their own payments, or grant themselves credits.
+Do not give System Admin a payment-method settings page or controls to enable/disable/assign methods, configure BallotBox receiving details/instructions, change prices, confirm their own payments, or grant themselves credits.
 
 ### 9.4 Demo identification
 
@@ -427,13 +493,17 @@ Suggested phases:
 - Add clear no-entitlement and active-election messages.
 - Keep existing navigation and permission model; avoid unrelated UI redesign.
 
-### Phase 5 — Payment provider
-- Wait for the product owner to select a provider.
-- Implement provider adapter, server-side verification, webhook signature verification, idempotency, reconciliation, and failure handling.
-- Issue entitlements only after verified payment.
-- Add tests for duplicate webhooks, amount/currency mismatch, failed/cancelled transactions, and replay attempts.
+### Phase 5 — Payments and finance operations
+- Implement Paystack as the approved online gateway with server-side verification, webhook signature verification, idempotency, reconciliation, and failure handling.
+- Implement direct bank transfer to BallotBox receiving accounts, with evidence submission and an authorised finance verification queue.
+- Implement cash payment as instructions-only checkout, receipt recording, and authorised finance confirmation. Never display bank details in the cash method.
+- Implement Super Admin global method switches and per-organisation assignments. System Admin must not have payment-method administration controls.
+- Implement Super Admin price/currency settings and immutable order snapshots.
+- Apply the approved cancellation/refund schedule and keep refunds separate from entitlement release/restoration/replacement.
+- Issue paid entitlements only after Paystack verification or authorised manual confirmation of the full payment.
+- Add tests for duplicate webhooks, amount/currency mismatch, failed/cancelled transactions, replay attempts, manual evidence verification, cash receipt verification, method visibility, disabled-method behaviour, and preservation of in-flight orders.
 
-Do not block the data model and entitlement lifecycle on a provider-specific implementation. However, do not present online payment as operational until a provider is selected and verified end-to-end.
+Do not present any payment method as operational until its configuration and end-to-end verification path are complete.
 
 ## 12. Existing behaviour that must remain unchanged
 
@@ -492,18 +562,18 @@ Add unit, integration, and database constraint tests. At minimum:
 - Migration works against a fresh database and a database containing existing organisations/elections.
 - `npm run typecheck`, `npm test`, and `npm run build` pass before deployment.
 
-## 14. Decisions still required before provider-specific implementation
+## 14. Remaining operational details requiring configuration or review
 
-These are not approved or specified yet. Do not guess:
+The following are implementation/configuration tasks, not unresolved product choices:
 
-1. **Payment provider:** choose the provider before building its integration.
-2. **Pricing:** set the currency, package prices, and whether multi-election bundles are offered.
-3. **Cancellation/refund policy:** define when an unused reservation can be released, whether a paid entitlement can be restored, and when refunds are allowed.
+1. **Price and currency values:** the Super Admin will set the actual single-election amount and currency in the platform settings. Do not invent or hardcode a commercial price.
+2. **Paystack credentials:** configure the BallotBox merchant credentials securely in deployment secrets; never commit credentials or expose secret keys to the browser.
+3. **BallotBox bank details and cash instructions:** the Super Admin enters the actual receiving bank details for Direct Bank Transfer and instructions only for Cash Payment. Do not invent account details, cash collection locations, or contact information.
 4. **Demo voter cap and feature limits:** no cap has been approved. Do not silently impose an arbitrary voter limit. If infrastructure or abuse controls require a cap, propose it for approval and make it configurable.
 5. **Demo reset policy:** one demo per organisation is approved; automatic reset frequency or an organisation-admin reset control is not approved.
-6. **Payment initiation permissions and settlement workflow:** define whether System Admin can initiate payment directly or whether a purchase request requires Super Admin processing.
+6. **Legal and payment-provider review:** have the approved cancellation/refund schedule and customer-facing payment terms reviewed against applicable Nigerian consumer-protection requirements and Paystack rules before launch.
 
-These open decisions must not prevent a provider-neutral entitlement foundation, but they must be resolved before the corresponding commercial behaviour is enabled.
+The product decisions for one-payment/one-election pricing, Paystack, manual bank transfer, cash instructions, payment-method authority and assignment, cancellation percentages, and the role boundaries are approved and must not be treated as open questions.
 
 ## 15. Implementation instructions for Codex
 
