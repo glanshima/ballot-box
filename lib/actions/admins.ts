@@ -15,6 +15,7 @@ import { appUrl } from '@/lib/env';
 import { issuePasswordToken, type PasswordTokenPurpose } from '@/lib/password-tokens';
 import { generateToken } from '@/lib/tokens';
 import { adminCreateSchema, passwordSchema } from '@/lib/validators';
+import { sendAdminSetupEmail } from '@/lib/email';
 
 const resetLink = (raw: string) => `${appUrl()}/admin/reset?token=${encodeURIComponent(raw)}`;
 
@@ -39,9 +40,19 @@ export async function createAdmin(_p: ActionState, fd: FormData) {
     if (res.length === 0) throw new AppError('An admin with that email already exists.');
     const adminId = res[0]!.id;
     const raw = await issuePasswordToken(adminId, 'invite');
-    await logAudit({ actor: user.email, action: 'admin.invite', meta: { adminId } });
+    const link = resetLink(raw);
+    let emailSent = false;
+    try {
+      await sendAdminSetupEmail({ to: v.email, name: v.name, roleLabel: 'System Admin', link });
+      emailSent = true;
+    } catch {
+      // Account creation remains successful; the creator still receives a safe copy/share fallback link.
+    }
+    await logAudit({ actor: user.email, action: 'admin.invite', meta: { adminId, emailSent } });
     revalidatePath('/admin/admins');
-    return { message: 'Admin created. Send them this one-time link (valid for 30 minutes):', link: resetLink(raw) };
+    return { message: emailSent
+      ? `System Admin created. The setup link was emailed directly to ${v.email}. You can also copy or share it below. The link expires in 30 minutes.`
+      : `System Admin created, but the setup email could not be delivered. Copy or share the one-time link below (valid for 30 minutes).`, link };
   });
 }
 
@@ -62,8 +73,19 @@ export async function createElectionAccount(organisationId: string, role: 'elect
     if (!created) throw new AppError('An account with that email already exists.');
     await db.insert(adminOrganisationAssignments).values({ adminId: created.id, organisationId, assignedBy: user.id, status: 'active' });
     const raw = await issuePasswordToken(created.id, 'invite');
-    await logAudit({ actor: user.email, actorId: user.id, action: 'admin.invite', organisationId, targetType: 'admin', targetId: created.id, meta: { role } });
-    return { message: `${role === 'election_manager' ? 'Election Manager' : 'Assistant Election Manager'} created. Send this one-time setup link (valid for 30 minutes):`, link: resetLink(raw) };
+    const link = resetLink(raw);
+    const roleLabel = role === 'election_manager' ? 'Election Manager' : 'Assistant Election Manager';
+    let emailSent = false;
+    try {
+      await sendAdminSetupEmail({ to: v.email, name: v.name, roleLabel, link });
+      emailSent = true;
+    } catch {
+      // Keep the newly provisioned account and expose a copy/share fallback to its creator.
+    }
+    await logAudit({ actor: user.email, actorId: user.id, action: 'admin.invite', organisationId, targetType: 'admin', targetId: created.id, meta: { role, emailSent } });
+    return { message: emailSent
+      ? `${roleLabel} created. The setup link was emailed directly to ${v.email}. You can also copy or share it below. The link expires in 30 minutes.`
+      : `${roleLabel} created, but the setup email could not be delivered. Copy or share the one-time link below (valid for 30 minutes).`, link };
   });
 }
 
