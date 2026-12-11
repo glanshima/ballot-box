@@ -17,7 +17,9 @@ export const dynamic = 'force-dynamic';
 const payloadSchema = z
   .object({
     kind: z.enum(UPLOAD_KINDS as [string, ...string[]]),
-    electionId: z.string().uuid(),
+    electionId: z.string().uuid().optional(),
+    organisationId: z.string().uuid().optional(),
+    departmentId: z.string().uuid().optional(),
     consentToken: z.string().max(100).optional(),
   })
   .strict();
@@ -41,21 +43,35 @@ export async function POST(request: Request) {
         const parsed = payloadSchema.safeParse(JSON.parse(clientPayload ?? '{}'));
         if (!parsed.success) throw new Error('Invalid upload request');
         const kind = parsed.data.kind as 'option' | 'nomination-photo' | 'nomination-receipt' | 'suggestion' | 'branding';
-        const { electionId } = parsed.data;
-        if (!isUuid(electionId) || !pathnameAllowed(kind, electionId, pathname)) throw new Error('Invalid path');
+        const { electionId, organisationId, departmentId } = parsed.data;
+        const assetOwnerId = kind === 'branding' ? (departmentId ?? organisationId ?? electionId) : electionId;
+        if (!assetOwnerId || !isUuid(assetOwnerId) || !pathnameAllowed(kind, assetOwnerId, pathname)) throw new Error('Invalid path');
         if (!(await checkLimitClosed('upload', ip))) throw new Error('Rate limited');
 
-        const election = await getElection(electionId);
-        if (!election) throw new Error('Not found');
-
-        if (kind === 'option' || kind === 'branding') {
-          const user = await getAdminUser(); // verify the admin session here, as required
-          if (!user || !(await electionFor(user, electionId))) throw new Error('Unauthorised');
-          if (kind === 'option' && election.status !== 'draft') throw new Error('Election is locked');
-        } else if (kind === 'suggestion') {
+        if (kind === 'branding' && (organisationId || departmentId)) {
+          const user = await getAdminUser();
+          if (!user) throw new Error('Unauthorised');
+          const { hasOrganisationPermission } = await import('@/lib/authz');
+          const { departments } = await import('@/lib/db/schema');
+          let targetOrganisationId = organisationId;
+          if (departmentId) {
+            const [department] = await getDb().select({ organisationId: departments.organisationId })
+              .from(departments).where(eq(departments.id, departmentId)).limit(1);
+            targetOrganisationId = department?.organisationId;
+          }
+          if (!targetOrganisationId || !(await hasOrganisationPermission(user, targetOrganisationId, 'organisation.elections.create'))) throw new Error('Unauthorised');
+        } else {
+          if (!electionId) throw new Error('Invalid election');
+          const election = await getElection(electionId);
+          if (!election) throw new Error('Not found');
+          if (kind === 'option' || kind === 'branding') {
+            const user = await getAdminUser();
+            if (!user || !(await electionFor(user, electionId))) throw new Error('Unauthorised');
+            if (kind === 'option' && election.status !== 'draft') throw new Error('Election is locked');
+          } else if (kind === 'suggestion') {
           const session = await readMemberSession(electionId);
           if (!session || !memberSuggestionsOpen(election, new Date())) throw new Error('Suggestions are closed');
-        } else if (!nominationsOpen(election, new Date())) {
+          } else if (!nominationsOpen(election, new Date())) {
           // Consent photos use the same kind, but only a live consent token may upload
           // once the nomination window has closed.
           const consentToken = parsed.data.consentToken;
@@ -81,7 +97,7 @@ export async function POST(request: Request) {
           allowedContentTypes: p.allowedContentTypes,
           maximumSizeInBytes: p.maximumSizeInBytes,
           addRandomSuffix: true, // unguessable URL even for the (public) blob
-          tokenPayload: JSON.stringify({ kind, electionId }),
+          tokenPayload: JSON.stringify({ kind, electionId, organisationId, departmentId }),
         };
       },
       onUploadCompleted: async () => {
