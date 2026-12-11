@@ -16,8 +16,8 @@ type Props = {
   confirm?: string;
   /** clear inputs (and remount children, e.g. image uploaders) after a successful save */
   resetOnSuccess?: boolean;
-  /** Show share actions for a generated consent link. */
-  shareLink?: { title: string; message: string; email?: string | null; phone?: string | null };
+  /** Show native and direct share actions for a generated link. */
+  shareLink?: { title: string; message: string; email?: string | null; phone?: string | null; emailField?: string; phoneField?: string };
 };
 
 /**
@@ -30,6 +30,8 @@ export function ActionForm({ action, children, className, submitLabel, submitCla
   const [resetKey, setResetKey] = useState(0);
   const [dismissed, setDismissed] = useState(false);
   const [pendingFd, setPendingFd] = useState<FormData | null>(null);
+  const [shareEmail, setShareEmail] = useState<string | null>(shareLink?.email ?? null);
+  const [sharePhone, setSharePhone] = useState<string | null>(shareLink?.phone ?? null);
   const formRef = useRef<HTMLFormElement>(null);
   const confirmBtnRef = useRef<HTMLButtonElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
@@ -80,6 +82,8 @@ export function ActionForm({ action, children, className, submitLabel, submitCla
         onSubmit={(e) => {
           e.preventDefault();
           const fd = new FormData(e.currentTarget);
+          if (shareLink?.emailField) setShareEmail(String(fd.get(shareLink.emailField) ?? '').trim() || null);
+          if (shareLink?.phoneField) setSharePhone(String(fd.get(shareLink.phoneField) ?? '').trim() || null);
           if (confirm) {
             openerRef.current = document.activeElement as HTMLElement | null;
             setPendingFd(fd);
@@ -114,10 +118,10 @@ export function ActionForm({ action, children, className, submitLabel, submitCla
               {shareLink && <ShareLinkButton url={visible.link} title={shareLink.title} message={shareLink.message} />}
             </div>
             {shareLink && (
-              <div className="flex flex-wrap gap-2" aria-label="Share consent link">
-                <a className="btn btn-secondary btn-sm" target="_blank" rel="noreferrer" href={`https://wa.me/${shareLink.phone?.replace(/\D/g, '') ?? ''}?text=${encodeURIComponent(`${shareLink.message}\n${visible.link}`)}`}>WhatsApp</a>
-                <a className="btn btn-secondary btn-sm" href={`sms:${shareLink.phone ?? ''}?body=${encodeURIComponent(`${shareLink.message}\n${visible.link}`)}`}>SMS</a>
-                <a className="btn btn-secondary btn-sm" href={`mailto:${shareLink.email ?? ''}?subject=${encodeURIComponent(shareLink.title)}&body=${encodeURIComponent(`${shareLink.message}\n${visible.link}`)}`}>Email</a>
+              <div className="flex flex-wrap gap-2" aria-label="Share link options">
+                <a className="btn btn-secondary btn-sm" target="_blank" rel="noreferrer" href={`https://wa.me/${(sharePhone ?? shareLink.phone)?.replace(/\D/g, '') ?? ''}?text=${encodeURIComponent(`${shareLink.message}\n${visible.link}`)}`}>WhatsApp</a>
+                {(sharePhone ?? shareLink.phone) && <a className="btn btn-secondary btn-sm" href={`sms:${sharePhone ?? shareLink.phone}?body=${encodeURIComponent(`${shareLink.message}\n${visible.link}`)}`}>SMS</a>}
+                <a className="btn btn-secondary btn-sm" href={`mailto:${shareEmail ?? shareLink.email ?? ''}?subject=${encodeURIComponent(shareLink.title)}&body=${encodeURIComponent(`${shareLink.message}\n${visible.link}`)}`}>Email</a>
               </div>
             )}
           </div>

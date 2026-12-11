@@ -33,7 +33,13 @@ export default async function AdminsPage() {
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
         <section className="card lg:col-span-5">
           <h2 className="mb-3 font-bold text-slate-900">Create a System Admin</h2>
-          <ActionForm action={createAdmin} className="space-y-3.5" submitLabel="Create admin" resetOnSuccess>
+          <ActionForm
+            action={createAdmin}
+            className="space-y-3.5"
+            submitLabel="Create admin"
+            resetOnSuccess
+            shareLink={{ title: 'BallotBox System Admin setup', message: 'Complete your BallotBox System Admin account setup. This one-time link expires in 30 minutes.', emailField: 'email' }}
+          >
             <div>
               <label htmlFor="admin-name" className="label">Name *</label>
               <input id="admin-name" name="name" className="input" required maxLength={100} autoComplete="off" />
@@ -88,6 +94,7 @@ export default async function AdminsPage() {
                         className="mt-2"
                         submitLabel="Create reset link"
                         submitClass="btn btn-primary btn-sm"
+                        shareLink={{ title: 'BallotBox password reset', message: 'Use this one-time link to reset your BallotBox password. It expires in 30 minutes.', email: a.email }}
                       />
                     </details>
                   </div>
