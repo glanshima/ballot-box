@@ -147,8 +147,11 @@ details[open] > :not(summary) { animation: disclosure-enter 160ms ease-out both;
 .round-one-accordion.is-open { grid-template-rows: 1fr; }
 .round-one-accordion-inner { min-height: 0; overflow: hidden; opacity: 0; transform: translateY(-4px); transition: opacity 220ms ease-out, transform 280ms cubic-bezier(0.22, 1, 0.36, 1); }
 .round-one-accordion.is-open .round-one-accordion-inner { opacity: 1; transform: translateY(0); }
-.results-progress-fill { width: 0%; transition: width 760ms cubic-bezier(0.22, 1, 0.36, 1); }
-.results-race[data-in-view='true'] .results-progress-fill { width: var(--results-progress, 0%); }
+.results-progress-fill { width: 0%; transition: width 760ms cubic-bezier(0.22, 1, 0.36, 1); transition-delay: var(--results-delay, 0ms); }
+.results-race[data-in-view='false'] .results-progress-fill { transition-delay: 0ms; }
+.results-race[data-in-view='true'] > .results-progress-track .results-progress-fill,
+.results-race[data-in-view='true'] > .results-progress-fill { width: var(--results-progress, 0%); }
+.results-race .round-one-accordion .results-progress-fill { width: 0%; }
 .results-race[data-in-view='true'] .round-one-accordion.is-open .results-progress-fill { width: var(--results-progress, 0%); }
 .runoff-info-popover {
   opacity: 0;
