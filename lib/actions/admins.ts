@@ -24,31 +24,40 @@ export async function createAdmin(_p: ActionState, fd: FormData) {
   return run(async () => {
     const user = await requireSuperAction();
     const v = adminCreateSchema.parse({ name: getStr(fd, 'name'), email: getStr(fd, 'email') });
-    const res = await getDb()
-      .insert(admins)
-      .values({
-        name: v.name,
-        email: v.email,
-        role: 'system_admin',
-        accountStatus: 'invitation_pending',
-        isActive: true,
-        // Unusable until the invite link is used: nobody ever knows this value.
-        passwordHash: await bcrypt.hash(generateToken(), 12),
-      })
-      .onConflictDoNothing()
-      .returning({ id: admins.id });
-    if (res.length === 0) throw new AppError('An admin with that email already exists.');
-    const adminId = res[0]!.id;
+    const organisationId = getStr(fd, 'organisationId') ?? '';
+    if (!isUuid(organisationId)) throw new AppError('Choose an organisation for this System Admin.');
+    const db = getDb();
+    const [organisation] = await db.select({
+      id: organisations.id, name: organisations.name, email: organisations.contactEmail,
+      phone: organisations.contactPhone, address: organisations.address, logoUrl: organisations.logoUrl,
+    }).from(organisations).where(eq(organisations.id, organisationId)).limit(1);
+    if (!organisation) throw new AppError('Choose a valid organisation.');
+    const created = await db.transaction(async (tx) => {
+      const [row] = await tx.insert(admins).values({
+        name: v.name, email: v.email, role: 'system_admin', accountStatus: 'invitation_pending',
+        isActive: true, passwordHash: await bcrypt.hash(generateToken(), 12),
+      }).onConflictDoNothing().returning({ id: admins.id });
+      if (!row) throw new AppError('An admin with that email already exists.');
+      await tx.insert(adminOrganisationAssignments).values({
+        adminId: row.id, organisationId, assignedBy: user.id, status: 'active',
+      });
+      return row;
+    });
+    const adminId = created.id;
     const raw = await issuePasswordToken(adminId, 'invite');
     const link = resetLink(raw);
     let emailSent = false;
     try {
-      await sendAdminSetupEmail({ to: v.email, name: v.name, roleLabel: 'System Admin', link });
+      await sendAdminSetupEmail({
+        to: v.email, name: v.name, roleLabel: 'System Admin', link,
+        branding: { brandingMode: 'logos', brandingLeftLogoUrl: organisation.logoUrl, brandingOrgName: organisation.name,
+          brandingOrgAddress: organisation.address, brandingOrgPhone: organisation.phone, brandingOrgEmail: organisation.email },
+      });
       emailSent = true;
     } catch {
       // Account creation remains successful; the creator still receives a safe copy/share fallback link.
     }
-    await logAudit({ actor: user.email, action: 'admin.invite', meta: { adminId, emailSent } });
+    await logAudit({ actor: user.email, action: 'admin.invite', organisationId, targetType: 'admin', targetId: adminId, meta: { adminId, emailSent } });
     revalidatePath('/admin/admins');
     return { message: emailSent
       ? `System Admin created. The setup link was emailed directly to ${v.email}. You can also copy or share it below. The link expires in 30 minutes.`
@@ -127,6 +136,49 @@ export async function issueAdminResetLink(adminId: string, purpose: PasswordToke
     const raw = await issuePasswordToken(adminId, purpose);
     await logAudit({ actor: user.email, action: 'admin.reset_link', meta: { adminId } });
     return { message: 'One-time link created (valid for 30 minutes, single use):', link: resetLink(raw) };
+  });
+}
+
+/** Resend a pending administrator invitation. Issuing a new token invalidates every earlier unused link. */
+export async function resendAdminInvite(adminId: string, _p: ActionState, _fd: FormData) {
+  return run(async () => {
+    const actor = await requireSuperAction();
+    if (!isUuid(adminId)) throw new AppError('Admin not found.');
+    const [target] = await getDb().select({
+      id: admins.id, name: admins.name, email: admins.email, role: admins.role, accountStatus: admins.accountStatus,
+    }).from(admins).where(eq(admins.id, adminId)).limit(1);
+    if (!target || target.role === 'super_admin') throw new AppError('Administrator account not found.');
+    if (target.accountStatus !== 'invitation_pending') throw new AppError('Only pending invitations can be resent.');
+    const [assignment] = await getDb().select({
+      organisationId: adminOrganisationAssignments.organisationId,
+      name: organisations.name, email: organisations.contactEmail, phone: organisations.contactPhone,
+      address: organisations.address, logoUrl: organisations.logoUrl,
+    }).from(adminOrganisationAssignments)
+      .innerJoin(organisations, eq(organisations.id, adminOrganisationAssignments.organisationId))
+      .where(and(eq(adminOrganisationAssignments.adminId, adminId), eq(adminOrganisationAssignments.status, 'active')))
+      .limit(1);
+    const raw = await issuePasswordToken(adminId, 'invite');
+    const link = resetLink(raw);
+    let emailSent = false;
+    try {
+      await sendAdminSetupEmail({
+        to: target.email, name: target.name,
+        roleLabel: target.role === 'system_admin' ? 'System Admin' : target.role === 'election_manager' ? 'Election Manager' : 'Assistant Election Manager',
+        link,
+        branding: assignment ? { brandingMode: 'logos', brandingLeftLogoUrl: assignment.logoUrl, brandingOrgName: assignment.name,
+          brandingOrgAddress: assignment.address, brandingOrgPhone: assignment.phone, brandingOrgEmail: assignment.email } : undefined,
+      });
+      emailSent = true;
+    } catch {
+      // The new link is still returned for a manual resend if email delivery fails.
+    }
+    await logAudit({ actor: actor.email, actorId: actor.id, action: 'admin.invite.resend',
+      organisationId: assignment?.organisationId, targetType: 'admin', targetId: adminId, meta: { emailSent } });
+    revalidatePath('/admin/admins');
+    return { message: emailSent
+      ? `A new setup link was emailed to ${target.email}. The previous unused link is now invalid.`
+      : 'A new setup link was created, but email delivery failed. The previous unused link is now invalid; copy or share the new link below.',
+      link };
   });
 }
 
