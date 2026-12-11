@@ -16,7 +16,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     const [round] = await getDb().select({ id: runoffRounds.id, number: runoffRounds.roundNumber, status: runoffRounds.status })
       .from(runoffRounds).where(and(eq(runoffRounds.id, roundId), eq(runoffRounds.electionId, id))).limit(1);
     if (!round || round.status === 'cancelled') return NextResponse.json({ error: 'Runoff not found.' }, { status: 404 });
-    const [election] = await getDb().select({ title: elections.title, organizationName: elections.brandingOrgName, organizationEmail: elections.brandingOrgEmail })
+    const [election] = await getDb().select({ title: elections.title, brandingMode: elections.brandingMode, organizationName: elections.brandingOrgName, organizationEmail: elections.brandingOrgEmail, organizationPhone: elections.brandingOrgPhone, organizationAddress: elections.brandingOrgAddress, organizationWebsite: elections.brandingOrgWebsite })
       .from(elections).where(eq(elections.id, id)).limit(1);
 
     const rows = await getDb().select({ voterId: voters.id, tokenEnc: runoffParticipants.tokenEnc, name: voters.name, email: voters.email, phone: voters.phone, hasVoted: runoffParticipants.hasVoted })
