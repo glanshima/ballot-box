@@ -32,18 +32,20 @@ export async function createAdmin(_p: ActionState, fd: FormData) {
       phone: organisations.contactPhone, address: organisations.address, logoUrl: organisations.logoUrl,
     }).from(organisations).where(eq(organisations.id, organisationId)).limit(1);
     if (!organisation) throw new AppError('Choose a valid organisation.');
-    const created = await db.transaction(async (tx) => {
-      const [row] = await tx.insert(admins).values({
-        name: v.name, email: v.email, role: 'system_admin', accountStatus: 'invitation_pending',
-        isActive: true, passwordHash: await bcrypt.hash(generateToken(), 12),
-      }).onConflictDoNothing().returning({ id: admins.id });
-      if (!row) throw new AppError('An admin with that email already exists.');
-      await tx.insert(adminOrganisationAssignments).values({
-        adminId: row.id, organisationId, assignedBy: user.id, status: 'active',
-      });
-      return row;
-    });
+    const [created] = await db.insert(admins).values({
+      name: v.name, email: v.email, role: 'system_admin', accountStatus: 'invitation_pending',
+      isActive: true, passwordHash: await bcrypt.hash(generateToken(), 12),
+    }).onConflictDoNothing().returning({ id: admins.id });
+    if (!created) throw new AppError('An admin with that email already exists.');
     const adminId = created.id;
+    try {
+      await db.insert(adminOrganisationAssignments).values({
+        adminId, organisationId, assignedBy: user.id, status: 'active',
+      });
+    } catch (error) {
+      await db.delete(admins).where(eq(admins.id, adminId));
+      throw error;
+    }
     const raw = await issuePasswordToken(adminId, 'invite');
     const link = resetLink(raw);
     let emailSent = false;
