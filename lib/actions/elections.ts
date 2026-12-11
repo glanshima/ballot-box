@@ -5,13 +5,13 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { AppError, getBool, getStr, run, type ActionState } from '@/lib/action-utils';
 import { logAudit } from '@/lib/audit';
-import { requireElectionAction, requireSuperAction } from '@/lib/authz';
+import { requireElectionAction, requireOrganisationAction, requireSuperAction } from '@/lib/authz';
 import { deleteBlobsByUrl } from '@/lib/blob';
 import { isOwnUpload } from '@/lib/upload-policy';
 import { imageDimensions } from '@/lib/image-dimensions';
 import { getDb, rowsOf } from '@/lib/db/client';
 import { getElection, getOptions, isUuid } from '@/lib/db/queries';
-import { admins, electionAdmins, elections, nominations, options, voters } from '@/lib/db/schema';
+import { adminOrganisationAssignments, admins, electionAdmins, electionPersonnelEvents, elections, nominations, options, organisations, voters } from '@/lib/db/schema';
 import { assertDraft, launchProblems } from '@/lib/election-rules';
 import { candidateEmails, revokeCodeGrants } from '@/lib/grants';
 import { dateSchema, electionSchema } from '@/lib/validators';
@@ -198,12 +198,17 @@ export async function saveElectionBranding(electionId: string, _p: ActionState, 
 /** Super admin only. */
 export async function createElection(_p: ActionState, fd: FormData) {
   return run(async () => {
-    const user = await requireSuperAction();
+    const organisationId = getStr(fd, 'organisationId') ?? '';
+    if (!isUuid(organisationId)) throw new AppError('Choose an organisation for this election.');
+    const [organisation] = await getDb().select({ id: organisations.id }).from(organisations).where(eq(organisations.id, organisationId)).limit(1);
+    if (!organisation) throw new AppError('Choose a valid organisation.');
+    const user = await requireOrganisationAction(organisationId, 'organisation.elections.create');
     const v = electionSchema.parse(electionInput(fd));
     const db = getDb();
     const [row] = await db
       .insert(elections)
       .values({
+        organisationId,
         title: v.title,
         description: v.description ?? null,
         type: v.type,
@@ -228,14 +233,11 @@ export async function createElection(_p: ActionState, fd: FormData) {
       .returning({ id: elections.id });
     if (!row) throw new AppError('Could not create the election.');
 
-    const adminIds = fd.getAll('adminIds').filter((x): x is string => typeof x === 'string' && isUuid(x));
-    if (adminIds.length > 0) {
-      const valid = await db.select({ id: admins.id }).from(admins).where(inArray(admins.id, adminIds));
-      if (valid.length > 0) {
-        await db.insert(electionAdmins).values(valid.map((a) => ({ electionId: row.id, adminId: a.id })));
-      }
+    if (user.role === 'election_manager') {
+      await db.insert(electionAdmins).values({ electionId: row.id, adminId: user.id, assignedRole: 'election_manager', assignedBy: user.id });
     }
-    await logAudit({ actor: user.email, action: 'election.create', electionId: row.id, meta: { title: v.title, assignedAdmins: adminIds.length } });
+
+    await logAudit({ actor: user.email, actorId: user.id, action: 'election.create', electionId: row.id, organisationId, meta: { title: v.title } });
     revalidatePath('/admin');
     redirect(`/admin/elections/${row.id}`);
   });
@@ -730,22 +732,39 @@ export async function deleteElection(electionId: string, _p: ActionState, fd: Fo
 /** Replace the set of delegated admins assigned to an election. Super admin only. */
 export async function setElectionAdmins(electionId: string, _p: ActionState, fd: FormData) {
   return run(async () => {
-    const user = await requireSuperAction();
-    const { election } = await requireElectionAction(electionId);
+    const { user, election } = await requireElectionAction(electionId, 'election.personnel.manage');
     const ids = fd.getAll('adminIds').filter((x): x is string => typeof x === 'string' && isUuid(x));
     const db = getDb();
-    const valid = ids.length > 0 ? await db.select({ id: admins.id, email: admins.email }).from(admins).where(inArray(admins.id, ids)) : [];
+    const valid = ids.length > 0 && election.organisationId ? await db.select({ id: admins.id, email: admins.email, name: admins.name, role: admins.role }).from(admins)
+      .innerJoin(adminOrganisationAssignments, and(eq(adminOrganisationAssignments.adminId, admins.id), eq(adminOrganisationAssignments.organisationId, election.organisationId), eq(adminOrganisationAssignments.status, 'active')))
+      .where(and(inArray(admins.id, ids), inArray(admins.role, ['election_manager', 'assistant_election_manager']), eq(admins.isActive, true), eq(admins.accountStatus, 'active'))) : [];
     // Conflict of interest (4.2): a candidate cannot manage their own election.
     const candidates = await candidateEmails(election.id);
     const clash = valid.find((a) => candidates.has(a.email.toLowerCase()));
     if (clash) throw new AppError('A candidate in this election cannot be assigned as its manager.');
     // Keep existing rows (and their code-distribution grants); add new ones; remove the rest.
     const keep = new Set(valid.map((a) => a.id));
-    const current = await db.select({ a: electionAdmins.adminId }).from(electionAdmins).where(eq(electionAdmins.electionId, election.id));
-    const drop = current.map((c) => c.a).filter((id) => !keep.has(id));
+    const current = await db.select({ adminId: electionAdmins.adminId, assignedRole: electionAdmins.assignedRole }).from(electionAdmins).where(eq(electionAdmins.electionId, election.id));
+    const currentById = new Map(current.map((row) => [row.adminId, row.assignedRole]));
+    const drop = current.map((c) => c.adminId).filter((id) => !keep.has(id));
+    const removed = drop.length ? await db.select({ id: admins.id, email: admins.email, name: admins.name, role: admins.role }).from(admins).where(inArray(admins.id, drop)) : [];
+    const history = [
+      ...valid.filter((account) => currentById.get(account.id) !== account.role).map((account) => ({
+        electionId: election.id, organisationId: election.organisationId, subjectAdminId: account.id,
+        subjectEmail: account.email, subjectName: account.name, assignedRole: account.role as 'election_manager' | 'assistant_election_manager',
+        actorAdminId: user.id, actorEmail: user.email, eventType: 'assignment_activated', details: { assignedRole: account.role },
+      })),
+      ...removed.map((account) => ({
+        electionId: election.id, organisationId: election.organisationId, subjectAdminId: account.id,
+        subjectEmail: account.email, subjectName: account.name, assignedRole: currentById.get(account.id),
+        actorAdminId: user.id, actorEmail: user.email, eventType: 'assignment_revoked', details: { previousRole: currentById.get(account.id) },
+      })),
+    ];
+    if (history.length) await db.insert(electionPersonnelEvents).values(history);
     if (drop.length) await db.delete(electionAdmins).where(and(eq(electionAdmins.electionId, election.id), inArray(electionAdmins.adminId, drop)));
-    if (valid.length) await db.insert(electionAdmins).values(valid.map((a) => ({ electionId: election.id, adminId: a.id }))).onConflictDoNothing();
-    await logAudit({ actor: user.email, action: 'election.set_admins', electionId, meta: { count: valid.length } });
+    if (valid.length) await db.insert(electionAdmins).values(valid.map((a) => ({ electionId: election.id, adminId: a.id, assignedRole: a.role as 'election_manager' | 'assistant_election_manager', assignedBy: user.id, status: 'active' as const, effectiveAt: new Date() })))
+      .onConflictDoUpdate({ target: [electionAdmins.electionId, electionAdmins.adminId], set: { assignedRole: sql`excluded.assigned_role`, assignedBy: user.id, status: 'active', effectiveAt: new Date() } });
+    await logAudit({ actor: user.email, actorId: user.id, action: 'election.set_admins', electionId, organisationId: election.organisationId, meta: { managerIds: valid.map((a) => a.id), removedManagerIds: drop } });
     refresh(electionId);
     return 'Admin assignments saved.';
   });

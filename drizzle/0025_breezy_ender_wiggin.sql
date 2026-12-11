@@ -1,0 +1,2 @@
+ALTER TABLE "election_personnel_events" ADD CONSTRAINT "election_personnel_events_assigned_role_check" CHECK ("election_personnel_events"."assigned_role" IS NULL OR "election_personnel_events"."assigned_role" IN ('super_admin','system_admin','election_manager','assistant_election_manager'));--> statement-breakpoint
+ALTER TABLE "organisations" ADD CONSTRAINT "organisations_status_check" CHECK ("organisations"."status" IN ('active','suspended','deactivated'));

@@ -19,19 +19,68 @@ import {
 
 // All primary keys are random v4 UUIDs (gen_random_uuid()).
 
+export const ADMIN_ROLES = ['super_admin', 'system_admin', 'election_manager', 'assistant_election_manager'] as const;
+export type AdminRole = (typeof ADMIN_ROLES)[number];
+export const ADMIN_ACCOUNT_STATUSES = ['invitation_pending', 'active', 'suspended', 'deactivated'] as const;
+export type AdminAccountStatus = (typeof ADMIN_ACCOUNT_STATUSES)[number];
+export const ASSIGNMENT_STATUSES = ['pending', 'active', 'suspended', 'revoked', 'expired'] as const;
+export type AssignmentStatus = (typeof ASSIGNMENT_STATUSES)[number];
+
 /** Admins (including super admins). The first super admin is seeded from env by scripts/bootstrap-admin.ts. */
 export const admins = pgTable('admins', {
   id: uuid('id').primaryKey().defaultRandom(),
   email: text('email').notNull().unique(),
   name: text('name').notNull(),
   passwordHash: text('password_hash').notNull(),
-  role: text('role', { enum: ['super_admin', 'admin'] })
-    .notNull()
-    .default('admin'),
+  role: text('role', { enum: ADMIN_ROLES })
+    .notNull(),
+  accountStatus: text('account_status', { enum: ADMIN_ACCOUNT_STATUSES }).notNull().default('invitation_pending'),
   /** Bumped on password change or role change; JWTs carrying an older value are rejected. */
   sessionVersion: integer('session_version').notNull().default(1),
   isActive: boolean('is_active').notNull().default(true),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  check('admins_role_check', sql`${t.role} IN ('super_admin','system_admin','election_manager','assistant_election_manager')`),
+  check('admins_account_status_check', sql`${t.accountStatus} IN ('invitation_pending','active','suspended','deactivated')`),
+]);
+
+/** Tenant boundaries and organisation-level defaults. */
+export const organisations = pgTable('organisations', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: text('name').notNull(),
+  slug: text('slug').notNull().unique(),
+  status: text('status', { enum: ['active', 'suspended', 'deactivated'] }).notNull().default('active'),
+  contactEmail: text('contact_email'),
+  contactPhone: text('contact_phone'),
+  address: text('address'),
+  logoUrl: text('logo_url'),
+  settings: jsonb('settings').$type<Record<string, unknown>>().notNull().default({}),
+  createdBy: uuid('created_by').references(() => admins.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [check('organisations_status_check', sql`${t.status} IN ('active','suspended','deactivated')`)]);
+
+/** A user's scope within each organisation; account role remains separate. */
+export const adminOrganisationAssignments = pgTable('admin_organisation_assignments', {
+  adminId: uuid('admin_id').notNull().references(() => admins.id, { onDelete: 'cascade' }),
+  organisationId: uuid('organisation_id').notNull().references(() => organisations.id, { onDelete: 'restrict' }),
+  status: text('status', { enum: ASSIGNMENT_STATUSES }).notNull().default('active'),
+  assignedBy: uuid('assigned_by').references(() => admins.id, { onDelete: 'set null' }),
+  effectiveAt: timestamp('effective_at', { withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.adminId, t.organisationId] }),
+  index('admin_organisation_assignments_org_idx').on(t.organisationId, t.status),
+  check('admin_org_assignment_status_check', sql`${t.status} IN ('pending','active','suspended','revoked','expired')`),
+]);
+
+/** Platform-wide defaults managed only by Super Admins. */
+export const platformSettings = pgTable('platform_settings', {
+  key: text('key').primaryKey(),
+  value: jsonb('value').notNull(),
+  updatedBy: uuid('updated_by').references(() => admins.id, { onDelete: 'set null' }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
 /** Single-use links for admin invites and password resets. Only the SHA-256 hash is stored. */
@@ -53,6 +102,8 @@ export const adminPasswordTokens = pgTable(
 
 export const elections = pgTable('elections', {
   id: uuid('id').primaryKey().defaultRandom(),
+  /** Null is reserved for legacy elections awaiting Super Admin organisation assignment. */
+  organisationId: uuid('organisation_id').references(() => organisations.id, { onDelete: 'restrict' }),
   title: text('title').notNull(),
   description: text('description'),
   type: text('type', { enum: ['candidate', 'poll'] }).notNull(),
@@ -149,12 +200,22 @@ export const electionAdmins = pgTable(
     adminId: uuid('admin_id')
       .notNull()
       .references(() => admins.id, { onDelete: 'cascade' }),
+    assignedRole: text('assigned_role', { enum: ['election_manager', 'assistant_election_manager'] }),
+    status: text('status', { enum: ASSIGNMENT_STATUSES }).notNull().default('active'),
+    assignedBy: uuid('assigned_by').references(() => admins.id, { onDelete: 'set null' }),
+    effectiveAt: timestamp('effective_at', { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
     /** v3 section 4.1: lets this manager generate/export access codes. Default off; auto-revoked at close/publish. */
     canDistributeAccessCodes: boolean('can_distribute_access_codes').notNull().default(false),
-    grantedBy: uuid('granted_by'),
+    grantedBy: uuid('granted_by').references(() => admins.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [primaryKey({ columns: [t.electionId, t.adminId] }), index('election_admins_admin_idx').on(t.adminId)],
+  (t) => [
+    primaryKey({ columns: [t.electionId, t.adminId] }),
+    index('election_admins_admin_idx').on(t.adminId),
+    check('election_admins_assigned_role_check', sql`${t.assignedRole} IS NULL OR ${t.assignedRole} IN ('election_manager','assistant_election_manager')`),
+    check('election_admins_status_check', sql`${t.status} IN ('pending','active','suspended','revoked','expired')`),
+  ],
 );
 
 export const options = pgTable(
@@ -346,8 +407,12 @@ export const runoffParticipants = pgTable('runoff_participants', {
 export const auditLog = pgTable('audit_log', {
   id: uuid('id').primaryKey().defaultRandom(),
   actor: text('actor').notNull(),
+  actorId: uuid('actor_id').references(() => admins.id, { onDelete: 'set null' }),
   action: text('action').notNull(),
   electionId: uuid('election_id'),
+  organisationId: uuid('organisation_id').references(() => organisations.id, { onDelete: 'set null' }),
+  targetType: text('target_type'),
+  targetId: text('target_id'),
   meta: jsonb('meta').notNull().default({}),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
@@ -584,6 +649,39 @@ export const electionMembershipRoles = pgTable(
   (t) => [primaryKey({ columns: [t.electionId, t.adminId, t.role] }), index('election_membership_roles_admin_idx').on(t.adminId),
     check('election_membership_roles_role_check', sql`${t.role} IN ('register_viewer','register_manager','register_exporter','eligibility_manager','correction_officer')`)],
 );
+
+/** Current explicit AEM grants; changes are also written to election_personnel_events. */
+export const electionPermissionGrants = pgTable('election_permission_grants', {
+  electionId: uuid('election_id').notNull().references(() => elections.id, { onDelete: 'cascade' }),
+  adminId: uuid('admin_id').notNull().references(() => admins.id, { onDelete: 'cascade' }),
+  permission: text('permission').notNull(),
+  grantedBy: uuid('granted_by').references(() => admins.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.electionId, t.adminId, t.permission] }),
+  index('election_permission_grants_admin_idx').on(t.adminId, t.electionId),
+  check('election_permission_grants_permission_check', sql`${t.permission} IN ('election.register.view','election.register.manage','election.register.export','election.register.correct','election.eligibility.manage','election.nominations.manage','election.candidates.manage','election.notifications.manage','election.monitoring.view','election.results.view','election.suggestions.manage','election.attachments.manage')`),
+]);
+
+/** Immutable personnel/permission history with identity snapshots for later account removal. */
+export const electionPersonnelEvents = pgTable('election_personnel_events', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  electionId: uuid('election_id').references(() => elections.id, { onDelete: 'set null' }),
+  organisationId: uuid('organisation_id').references(() => organisations.id, { onDelete: 'set null' }),
+  subjectAdminId: uuid('subject_admin_id').references(() => admins.id, { onDelete: 'set null' }),
+  subjectEmail: text('subject_email').notNull(),
+  subjectName: text('subject_name'),
+  assignedRole: text('assigned_role'),
+  actorAdminId: uuid('actor_admin_id').references(() => admins.id, { onDelete: 'set null' }),
+  actorEmail: text('actor_email').notNull(),
+  eventType: text('event_type').notNull(),
+  details: jsonb('details').notNull().default({}),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index('election_personnel_events_election_idx').on(t.electionId, t.createdAt),
+  index('election_personnel_events_subject_idx').on(t.subjectAdminId, t.createdAt),
+  check('election_personnel_events_assigned_role_check', sql`${t.assignedRole} IS NULL OR ${t.assignedRole} IN ('super_admin','system_admin','election_manager','assistant_election_manager')`),
+]);
 
 /** Plain-language contestant criteria, reviewed by the assigned eligibility manager. */
 export const eligibilityRules = pgTable(

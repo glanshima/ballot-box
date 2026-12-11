@@ -7,7 +7,7 @@ export const metadata = { title: 'Settings' };
 
 export default async function SettingsTab({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { user, election } = await requireElectionPage(id);
+  const { user, election } = await requireElectionPage(id, 'election.update');
   if (election.status === 'draft') {
     redirect(`/admin/elections/${id}?step=1`);
   }

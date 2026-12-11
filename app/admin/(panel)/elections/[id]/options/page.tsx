@@ -78,7 +78,7 @@ function OptionFields({ election, option }: { election: Election; option?: Optio
 
 export default async function OptionsTab({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { election } = await requireElectionPage(id);
+  const { election } = await requireElectionPage(id, 'election.candidates.manage');
   redirectDraftElection(election.status, id, 2);
   const list = await getOptions(id);
   const locked = election.status !== 'draft';

@@ -28,11 +28,11 @@ export async function requestPasswordReset(_p: ActionState, fd: FormData): Promi
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return genericSent;
 
     const [row] = await getDb()
-      .select({ id: admins.id, email: admins.email, name: admins.name, isActive: admins.isActive })
+      .select({ id: admins.id, email: admins.email, name: admins.name, isActive: admins.isActive, accountStatus: admins.accountStatus })
       .from(admins)
       .where(eq(admins.email, email))
       .limit(1);
-    if (!row?.isActive) return genericSent;
+    if (!row?.isActive || row.accountStatus !== 'active') return genericSent;
 
     const raw = await issuePasswordToken(row.id, 'reset');
     await logAudit({ actor: row.email, action: 'admin.reset_requested', meta: { adminId: row.id } });
@@ -58,20 +58,24 @@ export async function resetPassword(_p: ActionState, fd: FormData) {
     const next = passwordSchema.parse(fd.get('password'));
     if (next !== String(fd.get('confirm') ?? '')) throw new AppError('Passwords do not match.');
 
-    const adminId = await consumePasswordToken(String(fd.get('token') ?? ''));
-    if (!adminId) throw new AppError('This link is invalid or has expired. Ask a super admin for a new one.', { code: 'AUTH_RESET_LINK_INVALID' });
+    const consumed = await consumePasswordToken(String(fd.get('token') ?? ''));
+    if (!consumed) throw new AppError('This link is invalid or has expired. Ask a super admin for a new one.', { code: 'AUTH_RESET_LINK_INVALID' });
 
     const [row] = await getDb()
-      .select({ email: admins.email, isActive: admins.isActive })
+      .select({ email: admins.email, isActive: admins.isActive, accountStatus: admins.accountStatus })
       .from(admins)
-      .where(eq(admins.id, adminId))
+      .where(eq(admins.id, consumed.adminId))
       .limit(1);
-    if (!row?.isActive) throw new AppError('This account is deactivated.');
+    if (!row?.isActive || ['suspended', 'deactivated'].includes(row.accountStatus)) throw new AppError('This account is suspended or deactivated.');
 
     await getDb()
       .update(admins)
-      .set({ passwordHash: await bcrypt.hash(next, 12), sessionVersion: sql`${admins.sessionVersion} + 1` })
-      .where(eq(admins.id, adminId));
+      .set({
+        passwordHash: await bcrypt.hash(next, 12),
+        ...(consumed.purpose === 'invite' ? { accountStatus: 'active' as const, isActive: true } : {}),
+        sessionVersion: sql`${admins.sessionVersion} + 1`,
+      })
+      .where(eq(admins.id, consumed.adminId));
     await logAudit({ actor: row.email, action: 'admin.password_reset' });
     return 'Password set. You can now sign in.';
   });

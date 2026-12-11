@@ -1,18 +1,21 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { ActionForm } from '@/components/ActionForm';
 import { setElectionAdmins } from '@/lib/actions/elections';
-import { requireSuperPage } from '@/lib/authz';
+import { requireElectionPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
-import { admins, electionAdmins } from '@/lib/db/schema';
+import { adminOrganisationAssignments, admins, electionAdmins, elections } from '@/lib/db/schema';
 import { HelpTip } from '@/components/HelpTip';
 
 export const metadata = { title: 'Election admins' };
 
 export default async function ElectionAdminsTab({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  await requireSuperPage();
+  await requireElectionPage(id, 'election.personnel.manage');
   const db = getDb();
-  const all = await db.select().from(admins).orderBy(admins.name);
+  const [election] = await db.select({ organisationId: elections.organisationId }).from(elections).where(eq(elections.id, id)).limit(1);
+  const all = election?.organisationId ? await db.select({ id: admins.id, name: admins.name, email: admins.email, isActive: admins.isActive, role: admins.role })
+    .from(admins).innerJoin(adminOrganisationAssignments, and(eq(adminOrganisationAssignments.adminId, admins.id), eq(adminOrganisationAssignments.organisationId, election.organisationId), eq(adminOrganisationAssignments.status, 'active')))
+    .where(and(inArray(admins.role, ['election_manager', 'assistant_election_manager']), eq(admins.isActive, true), eq(admins.accountStatus, 'active'))).orderBy(admins.name) : [];
   const assigned = new Set((await db.select({ a: electionAdmins.adminId }).from(electionAdmins).where(eq(electionAdmins.electionId, id))).map((r) => r.a));
 
   return (

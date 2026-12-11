@@ -1,16 +1,16 @@
 'use server';
 
 import bcrypt from 'bcryptjs';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { signOut } from '@/auth';
 import { AppError, getStr, run, type ActionState } from '@/lib/action-utils';
 import { isLastActiveSuperAdmin } from '@/lib/admin-guards';
 import { logAudit } from '@/lib/audit';
-import { requireAdminAction, requireSuperAction } from '@/lib/authz';
+import { hasOrganisationPermission, requireAdminAction, requireOrganisationAction, requireSuperAction } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
 import { isUuid } from '@/lib/db/queries';
-import { admins } from '@/lib/db/schema';
+import { adminOrganisationAssignments, admins } from '@/lib/db/schema';
 import { appUrl } from '@/lib/env';
 import { issuePasswordToken, type PasswordTokenPurpose } from '@/lib/password-tokens';
 import { generateToken } from '@/lib/tokens';
@@ -18,7 +18,7 @@ import { adminCreateSchema, passwordSchema } from '@/lib/validators';
 
 const resetLink = (raw: string) => `${appUrl()}/admin/reset?token=${encodeURIComponent(raw)}`;
 
-/** Super admin creates an admin; access is granted through a one-time link, never a shared password. */
+/** Super Admin creates a System Admin; access starts only after the one-time invitation is redeemed. */
 export async function createAdmin(_p: ActionState, fd: FormData) {
   return run(async () => {
     const user = await requireSuperAction();
@@ -28,6 +28,9 @@ export async function createAdmin(_p: ActionState, fd: FormData) {
       .values({
         name: v.name,
         email: v.email,
+        role: 'system_admin',
+        accountStatus: 'invitation_pending',
+        isActive: true,
         // Unusable until the invite link is used: nobody ever knows this value.
         passwordHash: await bcrypt.hash(generateToken(), 12),
       })
@@ -42,6 +45,28 @@ export async function createAdmin(_p: ActionState, fd: FormData) {
   });
 }
 
+/** System Admin provisions an EM or AEM inside an assigned organisation. */
+export async function createElectionAccount(organisationId: string, role: 'election_manager' | 'assistant_election_manager', _p: ActionState, fd: FormData) {
+  return run(async () => {
+    const user = await requireOrganisationAction(organisationId, role === 'election_manager' ? 'organisation.accounts.create_em' : 'organisation.accounts.create_aem');
+    const v = adminCreateSchema.parse({ name: getStr(fd, 'name'), email: getStr(fd, 'email') });
+    const db = getDb();
+    const [created] = await db.insert(admins).values({
+      name: v.name,
+      email: v.email,
+      role,
+      accountStatus: 'invitation_pending',
+      isActive: true,
+      passwordHash: await bcrypt.hash(generateToken(), 12),
+    }).onConflictDoNothing().returning({ id: admins.id });
+    if (!created) throw new AppError('An account with that email already exists.');
+    await db.insert(adminOrganisationAssignments).values({ adminId: created.id, organisationId, assignedBy: user.id, status: 'active' });
+    const raw = await issuePasswordToken(created.id, 'invite');
+    await logAudit({ actor: user.email, actorId: user.id, action: 'admin.invite', organisationId, targetType: 'admin', targetId: created.id, meta: { role } });
+    return { message: `${role === 'election_manager' ? 'Election Manager' : 'Assistant Election Manager'} created. Send this one-time setup link (valid for 30 minutes):`, link: resetLink(raw) };
+  });
+}
+
 export async function setAdminActive(adminId: string, active: boolean, _p: ActionState, _fd: FormData) {
   return run(async () => {
     const user = await requireSuperAction();
@@ -49,35 +74,27 @@ export async function setAdminActive(adminId: string, active: boolean, _p: Actio
     if (!active && (await isLastActiveSuperAdmin(adminId))) {
       throw new AppError('You cannot deactivate the last active super admin.');
     }
-    await getDb().update(admins).set({ isActive: active }).where(eq(admins.id, adminId));
+    await getDb().update(admins).set({ isActive: active, accountStatus: active ? 'active' : 'deactivated', sessionVersion: sql`${admins.sessionVersion} + 1` }).where(eq(admins.id, adminId));
     await logAudit({ actor: user.email, action: active ? 'admin.activate' : 'admin.deactivate', meta: { adminId } });
     revalidatePath('/admin/admins');
     return active ? 'Admin re-activated.' : 'Admin deactivated (signed out immediately).';
   });
 }
 
-export async function setAdminRole(adminId: string, role: 'super_admin' | 'admin', _p: ActionState, _fd: FormData) {
-  return run(async () => {
-    const user = await requireSuperAction();
-    if (!isUuid(adminId)) throw new AppError('Admin not found.');
-    if (role === 'admin' && (await isLastActiveSuperAdmin(adminId))) {
-      throw new AppError('You cannot demote the last active super admin.');
-    }
-    await getDb()
-      .update(admins)
-      .set({ role, sessionVersion: sql`${admins.sessionVersion} + 1` })
-      .where(eq(admins.id, adminId));
-    await logAudit({ actor: user.email, action: 'admin.change_role', meta: { adminId, role } });
-    revalidatePath('/admin/admins');
-    return role === 'super_admin' ? 'Now a super admin (their sessions were signed out).' : 'No longer a super admin.';
-  });
-}
-
 /** Issues a fresh one-time reset/invite link and invalidates the admin's earlier unused links. */
 export async function issueAdminResetLink(adminId: string, purpose: PasswordTokenPurpose, _p: ActionState, _fd: FormData) {
   return run(async () => {
-    const user = await requireSuperAction();
     if (!isUuid(adminId)) throw new AppError('Admin not found.');
+    const user = await requireAdminAction();
+    const [target] = await getDb().select({ id: admins.id, role: admins.role }).from(admins).where(eq(admins.id, adminId)).limit(1);
+    if (!target) throw new AppError('Account not found.');
+    if (user.role !== 'super_admin') {
+      if (!['election_manager', 'assistant_election_manager'].includes(target.role)) throw new AppError('Only Super Admins can manage this account.');
+      const orgs = await getDb().select({ organisationId: adminOrganisationAssignments.organisationId }).from(adminOrganisationAssignments)
+        .where(and(eq(adminOrganisationAssignments.adminId, adminId), eq(adminOrganisationAssignments.status, 'active')));
+      const allowed = await Promise.all(orgs.map((item) => hasOrganisationPermission(user, item.organisationId, 'organisation.accounts.manage')));
+      if (!allowed.some(Boolean)) throw new AppError('This account is outside your organisation scope.');
+    }
     const raw = await issuePasswordToken(adminId, purpose);
     await logAudit({ actor: user.email, action: 'admin.reset_link', meta: { adminId } });
     return { message: 'One-time link created (valid for 30 minutes, single use):', link: resetLink(raw) };

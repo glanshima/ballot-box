@@ -1,14 +1,30 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, gt, isNull, lte, or } from 'drizzle-orm';
 import { notFound, redirect } from 'next/navigation';
 import { cache } from 'react';
 import { auth } from '@/auth';
-import type { Role } from '@/types/next-auth';
 import { AppError } from './action-utils';
 import { getDb } from './db/client';
 import { getElection, isUuid } from './db/queries';
-import { admins, electionAdmins, electionMembershipRoles, type Election, type ElectionMembershipRole } from './db/schema';
+import {
+  adminOrganisationAssignments,
+  admins,
+  electionAdmins,
+  electionMembershipRoles,
+  electionPermissionGrants,
+  organisations,
+  type AdminRole,
+  type Election,
+  type ElectionMembershipRole,
+} from './db/schema';
+import {
+  ASSISTANT_ELECTION_MANAGER_DEFAULT_PERMISSIONS,
+  ELECTION_MANAGER_DEFAULT_PERMISSIONS,
+  ELECTION_MEMBERSHIP_PERMISSION,
+  type ElectionPermission,
+  type OrganisationPermission,
+} from './permissions';
 
-export type AdminUser = { id: string; email: string; name: string; role: Role };
+export type AdminUser = { id: string; email: string; name: string; role: AdminRole };
 
 /**
  * Current admin, or null. The row is always re-read so deactivation, role changes,
@@ -19,26 +35,49 @@ export const getAdminUser = cache(async (): Promise<AdminUser | null> => {
   const u = session?.user;
   if (!u?.id || !u.role || !u.email) return null;
   const [row] = await getDb()
-    .select({ isActive: admins.isActive, role: admins.role, sessionVersion: admins.sessionVersion })
+    .select({ isActive: admins.isActive, accountStatus: admins.accountStatus, role: admins.role, sessionVersion: admins.sessionVersion })
     .from(admins)
     .where(eq(admins.id, u.id))
     .limit(1);
-  if (!row?.isActive || row.sessionVersion !== u.sessionVersion) return null;
+  if (!row?.isActive || row.accountStatus !== 'active' || row.sessionVersion !== u.sessionVersion) return null;
   return { id: u.id, email: u.email, name: u.name ?? '', role: row.role };
 });
 
 export const isSuper = (u: AdminUser) => u.role === 'super_admin';
 
-/** Election if the user may manage it: super admin = all, admin = only assigned ones. */
+/** Election if the user has an active organisation or election assignment. */
 export async function electionFor(user: AdminUser, electionId: string): Promise<Election | null> {
   if (!isUuid(electionId)) return null;
   const election = await getElection(electionId);
   if (!election) return null;
   if (isSuper(user)) return election;
+  if (!election.organisationId) return null;
+  const now = new Date();
+  const orgAssignment = await getDb().select({ adminId: adminOrganisationAssignments.adminId })
+    .from(adminOrganisationAssignments)
+    .innerJoin(organisations, eq(organisations.id, adminOrganisationAssignments.organisationId))
+    .where(and(
+      eq(adminOrganisationAssignments.adminId, user.id),
+      eq(adminOrganisationAssignments.organisationId, election.organisationId),
+      eq(adminOrganisationAssignments.status, 'active'),
+      eq(organisations.status, 'active'),
+      lte(adminOrganisationAssignments.effectiveAt, now),
+      or(isNull(adminOrganisationAssignments.expiresAt), gt(adminOrganisationAssignments.expiresAt, now)),
+    )).limit(1);
+  if (orgAssignment.length === 0) return null;
+  if (user.role === 'system_admin') return election;
+  if (user.role !== 'election_manager' && user.role !== 'assistant_election_manager') return null;
   const [link] = await getDb()
     .select({ id: electionAdmins.adminId })
     .from(electionAdmins)
-    .where(and(eq(electionAdmins.electionId, electionId), eq(electionAdmins.adminId, user.id)))
+    .where(and(
+      eq(electionAdmins.electionId, electionId),
+      eq(electionAdmins.adminId, user.id),
+      eq(electionAdmins.assignedRole, user.role),
+      eq(electionAdmins.status, 'active'),
+      lte(electionAdmins.effectiveAt, now),
+      or(isNull(electionAdmins.expiresAt), gt(electionAdmins.expiresAt, now)),
+    ))
     .limit(1);
   return link ? election : null;
 }
@@ -54,10 +93,10 @@ export async function requireSuperPage(): Promise<AdminUser> {
   if (!isSuper(u)) redirect('/admin');
   return u;
 }
-export const requireElectionPage = cache(async (electionId: string) => {
+export const requireElectionPage = cache(async (electionId: string, permission: ElectionPermission = 'election.view') => {
   const user = await requireAdminPage();
   const election = await electionFor(user, electionId);
-  if (!election) notFound();
+  if (!election || !(await hasElectionPermission(user, election, permission))) notFound();
   return { user, election };
 });
 
@@ -72,20 +111,85 @@ export async function requireSuperAction(): Promise<AdminUser> {
   if (!isSuper(u)) throw new AppError('Only the super admin can do this.');
   return u;
 }
-export async function requireElectionAction(electionId: string) {
+export async function requireElectionAction(electionId: string, permission: ElectionPermission = 'election.update') {
   const user = await requireAdminAction();
   const election = await electionFor(user, electionId);
-  if (!election) throw new AppError('Election not found.');
+  if (!election || !(await hasElectionPermission(user, election, permission))) throw new AppError('You do not have permission to access this election.');
   return { user, election };
 }
 
+const SYSTEM_ADMIN_ELECTION_PERMISSIONS: readonly ElectionPermission[] = [
+  'election.view', 'election.monitoring.view', 'election.results.view', 'election.personnel.manage',
+];
+
+export async function hasElectionPermission(user: AdminUser, election: Election, permission: ElectionPermission): Promise<boolean> {
+  if (isSuper(user)) return true;
+  if (!election.organisationId || !(await electionFor(user, election.id))) return false;
+  if (user.role === 'system_admin') return SYSTEM_ADMIN_ELECTION_PERMISSIONS.includes(permission);
+  if (permission === 'election.access_codes.distribute') {
+    const [grant] = await getDb().select({ enabled: electionAdmins.canDistributeAccessCodes })
+      .from(electionAdmins)
+      .where(and(eq(electionAdmins.electionId, election.id), eq(electionAdmins.adminId, user.id), eq(electionAdmins.status, 'active')))
+      .limit(1);
+    return grant?.enabled === true;
+  }
+  if (user.role === 'election_manager' && ELECTION_MANAGER_DEFAULT_PERMISSIONS.includes(permission as (typeof ELECTION_MANAGER_DEFAULT_PERMISSIONS)[number])) return true;
+  if (user.role === 'assistant_election_manager') {
+    if (ASSISTANT_ELECTION_MANAGER_DEFAULT_PERMISSIONS.includes(permission as (typeof ASSISTANT_ELECTION_MANAGER_DEFAULT_PERMISSIONS)[number])) return true;
+    const membershipRoles = await electionMembershipRoleList(user, election.id);
+    if (membershipRoles.some((role) => ELECTION_MEMBERSHIP_PERMISSION[role] === permission)) return true;
+    const [grant] = await getDb().select({ permission: electionPermissionGrants.permission })
+      .from(electionPermissionGrants)
+      .where(and(
+        eq(electionPermissionGrants.electionId, election.id),
+        eq(electionPermissionGrants.adminId, user.id),
+        eq(electionPermissionGrants.permission, permission),
+      )).limit(1);
+    return !!grant;
+  }
+  return false;
+}
+
+export async function hasOrganisationPermission(user: AdminUser, organisationId: string, permission: OrganisationPermission): Promise<boolean> {
+  if (isSuper(user)) return true;
+  if (user.role !== 'system_admin' && !(user.role === 'election_manager' && permission === 'organisation.elections.create')) return false;
+  const now = new Date();
+  const [assignment] = await getDb().select({ adminId: adminOrganisationAssignments.adminId })
+    .from(adminOrganisationAssignments)
+    .innerJoin(organisations, eq(organisations.id, adminOrganisationAssignments.organisationId))
+    .where(and(
+      eq(adminOrganisationAssignments.adminId, user.id),
+      eq(adminOrganisationAssignments.organisationId, organisationId),
+      eq(adminOrganisationAssignments.status, 'active'),
+      eq(organisations.status, 'active'),
+      lte(adminOrganisationAssignments.effectiveAt, now),
+      or(isNull(adminOrganisationAssignments.expiresAt), gt(adminOrganisationAssignments.expiresAt, now)),
+    )).limit(1);
+  if (!assignment) return false;
+  return user.role === 'system_admin' || permission === 'organisation.elections.create';
+}
+
+export async function requireOrganisationAction(organisationId: string, permission: OrganisationPermission) {
+  const user = await requireAdminAction();
+  if (!(await hasOrganisationPermission(user, organisationId, permission))) throw new AppError('You do not have permission for this organisation.');
+  return user;
+}
+
 export async function electionMembershipRoleList(user: AdminUser, electionId: string): Promise<ElectionMembershipRole[]> {
-  if (isSuper(user)) return ['register_viewer', 'register_manager', 'register_exporter', 'eligibility_manager', 'correction_officer'];
-  const rows = await getDb()
+  const allRoles: ElectionMembershipRole[] = ['register_viewer', 'register_manager', 'register_exporter', 'eligibility_manager', 'correction_officer'];
+  if (isSuper(user) || user.role === 'election_manager') return allRoles;
+  if (user.role !== 'assistant_election_manager') return [];
+  const [rows, grants] = await Promise.all([getDb()
     .select({ role: electionMembershipRoles.role })
     .from(electionMembershipRoles)
-    .where(and(eq(electionMembershipRoles.electionId, electionId), eq(electionMembershipRoles.adminId, user.id)));
-  return rows.map((r) => r.role);
+    .where(and(eq(electionMembershipRoles.electionId, electionId), eq(electionMembershipRoles.adminId, user.id))),
+    getDb().select({ permission: electionPermissionGrants.permission }).from(electionPermissionGrants)
+      .where(and(eq(electionPermissionGrants.electionId, electionId), eq(electionPermissionGrants.adminId, user.id))),
+  ]);
+  const permissionRoles = Object.entries(ELECTION_MEMBERSHIP_PERMISSION)
+    .filter(([, permission]) => grants.some((grant) => grant.permission === permission))
+    .map(([role]) => role as ElectionMembershipRole);
+  return [...new Set([...rows.map((r) => r.role), ...permissionRoles])];
 }
 
 /** Election-scoped membership data is inaccessible until an explicit role is granted. */
@@ -93,7 +197,7 @@ export async function requireElectionMembershipRoleAction(
   electionId: string,
   accepted: readonly ElectionMembershipRole[],
 ) {
-  const { user, election } = await requireElectionAction(electionId);
+  const { user, election } = await requireElectionAction(electionId, 'election.view');
   const roles = await electionMembershipRoleList(user, electionId);
   if (!accepted.some((role) => roles.includes(role))) throw new AppError('You do not have permission for the membership register.');
   return { user, election, roles };

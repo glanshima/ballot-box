@@ -1,10 +1,9 @@
 /**
- * Demo data: a candidate election (2 positions), a poll, a few voters, and a demo admin
- * assigned to the candidate election. Prints the raw voting links once (they are not stored).
+ * Demo data: a candidate election (2 positions), a poll, and a few voters.
+ * Prints the raw voting links once (they are not stored).
  * Run:  npm run seed      (uses DATABASE_URL from .env.local / .env)
  * Seed data lives ONLY here, never in application code.
  */
-import bcrypt from 'bcryptjs';
 import { config } from 'dotenv';
 
 config({ path: ['.env.local', '.env'] });
@@ -52,14 +51,6 @@ async function main() {
     { electionId: poll!.id, label: 'Saturday 20 March', sortOrder: 2 },
   ]);
 
-  const adminPassword = generateToken().slice(0, 16);
-  const [demoAdmin] = await db
-    .insert(s.admins)
-    .values({ email: 'demo.admin@example.com', name: 'Demo Admin', passwordHash: await bcrypt.hash(adminPassword, 12) })
-    .onConflictDoNothing()
-    .returning();
-  if (demoAdmin) await db.insert(s.electionAdmins).values({ electionId: cand!.id, adminId: demoAdmin.id });
-
   console.log('\nSeeded. Demo voting links (shown once):');
   for (const [label, e] of [['candidate', cand!], ['poll', poll!]] as const) {
     for (const n of [1, 2, 3]) {
@@ -74,8 +65,6 @@ async function main() {
       console.log(`  [${label}] demo${n}: ${base}/vote/${raw}`);
     }
   }
-  if (demoAdmin) console.log(`\nDemo admin (assigned to the candidate election): demo.admin@example.com / ${adminPassword}`);
-  else console.log('\nDemo admin already exists; password unchanged.');
   console.log(`Candidate election id: ${cand!.id}\nPoll id: ${poll!.id}\n`);
 }
 

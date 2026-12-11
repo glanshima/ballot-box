@@ -24,7 +24,7 @@ export async function issuePasswordToken(adminId: string, purpose: PasswordToken
 }
 
 /** Atomically marks a token used and returns its admin. Null when unknown, expired, or already used. */
-export async function consumePasswordToken(raw: string): Promise<string | null> {
+export async function consumePasswordToken(raw: string): Promise<{ adminId: string; purpose: PasswordTokenPurpose } | null> {
   if (!TOKEN_REGEX.test(raw)) return null;
   const [row] = await getDb()
     .update(adminPasswordTokens)
@@ -36,6 +36,6 @@ export async function consumePasswordToken(raw: string): Promise<string | null> 
         gt(adminPasswordTokens.expiresAt, new Date()),
       ),
     )
-    .returning({ adminId: adminPasswordTokens.adminId });
-  return row?.adminId ?? null;
+    .returning({ adminId: adminPasswordTokens.adminId, purpose: adminPasswordTokens.purpose });
+  return row ?? null;
 }

@@ -22,7 +22,7 @@ export const dynamic = 'force-dynamic';
 /** Read-only for everyone: no code path in the app modifies ballots. */
 export default async function ResultsTab({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { election } = await requireElectionPage(id);
+  const { election } = await requireElectionPage(id, 'election.results.view');
   const serverNow = await getDatabaseNow();
   const res = await loadResultsForViewer(id, 'admin');
 

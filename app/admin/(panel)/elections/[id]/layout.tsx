@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { and, count, eq, inArray } from 'drizzle-orm';
 import { StatusBadge } from '@/components/StatusBadge';
 import { ElectionWorkspaceNav } from '@/components/ElectionWorkspaceNav';
-import { electionMembershipRoleList, isSuper, requireElectionPage } from '@/lib/authz';
+import { electionMembershipRoleList, hasElectionPermission, isSuper, requireElectionPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
 import { nominations, nominees, optionSuggestions } from '@/lib/db/schema';
 import { getAdminContextLinks, getManagementTabs } from '@/lib/election-setup';
@@ -19,6 +19,7 @@ export default async function ElectionLayout({
   const { id } = await params;
   const { user, election } = await requireElectionPage(id);
   const membershipRoles = await electionMembershipRoleList(user, id);
+  const canManagePersonnel = await hasElectionPermission(user, election, 'election.personnel.manage');
   let pendingCount = 0;
   if (election.type === 'poll' && election.nominationMode === 'member') {
     const [row] = await getDb()
@@ -67,7 +68,7 @@ export default async function ElectionLayout({
         isDraft={election.status === 'draft'}
         draftSteps={draftSteps}
         managementTabs={getManagementTabs({ election, pendingCount })}
-        contextLinks={getAdminContextLinks({ election, superAdmin: isSuper(user), membershipRoles })}
+        contextLinks={getAdminContextLinks({ election, superAdmin: isSuper(user), managePersonnel: canManagePersonnel, membershipRoles })}
       />
       {children}
     </div>

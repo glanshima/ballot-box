@@ -97,7 +97,7 @@ async function makeNominee(
   return n!;
 }
 
-async function makeAdmin(role: 'admin' | 'super_admin' = 'admin') {
+async function makeAdmin(role: 'system_admin' | 'super_admin' = 'system_admin') {
   const [a] = await x.db
     .insert(x.s.admins)
     .values({
@@ -105,6 +105,7 @@ async function makeAdmin(role: 'admin' | 'super_admin' = 'admin') {
       name: 'Integration admin',
       passwordHash: 'unusable-in-tests',
       role,
+      accountStatus: 'active',
     })
     .returning();
   createdAdmins.push(a!.id);
@@ -171,10 +172,7 @@ d('nominations (integration)', () => {
   });
 
   afterAll(async () => {
-    if (createdElections.length) {
-      await x.db.delete(x.s.auditLog).where(inArray(x.s.auditLog.electionId, createdElections));
-      await x.db.delete(x.s.elections).where(inArray(x.s.elections.id, createdElections));
-    }
+    if (createdElections.length) await x.db.delete(x.s.elections).where(inArray(x.s.elections.id, createdElections));
     if (createdAdmins.length) await x.db.delete(x.s.admins).where(inArray(x.s.admins.id, createdAdmins));
   });
 

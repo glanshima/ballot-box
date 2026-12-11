@@ -30,7 +30,7 @@ export const metadata = { title: 'Access' };
 
 export default async function AccessTab({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { user, election } = await requireElectionPage(id);
+  const { user, election } = await requireElectionPage(id, 'election.notifications.manage');
   redirectDraftElection(election.status, id, 4);
   const db = getDb();
   const superUser = isSuper(user);

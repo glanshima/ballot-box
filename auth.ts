@@ -36,12 +36,13 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
             role: admins.role,
             sessionVersion: admins.sessionVersion,
             isActive: admins.isActive,
+            accountStatus: admins.accountStatus,
           })
           .from(admins)
           .where(eq(admins.email, email))
           .limit(1);
         const ok = await bcrypt.compare(parsed.data.password, row?.passwordHash ?? getDummyHash());
-        if (!row || !row.isActive || !ok) return null;
+        if (!row || !row.isActive || row.accountStatus !== 'active' || !ok) return null;
         return { id: row.id, email: row.email, name: row.name, role: row.role, sessionVersion: row.sessionVersion };      },
     }),
   ],

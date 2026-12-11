@@ -5,7 +5,7 @@ import { authConfig } from './auth.config';
 const { auth } = NextAuth(authConfig);
 
 const UNSAFE = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
-const SUPER_ONLY = ['/admin/admins', '/admin/elections/new'];
+const SUPER_ONLY = ['/admin/admins', '/admin/platform-settings'];
 const PUBLIC_AUTH_PAGES = new Set(['/admin/login', '/admin/forgot', '/admin/reset']);
 
 function isSameOrigin(req: Parameters<Parameters<typeof auth>[0]>[0]) {

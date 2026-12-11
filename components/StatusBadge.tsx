@@ -21,12 +21,14 @@ const STYLES: Record<string, string> = {
   candidate: 'bg-indigo-50 text-indigo-800 ring-1 ring-inset ring-indigo-200',
   poll: 'bg-sky-50 text-sky-800 ring-1 ring-inset ring-sky-200',
   active: 'bg-emerald-50 text-emerald-800 ring-1 ring-inset ring-emerald-200',
+  invitation_pending: 'bg-sky-50 text-sky-800 ring-1 ring-inset ring-sky-200',
+  suspended: 'bg-amber-50 text-amber-900 ring-1 ring-inset ring-amber-200',
   deactivated: 'bg-slate-100 text-slate-600 ring-1 ring-inset ring-slate-300/70',
 };
 
 const LABELS: Record<string, string> = {
   consent_sent: 'Consent sent', candidate: 'Candidate election', poll: 'Poll',
-  active: 'Active', deactivated: 'Deactivated',
+  active: 'Active', invitation_pending: 'Invitation pending', suspended: 'Suspended', deactivated: 'Deactivated',
 };
 
 export function StatusBadge({ value }: { value: string }) {

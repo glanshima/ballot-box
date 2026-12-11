@@ -1,6 +1,8 @@
 import type { DefaultSession } from 'next-auth';
 
-export type Role = 'super_admin' | 'admin';
+import type { AdminRole } from '@/lib/db/schema';
+
+export type Role = AdminRole;
 
 declare module 'next-auth' {
   interface User {

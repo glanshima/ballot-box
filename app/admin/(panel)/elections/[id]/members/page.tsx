@@ -28,7 +28,7 @@ export default async function MembersTab({ params, searchParams }: {
   const { id } = await params;
   const { q = '', section: rawSection = 'register' } = await searchParams;
   const section = ['register', 'import', 'rules', 'roles'].includes(rawSection) ? rawSection : 'register';
-  const { user, election } = await requireElectionPage(id);
+  const { user, election } = await requireElectionPage(id, 'election.register.view');
   redirectDraftElection(election.status, id, 3, section);
   const superAdmin = isSuper(user);
   const roles = await electionMembershipRoleList(user, id);

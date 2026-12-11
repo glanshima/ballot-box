@@ -34,7 +34,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         <div>
           <div className="flex items-center gap-2"><h1 className="text-2xl font-bold tracking-tight text-slate-950">Election monitoring</h1><HelpTip label="Monitoring scope details" ariaLabel="Monitoring scope details" openOnHover dark>{helpText}</HelpTip></div>
         </div>
-        {isSuper(user) && <Link href="/admin/elections/new" className="btn btn-primary">+ New election</Link>}
+        {(isSuper(user) || user.role === 'system_admin' || user.role === 'election_manager') && <Link href="/admin/elections/new" className="btn btn-primary">+ New election</Link>}
       </div>
       <MonitoringDashboard initialData={data} />
     </div>

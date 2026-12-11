@@ -17,7 +17,7 @@ export const metadata = { title: 'Voters' };
 export default async function VotersTab({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ q?: string; status?: string }> }) {
   const { id } = await params;
   const { q = '', status = 'all' } = await searchParams;
-  const { election } = await requireElectionPage(id);
+  const { election } = await requireElectionPage(id, 'election.register.view');
   redirectDraftElection(election.status, id, 3);
   const conditions = [eq(voters.electionId, id)];
   if (q.trim()) conditions.push(or(ilike(voters.name, `%${q.trim()}%`), ilike(voters.email, `%${q.trim()}%`), ilike(voters.phone, `%${q.trim()}%`))!);

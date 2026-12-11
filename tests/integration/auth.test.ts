@@ -23,14 +23,15 @@ const createdAdmins: string[] = [];
 /** Active super admins that existed before this file ran; parked and restored so counts are deterministic. */
 const parkedSupers: string[] = [];
 
-async function makeAdmin(opts: { role?: 'admin' | 'super_admin'; isActive?: boolean } = {}) {
+async function makeAdmin(opts: { role?: 'system_admin' | 'super_admin'; isActive?: boolean } = {}) {
   const [row] = await db
     .insert(s.admins)
     .values({
       email: `t-${crypto.randomUUID()}@test.invalid`,
       name: 'Test admin',
       passwordHash: 'unusable-in-tests',
-      role: opts.role ?? 'admin',
+      role: opts.role ?? 'system_admin',
+      accountStatus: 'active',
       isActive: opts.isActive ?? true,
     })
     .returning();
@@ -74,7 +75,7 @@ d('admin auth (integration)', () => {
     it('can be consumed exactly once', async () => {
       const a = await makeAdmin();
       const raw = await pt.issuePasswordToken(a.id, 'reset');
-      expect(await pt.consumePasswordToken(raw)).toBe(a.id);
+      expect(await pt.consumePasswordToken(raw)).toMatchObject({ adminId: a.id, purpose: 'reset' });
       expect(await pt.consumePasswordToken(raw)).toBeNull();
     });
 
@@ -105,7 +106,7 @@ d('admin auth (integration)', () => {
       const first = await pt.issuePasswordToken(a.id, 'reset');
       const second = await pt.issuePasswordToken(a.id, 'invite');
       expect(await pt.consumePasswordToken(first)).toBeNull();
-      expect(await pt.consumePasswordToken(second)).toBe(a.id);
+      expect(await pt.consumePasswordToken(second)).toMatchObject({ adminId: a.id, purpose: 'invite' });
     });
   });
 
@@ -133,7 +134,7 @@ d('admin auth (integration)', () => {
     it('returns the database role, not the one baked into the session', async () => {
       const a = await makeAdmin();
       authMock.mockResolvedValue(asSession(a, a.sessionVersion));
-      expect(await az.getAdminUser()).toMatchObject({ id: a.id, role: 'admin' });
+      expect(await az.getAdminUser()).toMatchObject({ id: a.id, role: 'system_admin' });
 
       const [b] = await db
         .update(s.admins)
@@ -167,7 +168,7 @@ d('admin auth (integration)', () => {
       await db.update(s.admins).set({ isActive: false }).where(eq(s.admins.id, a.id));
       expect(await az.getAdminUser()).toBeNull();
 
-      authMock.mockResolvedValue({ user: { email: a.email, role: 'admin', sessionVersion: 1 } });
+      authMock.mockResolvedValue({ user: { email: a.email, role: 'system_admin', sessionVersion: 1 } });
       expect(await az.getAdminUser()).toBeNull();
     });
   });

@@ -385,9 +385,10 @@ export function getManagementTabs(args: {
 export function getAdminContextLinks(args: {
   election: Pick<Election, 'votingLocation' | 'nominationsEnabled' | 'type' | 'nominationMode'>;
   superAdmin: boolean;
+  managePersonnel?: boolean;
   membershipRoles: ElectionMembershipRole[];
 }): WorkspaceTab[] {
-  const { election, superAdmin, membershipRoles } = args;
+  const { election, superAdmin, membershipRoles, managePersonnel = superAdmin } = args;
   const links: WorkspaceTab[] = [];
   if (superAdmin || membershipRoles.length > 0) {
     links.push({ href: '/members', label: 'Membership register' });
@@ -401,7 +402,7 @@ export function getAdminContextLinks(args: {
   if (election.votingLocation === 'venue_only') {
     links.push({ href: '/venue-screen', label: 'Venue screen' });
   }
-  if (superAdmin) {
+  if (managePersonnel) {
     links.push({ href: '/admins', label: 'Election admins' });
   }
   return links;

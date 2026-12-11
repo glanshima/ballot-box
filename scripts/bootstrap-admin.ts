@@ -36,7 +36,7 @@ async function main() {
     }
     await db
       .update(admins)
-      .set({ passwordHash: hash, role: 'super_admin', isActive: true, sessionVersion: sql`${admins.sessionVersion} + 1` })
+      .set({ passwordHash: hash, role: 'super_admin', accountStatus: 'active', isActive: true, sessionVersion: sql`${admins.sessionVersion} + 1` })
       .where(eq(admins.id, existing.id));
     console.log(`Password for ${email} replaced and all their sessions were signed out.`);
     if (existing.role !== 'super_admin') console.log(`Role changed from ${existing.role} to super_admin.`);
@@ -44,7 +44,7 @@ async function main() {
     return;
   }
 
-  await db.insert(admins).values({ email, name: 'Super admin', passwordHash: hash, role: 'super_admin' });
+  await db.insert(admins).values({ email, name: 'Super admin', passwordHash: hash, role: 'super_admin', accountStatus: 'active' });
   console.log(`Created super admin ${email}. They can now sign in and change their password under Account.`);
 }
 

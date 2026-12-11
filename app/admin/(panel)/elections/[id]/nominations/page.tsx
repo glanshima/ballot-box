@@ -277,7 +277,7 @@ function MemberNominations({
 
 export default async function NominationsTab({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { user, election } = await requireElectionPage(id);
+  const { user, election } = await requireElectionPage(id, 'election.nominations.manage');
   redirectDraftElection(election.status, id, 2);
   const db = getDb();
   const draft = election.status === 'draft';

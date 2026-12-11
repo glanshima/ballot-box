@@ -83,7 +83,7 @@ function SuggestionCard({ electionId, suggestion, draft }: { electionId: string;
 
 export default async function SuggestionsTab({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { election } = await requireElectionPage(id);
+  const { election } = await requireElectionPage(id, 'election.suggestions.manage');
   redirectDraftElection(election.status, id, 2);
   const draft = election.status === 'draft';
   const suggestUrl = `${appUrl()}/nominate/${id}`;
