@@ -1,5 +1,6 @@
 import { mapHttpFailure, NETWORK_FAILURE, postJson } from './http';
 import type { MessageProvider } from '../types';
+import { formatEmailFrom } from '../email-sender';
 
 export const resendProvider = (env: Record<string, string | undefined> = process.env): MessageProvider => ({
   channel: 'email',
@@ -8,7 +9,7 @@ export const resendProvider = (env: Record<string, string | undefined> = process
     const res = await postJson(
       'https://api.resend.com/emails',
       { authorization: `Bearer ${env.RESEND_API_KEY}` },
-      { from: env.EMAIL_FROM, to: [msg.to], subject: msg.subject ?? '', text: msg.text, html: msg.html },
+      { from: formatEmailFrom(env), to: [msg.to], subject: msg.subject ?? '', text: msg.text, html: msg.html },
     );
     if (!res) return NETWORK_FAILURE;
     if (!res.ok) return mapHttpFailure(res.status);
