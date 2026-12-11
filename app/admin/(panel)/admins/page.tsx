@@ -36,7 +36,7 @@ export default async function AdminsPage() {
           <ActionForm
             action={createAdmin}
             className="space-y-3.5"
-            submitLabel="Create admin"
+            submitLabel="Create admin & send setup link"
             resetOnSuccess
             shareLink={{ title: 'BallotBox System Admin setup', message: 'Complete your BallotBox System Admin account setup. This one-time link expires in 30 minutes.', emailField: 'email' }}
           >
@@ -50,7 +50,7 @@ export default async function AdminsPage() {
             </div>
           </ActionForm>
           <p className="hint mt-3">
-            Creating a System Admin returns a one-time setup link (valid 30 minutes). Assign the account to an organisation before granting organisation access.
+            The setup link is emailed to the address entered above after the account is created. It is valid for 30 minutes and can only be used once. Copy or share the link below if email delivery is unavailable.
           </p>
           <p className="hint">
             System Admins can access only the organisations assigned to them.
