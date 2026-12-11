@@ -11,7 +11,7 @@ export const metadata = { title: 'Admins' };
 export default async function AdminsPage() {
   await requireSuperPage();
   const db = getDb();
-  const [list, organisationRows, availableOrganisations] = await Promise.all([
+  const [list, availableOrganisations, organisationRows] = await Promise.all([
     db.select().from(admins).where(eq(admins.role, 'system_admin')).orderBy(asc(admins.name)),
     db.select({ id: organisations.id, name: organisations.name }).from(organisations).orderBy(asc(organisations.name)),
     db.select({ adminId: adminOrganisationAssignments.adminId, name: organisations.name })
