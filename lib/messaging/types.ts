@@ -3,6 +3,7 @@ export const ALL_CHANNELS: Channel[] = ['email', 'sms', 'whatsapp'];
 
 export type SendInput = {
   to: string;
+  fromName?: string;
   subject?: string;
   html?: string;
   text: string;
