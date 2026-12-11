@@ -183,6 +183,13 @@
       "when": 1796982091057,
       "tag": "0025_breezy_ender_wiggin",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796983000000,
+      "tag": "0026_organisation_department_branding",
+      "breakpoints": true
     }
   ]
 }
