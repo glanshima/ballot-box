@@ -37,7 +37,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
           title,
           contact.length ? '' : undefined,
           ...contact,
-        ].filter((line): line is string => !!line).join('\\n');
+        ].filter((line): line is string => !!line).join('\n');
         items.push({ category, title, url, message });
       }
     }
