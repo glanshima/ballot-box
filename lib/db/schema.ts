@@ -54,11 +54,37 @@ export const organisations = pgTable('organisations', {
   contactPhone: text('contact_phone'),
   address: text('address'),
   logoUrl: text('logo_url'),
+  secondaryLogoUrl: text('secondary_logo_url'),
+  brandingMode: text('branding_mode', { enum: ['none', 'banner', 'logos', 'letterhead'] }).notNull().default('logos'),
+  brandingLogoLayout: text('branding_logo_layout', { enum: ['left', 'right', 'both'] }).notNull().default('left'),
+  brandingBannerUrl: text('branding_banner_url'),
+  brandingWebsite: text('branding_website'),
   settings: jsonb('settings').$type<Record<string, unknown>>().notNull().default({}),
   createdBy: uuid('created_by').references(() => admins.id, { onDelete: 'set null' }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [check('organisations_status_check', sql`${t.status} IN ('active','suspended','deactivated')`)]);
+
+/** Optional departments belong to one organisation. Logo slots inherit independently unless explicitly overridden. */
+export const departments = pgTable('departments', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  organisationId: uuid('organisation_id').notNull().references(() => organisations.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  slug: text('slug').notNull(),
+  primaryLogoMode: text('primary_logo_mode', { enum: ['inherit', 'custom', 'hidden'] }).notNull().default('inherit'),
+  primaryLogoUrl: text('primary_logo_url'),
+  secondaryLogoMode: text('secondary_logo_mode', { enum: ['inherit', 'custom', 'hidden'] }).notNull().default('inherit'),
+  secondaryLogoUrl: text('secondary_logo_url'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  unique('departments_organisation_slug_uq').on(t.organisationId, t.slug),
+  index('departments_organisation_idx').on(t.organisationId),
+  check('departments_primary_logo_mode_check', sql`${t.primaryLogoMode} IN ('inherit','custom','hidden')`),
+  check('departments_secondary_logo_mode_check', sql`${t.secondaryLogoMode} IN ('inherit','custom','hidden')`),
+  check('departments_primary_custom_logo_check', sql`${t.primaryLogoMode} <> 'custom' OR ${t.primaryLogoUrl} IS NOT NULL`),
+  check('departments_secondary_custom_logo_check', sql`${t.secondaryLogoMode} <> 'custom' OR ${t.secondaryLogoUrl} IS NOT NULL`),
+]);
 
 /** A user's scope within each organisation; account role remains separate. */
 export const adminOrganisationAssignments = pgTable('admin_organisation_assignments', {
@@ -104,6 +130,7 @@ export const elections = pgTable('elections', {
   id: uuid('id').primaryKey().defaultRandom(),
   /** Null is reserved for legacy elections awaiting Super Admin organisation assignment. */
   organisationId: uuid('organisation_id').references(() => organisations.id, { onDelete: 'restrict' }),
+  departmentId: uuid('department_id').references(() => departments.id, { onDelete: 'set null' }),
   title: text('title').notNull(),
   description: text('description'),
   type: text('type', { enum: ['candidate', 'poll'] }).notNull(),
