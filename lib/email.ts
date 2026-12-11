@@ -23,7 +23,7 @@ export async function sendInvitationEmail(args: {
   const greeting = args.name ? `Hello ${esc(args.name)},` : 'Hello,';
   const closes = args.closesAt.toUTCString();
   const { error } = await resend.emails.send({
-    from: formatEmailFrom(env),
+    from: formatEmailFrom(env, args.branding?.brandingOrgName ? `${args.branding.brandingOrgName} via Ballot Box` : undefined),
     to: args.to,
     subject: `Your voting link: ${args.electionTitle}`,
     text:
@@ -81,7 +81,7 @@ export async function sendConsentEmail(args: {
   const position = args.position ? ` for ${esc(args.position)}` : '';
   const expires = args.expiresAt.toUTCString();
   const { error } = await resend.emails.send({
-    from: formatEmailFrom(env),
+    from: formatEmailFrom(env, args.branding?.brandingOrgName ? `${args.branding.brandingOrgName} via Ballot Box` : undefined),
     to: args.to,
     subject: `Consent needed: ${args.electionTitle}`,
     text:
@@ -112,7 +112,7 @@ export async function sendNominationOtpEmail(args: {
   const resend = new Resend(env.RESEND_API_KEY);
   const greeting = args.name ? `Hello ${esc(args.name)},` : 'Hello,';
   const { error } = await resend.emails.send({
-    from: formatEmailFrom(env),
+    from: formatEmailFrom(env, args.branding?.brandingOrgName ? `${args.branding.brandingOrgName} via Ballot Box` : undefined),
     to: args.to,
     subject: `Your nomination code: ${args.electionTitle}`,
     text:
