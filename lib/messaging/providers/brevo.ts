@@ -12,7 +12,7 @@ export const brevoProvider = (env: Record<string, string | undefined> = process.
   channel: 'email',
   name: 'brevo',
   async send(msg) {
-    const sender = parseEmailSender(env);
+    const sender = parseEmailSender(env, msg.fromName);
     const res = await postJson(
       'https://api.brevo.com/v3/smtp/email',
       { 'api-key': env.BREVO_API_KEY ?? '' },
