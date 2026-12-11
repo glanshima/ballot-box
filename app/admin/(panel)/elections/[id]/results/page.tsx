@@ -1,5 +1,4 @@
-import { ExportResults } from '@/components/ExportResults';
-import { ResultsImageExport } from '@/components/ResultsImageExport';
+import { ResultsExportPanel } from '@/components/ResultsExportPanel';
 import { ResultsView } from '@/components/ResultsView';
 import { ResultsVerificationStrip } from '@/components/ResultsVerificationStrip';
 import { requireElectionPage } from '@/lib/authz';
@@ -61,8 +60,7 @@ export default async function ResultsTab({ params }: { params: Promise<{ id: str
       <ResultsVerificationStrip status={res.election.status} publishedAt={publishedAt} timezone={res.election.timezone} hash={hash} runoffCount={runoffs.length} />
       <ResultsView results={res.results} runoffs={runoffs} published={election.status === 'published'} />
       <TieManagement election={election} results={res.results} resolutions={resolutions} rounds={rounds} />
-      <ExportResults electionId={id} />
-      <ResultsImageExport title={res.election.title} results={res.results} runoffs={runoffs} hash={hash} status={res.election.status} publishedAt={publishedAt} timezone={res.election.timezone} orgName={res.election.brandingOrgName} />
+      <ResultsExportPanel electionId={id} title={res.election.title} results={res.results} runoffs={runoffs} hash={hash} status={res.election.status} publishedAt={publishedAt} timezone={res.election.timezone} orgName={res.election.brandingOrgName} />
     </div>
   );
 }

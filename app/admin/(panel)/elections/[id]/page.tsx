@@ -51,11 +51,11 @@ export default async function ElectionWorkspace({
 
   if (election.status === 'draft') {
     const step = parseDraftStep(query.step);
-    const readiness = step === 5 ? await getDraftElectionReadiness(election) : null;
+    const readiness = await getDraftElectionReadiness(election);
     const history = step === 5 ? await lifecycleEvents(id) : [];
     const filteredQuery = { q: query.q ?? '', status: query.status ?? 'all' };
     return (
-      <DraftStepShell base={`/admin/elections/${id}`} step={step}>
+      <DraftStepShell base={`/admin/elections/${id}`} step={step} steps={readiness.steps}>
         {step === 1 && <BasicsAndScheduleSection election={election} superAdmin={superAdmin} />}
 
         {step === 2 && (
