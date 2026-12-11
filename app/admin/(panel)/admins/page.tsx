@@ -1,7 +1,7 @@
 import { asc, eq } from 'drizzle-orm';
 import { ActionForm } from '@/components/ActionForm';
 import { StatusBadge } from '@/components/StatusBadge';
-import { createAdmin, issueAdminResetLink, setAdminActive } from '@/lib/actions/admins';
+import { createAdmin, issueAdminResetLink, resendAdminInvite, setAdminActive } from '@/lib/actions/admins';
 import { requireSuperPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
 import { adminOrganisationAssignments, admins, organisations } from '@/lib/db/schema';
@@ -11,8 +11,9 @@ export const metadata = { title: 'Admins' };
 export default async function AdminsPage() {
   await requireSuperPage();
   const db = getDb();
-  const [list, organisationRows] = await Promise.all([
+  const [list, organisationRows, availableOrganisations] = await Promise.all([
     db.select().from(admins).where(eq(admins.role, 'system_admin')).orderBy(asc(admins.name)),
+    db.select({ id: organisations.id, name: organisations.name }).from(organisations).orderBy(asc(organisations.name)),
     db.select({ adminId: adminOrganisationAssignments.adminId, name: organisations.name })
       .from(adminOrganisationAssignments)
       .innerJoin(organisations, eq(organisations.id, adminOrganisationAssignments.organisationId))
@@ -20,6 +21,7 @@ export default async function AdminsPage() {
   ]);
   const organisationNames = new Map<string, string[]>();
   for (const row of organisationRows) organisationNames.set(row.adminId, [...(organisationNames.get(row.adminId) ?? []), row.name]);
+
 
   return (
     <div className="space-y-6">
@@ -47,6 +49,14 @@ export default async function AdminsPage() {
             <div>
               <label htmlFor="admin-email" className="label">Email *</label>
               <input id="admin-email" name="email" type="email" className="input" required autoComplete="off" />
+            </div>
+            <div>
+              <label htmlFor="admin-organisation" className="label">Initial organisation *</label>
+              <select id="admin-organisation" name="organisationId" className="input" required defaultValue="">
+                <option value="" disabled>Select an organisation</option>
+                {availableOrganisations.map((org) => <option key={org.id} value={org.id}>{org.name}</option>)}
+              </select>
+              {availableOrganisations.length === 0 && <p className="hint mt-1">Create an organisation before creating a System Admin.</p>}
             </div>
           </ActionForm>
           <p className="hint mt-3">
@@ -84,6 +94,12 @@ export default async function AdminsPage() {
                     />
                   </div>
 
+                  {a.accountStatus === 'invitation_pending' && (
+                    <div className="mt-3">
+                      <ActionForm action={resendAdminInvite.bind(null, a.id)} submitLabel="Resend setup link" submitClass="btn btn-secondary btn-sm"
+                        shareLink={{ title: 'Ballot Box administrator setup', message: 'Use this new one-time link to complete your Ballot Box administrator account setup. Any earlier unused setup link has been invalidated.' }} />
+                    </div>
+                  )}
                   <div className="mt-3 flex flex-wrap items-start gap-2">
                     <details className="group rounded-lg border border-slate-200/80 bg-slate-50/70 px-3 py-2">
                       <summary className="cursor-pointer text-xs font-semibold text-indigo-700 hover:text-indigo-900">
