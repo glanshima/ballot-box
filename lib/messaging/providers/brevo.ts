@@ -2,12 +2,6 @@ import { mapHttpFailure, NETWORK_FAILURE, postJson } from './http';
 import type { MessageProvider } from '../types';
 import { parseEmailSender } from '../email-sender';
 
-/** "Name <addr@x>" or "addr@x" -> { name?, email } */
-function parseFrom(from: string): { name?: string; email: string } {
-  const m = from.match(/^\s*(.*?)\s*<([^>]+)>\s*$/);
-  return m ? { name: m[1] || undefined, email: m[2]! } : { email: from.trim() };
-}
-
 export const brevoProvider = (env: Record<string, string | undefined> = process.env): MessageProvider => ({
   channel: 'email',
   name: 'brevo',
