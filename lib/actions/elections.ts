@@ -11,7 +11,7 @@ import { isOwnUpload } from '@/lib/upload-policy';
 import { imageDimensions } from '@/lib/image-dimensions';
 import { getDb, rowsOf } from '@/lib/db/client';
 import { getElection, getOptions, isUuid } from '@/lib/db/queries';
-import { adminOrganisationAssignments, admins, electionAdmins, electionPersonnelEvents, elections, nominations, options, organisations, voters } from '@/lib/db/schema';
+import { adminOrganisationAssignments, admins, departments, electionAdmins, electionPersonnelEvents, elections, nominations, options, organisations, voters } from '@/lib/db/schema';
 import { assertDraft, launchProblems } from '@/lib/election-rules';
 import { candidateEmails, revokeCodeGrants } from '@/lib/grants';
 import { dateSchema, electionSchema } from '@/lib/validators';
@@ -200,15 +200,39 @@ export async function createElection(_p: ActionState, fd: FormData) {
   return run(async () => {
     const organisationId = getStr(fd, 'organisationId') ?? '';
     if (!isUuid(organisationId)) throw new AppError('Choose an organisation for this election.');
-    const [organisation] = await getDb().select({ id: organisations.id }).from(organisations).where(eq(organisations.id, organisationId)).limit(1);
+    const db = getDb();
+    const [organisation] = await db.select().from(organisations).where(eq(organisations.id, organisationId)).limit(1);
     if (!organisation) throw new AppError('Choose a valid organisation.');
+    const departmentId = getStr(fd, 'departmentId') || null;
+    const [department] = departmentId
+      ? await db.select().from(departments).where(and(eq(departments.id, departmentId), eq(departments.organisationId, organisationId))).limit(1)
+      : [null];
+    if (departmentId && !department) throw new AppError('Choose a department that belongs to the selected organisation.');
     const user = await requireOrganisationAction(organisationId, 'organisation.elections.create');
     const v = electionSchema.parse(electionInput(fd));
-    const db = getDb();
+    const primaryLogo = department?.primaryLogoMode === 'hidden' ? null : department?.primaryLogoMode === 'custom' ? department.primaryLogoUrl : organisation.logoUrl;
+    const primaryLogoPath = department?.primaryLogoMode === 'hidden' ? null : department?.primaryLogoMode === 'custom' ? department.primaryLogoPath : organisation.logoPath;
+    const secondaryLogo = department?.secondaryLogoMode === 'hidden' ? null : department?.secondaryLogoMode === 'custom' ? department.secondaryLogoUrl : organisation.secondaryLogoUrl;
+    const secondaryLogoPath = department?.secondaryLogoMode === 'hidden' ? null : department?.secondaryLogoMode === 'custom' ? department.secondaryLogoPath : organisation.secondaryLogoPath;
+    const resolvedLayout = primaryLogo && secondaryLogo ? 'both' : primaryLogo ? 'left' : secondaryLogo ? 'right' : 'left';
     const [row] = await db
       .insert(elections)
       .values({
         organisationId,
+        departmentId,
+        brandingMode: organisation.brandingMode,
+        brandingLogoLayout: resolvedLayout,
+        brandingBannerUrl: organisation.brandingBannerUrl,
+        brandingBannerPath: organisation.brandingBannerPath,
+        brandingLeftLogoUrl: resolvedLayout === 'right' ? null : primaryLogo,
+        brandingLeftLogoPath: resolvedLayout === 'right' ? null : primaryLogoPath,
+        brandingRightLogoUrl: resolvedLayout === 'left' ? null : secondaryLogo,
+        brandingRightLogoPath: resolvedLayout === 'left' ? null : secondaryLogoPath,
+        brandingOrgName: organisation.name,
+        brandingOrgAddress: organisation.address,
+        brandingOrgPhone: organisation.contactPhone,
+        brandingOrgEmail: organisation.contactEmail,
+        brandingOrgWebsite: organisation.brandingWebsite,
         title: v.title,
         description: v.description ?? null,
         type: v.type,
