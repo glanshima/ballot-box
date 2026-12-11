@@ -23,7 +23,7 @@ export async function sendAdminSetupEmail(args: { to: string; name: string; role
     '',
     'This link expires in 30 minutes and can only be used once.',
     'If you were not expecting this invitation, contact the person who created your account.',
-  ].join('\\n');
+  ].join('\n');
   const html = renderElectionEmailShell(
     `<p>${greeting}</p><p>A <strong>${esc(args.roleLabel)}</strong> account has been created for you on Ballot Box.</p><p>Use the secure link below to set your password and activate your account.</p>${renderEmailButton('Set up my account', args.link)}<p style="color:#555">This link expires in 30 minutes and can only be used once. If you were not expecting this invitation, contact the person who created your account.</p>`,
   );
