@@ -99,7 +99,7 @@ export function RunoffInvitationShares({ electionId, roundId, roundNumber }: { e
           organizationName || 'Ballot Box',
           `You are invited to vote in runoff round ${roundNumber} for ${electionTitle}. Use your personal voting link:`,
           ...contact,
-        ].join('\\n');
+        ].join('\n');
         const sharedText = `${message}\n${invite.link}`;
         return <li key={invite.link} className="rounded-lg border border-slate-200 p-3">
           <label className="mb-2 flex min-h-11 items-center gap-3"><input type="checkbox" className="h-5 w-5 accent-indigo-700" checked={selected.includes(invite.voterId)} disabled={invite.hasVoted} onChange={(event) => setSelected((current) => event.target.checked ? [...new Set([...current, invite.voterId])] : current.filter((id) => id !== invite.voterId))} /><span><strong>{invite.name}</strong><span className="ml-2 text-sm text-slate-600">{invite.email ?? invite.phone ?? 'No contact details'} · {invite.hasVoted ? 'Voted' : 'Not voted'}</span></span></label>
