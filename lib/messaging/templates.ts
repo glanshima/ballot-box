@@ -1,5 +1,5 @@
 import type { Channel } from './types';
-import { renderElectionEmailBranding, type ElectionEmailBranding } from '@/lib/email-branding';
+import { renderElectionEmailShell, renderEmailButton, type ElectionEmailBranding } from '@/lib/email-branding';
 
 /** Fixed templates only: managers can never send free-text bodies. */
 export type TemplateKey = 'invitation' | 'reminder' | 'otp' | 'access_code_notice' | 'blind_code' | 'schedule_update' | 'election_launched' | 'voting_closed' | 'results_published';
@@ -77,10 +77,18 @@ export function renderTemplate(key: TemplateKey, channel: Channel, v: Vars): Ren
   }
 
   const text = channel === 'email' ? [hello, ...lines.filter(Boolean)].join('\n\n') + '\n' : sms;
-  const html =
-    channel === 'email'
-      ? `<div style="max-width:600px;margin:0 auto;padding:24px;font-family:Arial,sans-serif;color:#0f172a;">${v.branding ? renderElectionEmailBranding(v.branding) : ''}` +
-        `<p>${esc(hello)}</p>` + lines.filter(Boolean).map((l) => `<p>${esc(l).replace(/\n/g, '<br>')}</p>`).join('') + '</div>'
-      : undefined;
+  const bodyLines = lines.filter(Boolean).map((line) => {
+    if ((key === 'invitation' || key === 'reminder') && line.startsWith('Your personal link')) return '';
+    if (key === 'results_published' && line.startsWith('View the results:')) return '';
+    return `<p style="margin:0 0 14px;">${esc(line).replace(/\n/g, '<br>')}</p>`;
+  }).join('');
+  const action = key === 'invitation' || key === 'reminder'
+    ? renderEmailButton('Open your voting link', v.link)
+    : key === 'results_published' && v.resultsPublic
+      ? renderEmailButton('View election results', v.resultsUrl)
+      : '';
+  const html = channel === 'email'
+    ? renderElectionEmailShell(`<p style="margin:0 0 14px;">${esc(hello)}</p>${bodyLines}${action}`, v.branding)
+    : undefined;
   return { subject: channel === 'email' ? subject : undefined, text, html, whatsappVars: wa };
 }
