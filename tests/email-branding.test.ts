@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { renderElectionEmailBranding, renderElectionEmailShell, renderEmailButton } from '../../lib/email-branding';
-import { formatEmailFrom, parseEmailSender } from '../../lib/messaging/email-sender';
-import { renderTemplate } from '../../lib/messaging/templates';
+import { renderElectionEmailBranding, renderElectionEmailShell, renderEmailButton } from '../lib/email-branding';
+import { formatEmailFrom, parseEmailSender } from '../lib/messaging/email-sender';
+import { renderTemplate } from '../lib/messaging/templates';
 
 describe('election email branding', () => {
   it('fully suppresses branding when mode is none, even if old branding fields remain', () => {
