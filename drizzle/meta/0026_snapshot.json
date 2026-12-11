@@ -4004,6 +4004,24 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "branding_banner_path": {
+          "name": "branding_banner_path",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "logo_path": {
+          "name": "logo_path",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "secondary_logo_path": {
+          "name": "secondary_logo_path",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -5090,6 +5108,18 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "primary_logo_path": {
+          "name": "primary_logo_path",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "secondary_logo_path": {
+          "name": "secondary_logo_path",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
