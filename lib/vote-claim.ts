@@ -132,7 +132,7 @@ export async function requestOtp(
 
   const deliver = async () => {
     const r = renderTemplate('otp', channel, { electionTitle: election.title, code, minutes: '10', branding: election });
-    const res = await sendMessage(channel, { to: id.value, subject: r.subject, text: r.text, html: r.html, templateKey: 'otp', vars: r.whatsappVars });
+    const res = await sendMessage(channel, { to: id.value, fromName: election.brandingMode && election.brandingMode !== 'none' && election.brandingOrgName ? `${election.brandingOrgName.trim().slice(0, 70)} via Ballot Box` : undefined, subject: r.subject, text: r.text, html: r.html, templateKey: 'otp', vars: r.whatsappVars });
     if (res.ok) await recordSent(channel, true); // counted against the channel budget; no voter reference stored
   };
   return { result: { status: 'accepted' }, deliver };
