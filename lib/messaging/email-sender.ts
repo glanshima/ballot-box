@@ -6,7 +6,7 @@ export function parseEmailSender(env: Record<string, string | undefined> = proce
   const match = configured.match(/^\s*(.*?)\s*<([^<>]+)>\s*$/);
   const email = (match?.[2] ?? configured).trim();
   const configuredName = match?.[1]?.replace(/^["']|["']$/g, '').trim();
-  const name = (displayName ?? env.EMAIL_FROM_NAME ?? configuredName ?? 'Ballot Box').trim();
+  const name = (displayName?.trim() || env.EMAIL_FROM_NAME?.trim() || configuredName || 'Ballot Box').trim();
   if (!email || !/^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(email)) {
     throw new Error('EMAIL_FROM must contain a valid sender email address.');
   }
