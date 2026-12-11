@@ -70,7 +70,7 @@ export async function saveOrganisationBranding(organisationId: string, _p: Actio
     await db.update(organisations).set({
       name, address: address || null, contactPhone: phone || null, contactEmail: email || null, brandingWebsite: website || null,
       brandingMode: mode as 'none'|'banner'|'logos'|'letterhead', brandingLogoLayout: layout as 'left'|'right'|'both',
-      brandingBannerUrl: banner?.url ?? null, logoUrl: primary?.url ?? null, secondaryLogoUrl: secondary?.url ?? null,
+      brandingBannerUrl: banner?.url ?? null, brandingBannerPath: banner?.path ?? null, logoUrl: primary?.url ?? null, logoPath: primary?.path ?? null, secondaryLogoUrl: secondary?.url ?? null, secondaryLogoPath: secondary?.path ?? null,
       updatedAt: new Date(),
     }).where(eq(organisations.id, organisationId));
     await logAudit({ actor: actor.email, actorId: actor.id, action: 'organisation.branding.update', organisationId, targetType: 'organisation', targetId: organisationId, meta: { mode, layout } });
@@ -111,8 +111,8 @@ export async function saveDepartmentBranding(departmentId: string, _p: ActionSta
     if (primaryMode === 'custom' && !primary) throw new AppError('Upload the department primary logo.');
     if (secondaryMode === 'custom' && !secondary) throw new AppError('Upload the department secondary logo.');
     await db.update(departments).set({
-      primaryLogoMode: primaryMode as 'inherit'|'custom'|'hidden', primaryLogoUrl: primary?.url ?? null,
-      secondaryLogoMode: secondaryMode as 'inherit'|'custom'|'hidden', secondaryLogoUrl: secondary?.url ?? null,
+      primaryLogoMode: primaryMode as 'inherit'|'custom'|'hidden', primaryLogoUrl: primary?.url ?? null, primaryLogoPath: primary?.path ?? null,
+      secondaryLogoMode: secondaryMode as 'inherit'|'custom'|'hidden', secondaryLogoUrl: secondary?.url ?? null, secondaryLogoPath: secondary?.path ?? null,
       updatedAt: new Date(),
     }).where(eq(departments.id, departmentId));
     await logAudit({ actor: actor.email, actorId: actor.id, action: 'department.branding.update', organisationId: department.organisationId, targetType: 'department', targetId: departmentId, meta: { primaryMode, secondaryMode } });
