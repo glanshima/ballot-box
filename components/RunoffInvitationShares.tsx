@@ -2,8 +2,10 @@
 
 import { useState } from 'react';
 import { ShareLinkButton } from './ShareLinkButton';
+import { mailtoHref } from '@/lib/mailto';
 
 type Invitation = { voterId: string; name: string; email: string | null; phone: string | null; hasVoted: boolean; link: string | null };
+type ElectionMailBrand = { title: string; organizationName: string | null; organizationEmail: string | null };
 
 function invitationCsv(rows: (string | null)[][]) {
   const cell = (value: string | null) => {
@@ -16,6 +18,7 @@ function invitationCsv(rows: (string | null)[][]) {
 
 export function RunoffInvitationShares({ electionId, roundId, roundNumber }: { electionId: string; roundId: string; roundNumber: number }) {
   const [invitations, setInvitations] = useState<Invitation[] | null>(null);
+  const [election, setElection] = useState<ElectionMailBrand | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [scope, setScope] = useState<'unvoted' | 'all' | 'voted'>('unvoted');
@@ -29,6 +32,7 @@ export function RunoffInvitationShares({ electionId, roundId, roundNumber }: { e
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Could not load invitation links.');
       setInvitations(data.invitations as Invitation[]);
+      setElection(data.election as ElectionMailBrand | null);
       setSelected([]);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not load invitation links.');
@@ -82,7 +86,8 @@ export function RunoffInvitationShares({ electionId, roundId, roundNumber }: { e
         ? <p className="text-sm text-slate-600">No voters match this filter.</p>
         : <ul className="space-y-3">
       {invitations.filter((invite) => scope === 'all' || (scope === 'voted' ? invite.hasVoted : !invite.hasVoted)).map((invite) => {
-        const message = `You are invited to vote in runoff round ${roundNumber}. Use your personal voting link:`;
+        const electionTitle = election?.title || 'the election';
+        const message = `You are invited to vote in runoff round ${roundNumber} for ${electionTitle}. Use your personal voting link:`;
         const sharedText = `${message}\n${invite.link}`;
         return <li key={invite.link} className="rounded-lg border border-slate-200 p-3">
           <label className="mb-2 flex min-h-11 items-center gap-3"><input type="checkbox" className="h-5 w-5 accent-indigo-700" checked={selected.includes(invite.voterId)} disabled={invite.hasVoted} onChange={(event) => setSelected((current) => event.target.checked ? [...new Set([...current, invite.voterId])] : current.filter((id) => id !== invite.voterId))} /><span><strong>{invite.name}</strong><span className="ml-2 text-sm text-slate-600">{invite.email ?? invite.phone ?? 'No contact details'} · {invite.hasVoted ? 'Voted' : 'Not voted'}</span></span></label>
@@ -92,7 +97,7 @@ export function RunoffInvitationShares({ electionId, roundId, roundNumber }: { e
               <a className="btn btn-secondary btn-sm" target="_blank" rel="noreferrer" href={`https://wa.me/${invite.phone.replace(/\D/g, '')}?text=${encodeURIComponent(sharedText)}`}>WhatsApp</a>
               <a className="btn btn-secondary btn-sm" href={`sms:${invite.phone}?body=${encodeURIComponent(sharedText)}`}>SMS</a>
             </>}
-            {invite.email && <a className="btn btn-secondary btn-sm" href={`mailto:${invite.email}?subject=${encodeURIComponent(`Runoff round ${roundNumber} voting link`)}&body=${encodeURIComponent(sharedText)}`}>Email</a>}
+            {invite.email && <a className="btn btn-secondary btn-sm" href={mailtoHref({ to: invite.email, subject: `Runoff voting: ${electionTitle} (Round ${roundNumber})`, message, link: invite.link, organizationName: election?.organizationName, organizationEmail: election?.organizationEmail })}>Email</a>}
           </div>}
         </li>;
       })}

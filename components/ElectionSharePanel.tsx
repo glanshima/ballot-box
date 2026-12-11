@@ -6,7 +6,7 @@ import { ShareLinkButton } from './ShareLinkButton';
 import { qrSvg } from '@/lib/qr-client';
 
 type Item = { category: string; title: string; url: string; message: string };
-export function ElectionSharePanel({ electionId }: { electionId: string }) {
+export function ElectionSharePanel({ electionId, canManageCategories = false }: { electionId: string; canManageCategories?: boolean }) {
   const [items, setItems] = useState<Item[] | null>(null);
   const [error, setError] = useState('');
   const [qr, setQr] = useState<{ category: string; svg: string } | null>(null);
@@ -27,7 +27,16 @@ export function ElectionSharePanel({ electionId }: { electionId: string }) {
     <p className="text-sm text-slate-700">Only categories enabled by the super admin are available. Personal voter invitations are managed separately.</p>
     {!items && <button type="button" className="btn btn-secondary" onClick={() => void load()}>Open sharing options</button>}
     {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-    {items && !items.length && <p className="text-sm text-slate-600">No public sharing categories are currently available.</p>}
+    {items && !items.length && (
+      canManageCategories ? (
+        <p className="text-sm text-slate-600">
+          No public sharing links are available. Enable a category in{' '}
+          <a className="font-semibold text-indigo-700 underline underline-offset-2" href="#public-sharing-categories">Public sharing categories</a>.
+        </p>
+      ) : (
+        <p className="text-sm text-slate-600">No public sharing links are available. Ask a Super Admin to enable a sharing category.</p>
+      )
+    )}
     {items && <ul className="space-y-3">{items.map((item) => <li key={item.category} className="rounded-lg border p-3">
       <h3 className="font-semibold">{item.title}</h3><div className="mt-2 flex flex-wrap gap-2">
         <CopyButton value={item.url} label="Copy link" onCopy={() => audit(item.category, 'copy')} />

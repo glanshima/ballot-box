@@ -5,6 +5,7 @@ import type { ActionState } from '@/lib/action-utils';
 import { CopyButton } from './CopyButton';
 import { ShareLinkButton } from './ShareLinkButton';
 import { ErrorMessage } from './ErrorMessage';
+import { mailtoHref } from '@/lib/mailto';
 
 type Props = {
   action: (prev: ActionState, fd: FormData) => Promise<ActionState>;
@@ -17,7 +18,7 @@ type Props = {
   /** clear inputs (and remount children, e.g. image uploaders) after a successful save */
   resetOnSuccess?: boolean;
   /** Show native and direct share actions for a generated link. */
-  shareLink?: { title: string; message: string; email?: string | null; phone?: string | null; emailField?: string; phoneField?: string };
+  shareLink?: { title: string; message: string; email?: string | null; phone?: string | null; emailField?: string; phoneField?: string; organizationName?: string | null; organizationEmail?: string | null };
 };
 
 /**
@@ -121,7 +122,7 @@ export function ActionForm({ action, children, className, submitLabel, submitCla
               <div className="flex flex-wrap gap-2" aria-label="Share link options">
                 <a className="btn btn-secondary btn-sm" target="_blank" rel="noreferrer" href={`https://wa.me/${(sharePhone ?? shareLink.phone)?.replace(/\D/g, '') ?? ''}?text=${encodeURIComponent(`${shareLink.message}\n${visible.link}`)}`}>WhatsApp</a>
                 {(sharePhone ?? shareLink.phone) && <a className="btn btn-secondary btn-sm" href={`sms:${sharePhone ?? shareLink.phone}?body=${encodeURIComponent(`${shareLink.message}\n${visible.link}`)}`}>SMS</a>}
-                <a className="btn btn-secondary btn-sm" href={`mailto:${shareEmail ?? shareLink.email ?? ''}?subject=${encodeURIComponent(shareLink.title)}&body=${encodeURIComponent(`${shareLink.message}\n${visible.link}`)}`}>Email</a>
+                <a className="btn btn-secondary btn-sm" href={mailtoHref({ to: shareEmail ?? shareLink.email, subject: shareLink.title, message: shareLink.message, link: visible.link, organizationName: shareLink.organizationName, organizationEmail: shareLink.organizationEmail })}>Email</a>
               </div>
             )}
           </div>

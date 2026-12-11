@@ -19,6 +19,7 @@ import { getDb } from '@/lib/db/client';
 import { appUrl } from '@/lib/env';
 import { admins, electionAdmins, voters } from '@/lib/db/schema';
 import { canDistributeCodes } from '@/lib/grants';
+import { mailtoHref } from '@/lib/mailto';
 import { availableChannels, CHANNEL_LABEL, DEFAULT_MULTICHANNEL_ORDER, planDelivery, presetOf } from '@/lib/messaging/channels';
 import type { Channel } from '@/lib/messaging/types';
 import { HelpTip } from '@/components/HelpTip';
@@ -106,7 +107,9 @@ export default async function AccessTab({ params }: { params: Promise<{ id: stri
           <p className="text-sm text-slate-700">{election.sharedVotingEnabled ? 'Shared voting is enabled for this election. The link is managed by a super admin.' : 'Shared voting is off.'}</p>
         ) : !votingCategoryEnabled ? (
           <p className="rounded-control border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" role="status">
-            Public sharing for the general voting link is disabled. Enable “General voting link” under Public sharing categories below before copying or sharing this link.
+            Public sharing for the general voting link is disabled. Enable “General voting link” in{' '}
+            <a className="font-semibold underline underline-offset-2" href="#public-sharing-categories">Public sharing categories</a>{' '}
+            before copying or sharing this link.
           </p>
         ) : sharedLinkDecryptFailed ? (
           <div className="space-y-3" role="alert">
@@ -129,7 +132,7 @@ export default async function AccessTab({ params }: { params: Promise<{ id: stri
               <ShareLinkButton url={sharedUrl} title={election.title} />
               <a className="btn btn-secondary btn-sm" href={`https://wa.me/?text=${encodeURIComponent(sharedUrl)}`} target="_blank" rel="noopener noreferrer">Share on WhatsApp</a>
               <a className="btn btn-secondary btn-sm" href={`sms:?body=${encodeURIComponent(sharedUrl)}`}>SMS</a>
-              <a className="btn btn-secondary btn-sm" href={`mailto:?body=${encodeURIComponent(sharedUrl)}`}>Email</a>
+              <a className="btn btn-secondary btn-sm" href={mailtoHref({ subject: `Voting link: ${election.title}`, message: `Use this link to access voting for ${election.title}:`, link: sharedUrl, organizationName: election.brandingOrgName, organizationEmail: election.brandingOrgEmail })}>Email</a>
             </div>
             <div className="flex flex-wrap gap-3">
               <ActionForm action={rotateSharedLink.bind(null, id)} submitLabel="Rotate link" submitClass="btn btn-secondary" confirm="Rotate the shared link? The old link and every active voter session stop working immediately." />
@@ -218,14 +221,14 @@ export default async function AccessTab({ params }: { params: Promise<{ id: stri
         )}
       </section>
 
-      {superUser && <section className="card space-y-3">
+      {superUser && <section id="public-sharing-categories" className="card scroll-mt-6 space-y-3">
         <h2 className="font-bold">Public sharing categories</h2>
         <p className="text-sm text-slate-700">Choose which public information officers assigned to this election may share. All categories start disabled, including for existing elections. Results remain subject to publication settings.</p>
         <ActionForm action={saveSharingCategories.bind(null, id)} submitLabel="Save sharing settings">
           {([['announcement','Election announcement'],['voting','General voting link'],['nomination','Nomination link'],['contestants','Contestant information'],['results','Published election results'],['outcome','Election outcome announcement']] as const).map(([key,label]) => <label key={key} className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" name={key} defaultChecked={election.sharingCategories?.[key] === true} className="h-5 w-5 accent-indigo-700" />{label}</label>)}
         </ActionForm>
       </section>}
-      <ElectionSharePanel electionId={id} />
+      <ElectionSharePanel electionId={id} canManageCategories={superUser} />
     </div>
   );
 }

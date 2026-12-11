@@ -22,6 +22,7 @@ import { getDb } from '@/lib/db/client';
 import { admins, electionAdmins, voters, type Election } from '@/lib/db/schema';
 import { appUrl } from '@/lib/env';
 import { canDistributeCodes } from '@/lib/grants';
+import { mailtoHref } from '@/lib/mailto';
 import { availableChannels, CHANNEL_LABEL, DEFAULT_MULTICHANNEL_ORDER, planDelivery, presetOf } from '@/lib/messaging/channels';
 import type { Channel } from '@/lib/messaging/types';
 
@@ -214,7 +215,9 @@ export async function AccessSection({
           </p>
         ) : !votingCategoryEnabled ? (
           <p className="rounded-control border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" role="status">
-            Public sharing for the general voting link is disabled. Enable “General voting link” under Public sharing categories below before copying or sharing this link.
+            Public sharing for the general voting link is disabled. Enable “General voting link” in{' '}
+            <a className="font-semibold underline underline-offset-2" href="#public-sharing-categories">Public sharing categories</a>{' '}
+            before copying or sharing this link.
           </p>
         ) : sharedLinkDecryptFailed ? (
           <div className="space-y-3" role="alert">
@@ -250,7 +253,7 @@ export async function AccessSection({
               <a className="btn btn-secondary btn-sm" href={`sms:?body=${encodeURIComponent(sharedUrl)}`}>
                 SMS
               </a>
-              <a className="btn btn-secondary btn-sm" href={`mailto:?body=${encodeURIComponent(sharedUrl)}`}>
+              <a className="btn btn-secondary btn-sm" href={mailtoHref({ subject: `Voting link: ${election.title}`, message: `Use this link to access voting for ${election.title}:`, link: sharedUrl, organizationName: election.brandingOrgName, organizationEmail: election.brandingOrgEmail })}>
                 Email
               </a>
             </div>
@@ -460,7 +463,7 @@ export async function AccessSection({
       </section>
 
       {superUser && (
-        <section className="card space-y-3">
+        <section id="public-sharing-categories" className="card scroll-mt-6 space-y-3">
           <h2 className="font-bold">Public sharing categories</h2>
           <p className="text-sm text-slate-700">
             Choose which public information officers assigned to this election may share. All categories start disabled, including for existing elections. Results remain subject to publication settings.
@@ -490,7 +493,7 @@ export async function AccessSection({
         </section>
       )}
 
-      <ElectionSharePanel electionId={id} />
+      <ElectionSharePanel electionId={id} canManageCategories={superUser} />
     </section>
   );
 }
