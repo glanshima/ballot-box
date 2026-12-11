@@ -2,9 +2,34 @@ import { Resend } from 'resend';
 import { getEnv } from './env';
 import { renderElectionEmailShell, renderEmailButton, type ElectionEmailBranding } from './email-branding';
 import { formatEmailFrom } from './messaging/email-sender';
+import { sendMessage } from './messaging';
 
 const esc = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+
+/** Sends a one-time administrator setup link directly to the newly created account. */
+export async function sendAdminSetupEmail(args: { to: string; name: string; roleLabel: string; link: string }) {
+  const env = getEnv();
+  if (!env.EMAIL_FROM) throw new Error('Email sender is not configured.');
+  const greeting = `Hello ${esc(args.name)},`;
+  const subject = 'Set up your Ballot Box administrator account';
+  const text = [
+    greeting,
+    '',
+    `A ${args.roleLabel} account has been created for you on Ballot Box.`,
+    'Use the secure link below to set your password and activate your account:',
+    args.link,
+    '',
+    'This link expires in 30 minutes and can only be used once.',
+    'If you were not expecting this invitation, contact the person who created your account.',
+  ].join('\\n');
+  const html = renderElectionEmailShell(
+    `<p>${greeting}</p><p>A <strong>${esc(args.roleLabel)}</strong> account has been created for you on Ballot Box.</p><p>Use the secure link below to set your password and activate your account.</p>${renderEmailButton('Set up my account', args.link)}<p style="color:#555">This link expires in 30 minutes and can only be used once. If you were not expecting this invitation, contact the person who created your account.</p>`,
+  );
+  const result = await sendMessage('email', { to: args.to, subject, text, html, templateKey: 'admin_invitation' });
+  if (!result.ok) throw new Error(`Admin invitation email could not be sent: ${result.reason}`);
+}
 
 /** Throws on failure; callers record per-voter status ('sent' / 'failed'). */
 export async function sendInvitationEmail(args: {
