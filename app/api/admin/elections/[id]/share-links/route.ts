@@ -22,7 +22,24 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       if ((category === 'results' || category === 'outcome') && election.status === 'published' && election.resultsPublic) url = `${appUrl()}/results/${id}?view=${category}`;
       if (category === 'contestants') url = `${appUrl()}/election/${id}?view=contestants`;
       if (category === 'announcement') url = `${appUrl()}/election/${id}`;
-      if (url) items.push({ category, title, url, message: `${title}: ${election.title}` });
+      if (url) {
+        const orgName = election.brandingMode !== 'none' ? election.brandingOrgName?.trim() : '';
+        const contact = [
+          election.brandingOrgAddress?.trim(),
+          election.brandingOrgPhone?.trim(),
+          election.brandingOrgEmail?.trim(),
+          election.brandingOrgWebsite?.trim(),
+        ].filter(Boolean);
+        const message = [
+          orgName || 'Ballot Box',
+          election.title,
+          election.description?.trim(),
+          title,
+          contact.length ? '' : undefined,
+          ...contact,
+        ].filter((line): line is string => !!line).join('\\n');
+        items.push({ category, title, url, message });
+      }
     }
     await logAudit({ actor: user.email, action: 'sharing.links.view', electionId: id, meta: { categories: items.map((i) => i.category) } });
     return NextResponse.json({ items }, { headers: { 'Cache-Control': 'private, no-store' } });
