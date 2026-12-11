@@ -88,7 +88,7 @@ export function renderElectionEmailBranding(branding: ElectionEmailBranding): st
 
   if (mode === 'letterhead') {
     // Letterhead always uses one centered logo above a centered organisation identity.
-    const centeredLogo = branding.brandingLeftLogoUrl || branding.brandingRightLogoUrl;
+    const centeredLogo = safeWebUrl(branding.brandingLeftLogoUrl) || safeWebUrl(branding.brandingRightLogoUrl);
     const logo = centeredLogo ? logoImage(centeredLogo, `${name || 'Organization'} logo`) : '';
     return `<tr><td align="center" style="padding:0 0 18px;text-align:center;">
       ${logo ? `<div style="margin:0 auto 12px;">${logo}</div>` : ''}
