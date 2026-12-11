@@ -7,12 +7,14 @@ import { config } from 'dotenv';
 
 config({ path: ['.env.local', '.env'] });
 
+import { formatEmailFrom } from '../lib/messaging/email-sender';
+
 async function main() {
   const to = process.argv[2];
   if (!to) throw new Error('Usage: npm run email:test -- recipient@example.com');
   const key = process.env.RESEND_API_KEY;
-  const from = process.env.EMAIL_FROM;
-  if (!key || !from) throw new Error('RESEND_API_KEY and EMAIL_FROM must be set.');
+  if (!key || !process.env.EMAIL_FROM) throw new Error('RESEND_API_KEY and EMAIL_FROM must be set.');
+  const from = formatEmailFrom(process.env);
 
   const { Resend } = await import('resend');
   const { data, error } = await new Resend(key).emails.send({
