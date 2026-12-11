@@ -23,7 +23,7 @@ export async function sendInvitationEmail(args: {
   const greeting = args.name ? `Hello ${esc(args.name)},` : 'Hello,';
   const closes = args.closesAt.toUTCString();
   const { error } = await resend.emails.send({
-    from: formatEmailFrom(env, args.branding?.brandingOrgName ? `${args.branding.brandingOrgName} via Ballot Box` : undefined),
+    from: formatEmailFrom(env, args.branding?.brandingMode && args.branding.brandingMode !== 'none' && args.branding.brandingOrgName ? `${args.branding.brandingOrgName.trim().slice(0, 70)} via Ballot Box` : undefined),
     to: args.to,
     subject: `Your voting link: ${args.electionTitle}`,
     text:
