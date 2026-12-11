@@ -16,6 +16,8 @@ export type Uploaded = { url: string; path: string } | null;
 export function ImageUploader({
   kind,
   electionId,
+  organisationId,
+  departmentId,
   label,
   required,
   hint,
@@ -29,7 +31,9 @@ export function ImageUploader({
   filenameFieldName,
 }: {
   kind: UploadKind;
-  electionId: string;
+  electionId?: string;
+  organisationId?: string;
+  departmentId?: string;
   label: string;
   required?: boolean;
   hint?: string;
@@ -103,10 +107,12 @@ export function ImageUploader({
             ? name ? `candidate-${name}` : 'candidate-photo'
             : kind === 'nomination-photo' ? 'candidate-photo'
             : name ? `suggestion-${name}` : 'suggestion';
-      const blob = await upload(requestedPathname(kind, electionId, contentType, filename), body, {
+      const ownerId = departmentId ?? organisationId ?? electionId;
+      if (!ownerId) throw new Error('Upload target is missing.');
+      const blob = await upload(requestedPathname(kind, ownerId, contentType, filename), body, {
         access: 'public',
         handleUploadUrl: '/api/upload',
-        clientPayload: JSON.stringify({ kind, electionId, ...(consentToken ? { consentToken } : {}) }),
+        clientPayload: JSON.stringify({ kind, ...(electionId ? { electionId } : {}), ...(organisationId ? { organisationId } : {}), ...(departmentId ? { departmentId } : {}), ...(consentToken ? { consentToken } : {}) }),
         contentType,
         onUploadProgress: ({ loaded, total, percentage }) => {
           const measured = total > 0 ? (loaded / total) * 100 : percentage;
