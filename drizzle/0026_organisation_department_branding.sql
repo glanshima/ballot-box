@@ -3,6 +3,9 @@ ALTER TABLE "organisations"
   ADD COLUMN "branding_mode" text DEFAULT 'logos' NOT NULL,
   ADD COLUMN "branding_logo_layout" text DEFAULT 'left' NOT NULL,
   ADD COLUMN "branding_banner_url" text,
+  ADD COLUMN "branding_banner_path" text,
+  ADD COLUMN "logo_path" text,
+  ADD COLUMN "secondary_logo_path" text,
   ADD COLUMN "branding_website" text;
 --> statement-breakpoint
 CREATE TABLE "departments" (
@@ -12,8 +15,10 @@ CREATE TABLE "departments" (
   "slug" text NOT NULL,
   "primary_logo_mode" text DEFAULT 'inherit' NOT NULL,
   "primary_logo_url" text,
+  "primary_logo_path" text,
   "secondary_logo_mode" text DEFAULT 'inherit' NOT NULL,
   "secondary_logo_url" text,
+  "secondary_logo_path" text,
   "created_at" timestamp with time zone DEFAULT now() NOT NULL,
   "updated_at" timestamp with time zone DEFAULT now() NOT NULL,
   CONSTRAINT "departments_organisation_slug_uq" UNIQUE("organisation_id","slug"),
