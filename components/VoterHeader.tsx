@@ -38,15 +38,15 @@ export function VoterHeader({
       : logoLayout === 'right'
         ? [rightLogoUrl]
         : [leftLogoUrl];
-  const logos = (chosen.some(Boolean) ? chosen : [leftLogoUrl, rightLogoUrl]).filter((url): url is string => !!url);
-  const hasBranding = !!(orgName || logos.length || (brandingMode === 'banner' && bannerUrl) || brandingMode === 'letterhead');
+  const logos = (brandingMode === 'letterhead' ? [leftLogoUrl || rightLogoUrl] : chosen).filter((url): url is string => !!url);
+  const hasBranding = brandingMode !== 'none' && !!(orgName || logos.length || (brandingMode === 'banner' && bannerUrl) || brandingMode === 'letterhead');
   const contacts = [orgPhone, orgEmail, orgWebsite].filter(Boolean);
-  const showLogos = (brandingMode === 'logos' || brandingMode === 'letterhead' || brandingMode === 'none') && logos.length > 0;
+  const showLogos = (brandingMode === 'logos' || brandingMode === 'letterhead') && logos.length > 0;
   const showIdentityDetails = brandingMode === 'letterhead' || brandingMode === 'logos';
 
   const identityBlock = (
     <div className="min-w-0 text-center">
-      {orgName ? (
+      {brandingMode !== 'none' && orgName ? (
         <p className="text-xl font-bold leading-tight text-indigo-950 sm:text-2xl">{orgName}</p>
       ) : !hasBranding ? (
         <p className="text-sm font-bold text-indigo-950">BallotBox</p>
