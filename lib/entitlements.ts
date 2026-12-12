@@ -68,7 +68,6 @@ export async function releaseUnassignedReservation(entitlementId: string) {
   `);
 }
 
-/** Consume a new real-election credit and publish in one database statement. */
 /** Consume a reserved real-election credit and publish atomically. */
 export async function publishElectionWithEntitlement(electionId: string, resultsPublic: boolean) {
   const result = await getDb().execute(sql`
