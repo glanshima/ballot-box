@@ -7,7 +7,7 @@ import type { ActionState } from '@/lib/action-utils';
 import { resetPassword } from '@/lib/actions/password-reset';
 
 const MIN_PASSWORD_LENGTH = 6;
-const PASSWORD_PATTERN = /^(?=.*[A-Za-z])(?=.*\\d)(?=.*[^A-Za-z0-9\\s])\\S+$/;
+const PASSWORD_PATTERN = /^(?=.*[A-Za-z])(?=.*\d)(?=.*[^A-Za-z0-9\s])\\S+$/;
 
 export function ResetForm({ token }: { token: string }) {
   const [state, formAction, pending] = useActionState(resetPassword, null);
