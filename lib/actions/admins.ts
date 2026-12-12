@@ -17,6 +17,33 @@ import { generateToken } from '@/lib/tokens';
 import { adminCreateSchema, passwordSchema } from '@/lib/validators';
 import { sendAdminSetupEmail } from '@/lib/email';
 
+
+function invitationBranding(org: {
+  brandingMode: 'none' | 'banner' | 'logos' | 'letterhead';
+  brandingLogoLayout: 'left' | 'right' | 'both';
+  logoUrl: string | null;
+  secondaryLogoUrl: string | null;
+  brandingBannerUrl: string | null;
+  name: string;
+  address: string | null;
+  phone: string | null;
+  email: string | null;
+  website: string | null;
+}) {
+  return {
+    brandingMode: org.brandingMode,
+    brandingLogoLayout: org.brandingLogoLayout,
+    brandingBannerUrl: org.brandingBannerUrl,
+    brandingLeftLogoUrl: org.brandingLogoLayout === 'right' ? null : org.logoUrl,
+    brandingRightLogoUrl: org.brandingLogoLayout === 'left' ? null : org.secondaryLogoUrl,
+    brandingOrgName: org.name,
+    brandingOrgAddress: org.address,
+    brandingOrgPhone: org.phone,
+    brandingOrgEmail: org.email,
+    brandingOrgWebsite: org.website,
+  };
+}
+
 const resetLink = (raw: string) => `${appUrl()}/admin/reset?token=${encodeURIComponent(raw)}`;
 
 /** Super Admin creates a System Admin; access starts only after the one-time invitation is redeemed. */
@@ -30,6 +57,9 @@ export async function createAdmin(_p: ActionState, fd: FormData) {
     const [organisation] = await db.select({
       id: organisations.id, name: organisations.name, email: organisations.contactEmail,
       phone: organisations.contactPhone, address: organisations.address, logoUrl: organisations.logoUrl,
+      secondaryLogoUrl: organisations.secondaryLogoUrl, brandingMode: organisations.brandingMode,
+      brandingLogoLayout: organisations.brandingLogoLayout, brandingBannerUrl: organisations.brandingBannerUrl,
+      website: organisations.brandingWebsite,
     }).from(organisations).where(eq(organisations.id, organisationId)).limit(1);
     if (!organisation) throw new AppError('Choose a valid organisation.');
     const [created] = await db.insert(admins).values({
@@ -52,8 +82,7 @@ export async function createAdmin(_p: ActionState, fd: FormData) {
     try {
       await sendAdminSetupEmail({
         to: v.email, name: v.name, roleLabel: 'System Admin', link,
-        branding: { brandingMode: 'logos', brandingLeftLogoUrl: organisation.logoUrl, brandingOrgName: organisation.name,
-          brandingOrgAddress: organisation.address, brandingOrgPhone: organisation.phone, brandingOrgEmail: organisation.email },
+        branding: invitationBranding(organisation),
       });
       emailSent = true;
     } catch {
@@ -89,13 +118,18 @@ export async function createElectionAccount(organisationId: string, role: 'elect
       phone: organisations.contactPhone,
       address: organisations.address,
       logoUrl: organisations.logoUrl,
+      secondaryLogoUrl: organisations.secondaryLogoUrl,
+      brandingMode: organisations.brandingMode,
+      brandingLogoLayout: organisations.brandingLogoLayout,
+      brandingBannerUrl: organisations.brandingBannerUrl,
+      website: organisations.brandingWebsite,
     }).from(organisations).where(eq(organisations.id, organisationId)).limit(1);
     const raw = await issuePasswordToken(created.id, 'invite');
     const link = resetLink(raw);
     const roleLabel = role === 'election_manager' ? 'Election Manager' : 'Assistant Election Manager';
     let emailSent = false;
     try {
-      await sendAdminSetupEmail({ to: v.email, name: v.name, roleLabel, link, branding: organisation ? { brandingMode: 'logos', brandingLeftLogoUrl: organisation.logoUrl, brandingOrgName: organisation.name, brandingOrgAddress: organisation.address, brandingOrgPhone: organisation.phone, brandingOrgEmail: organisation.email } : undefined });
+      await sendAdminSetupEmail({ to: v.email, name: v.name, roleLabel, link, branding: organisation ? invitationBranding(organisation) : undefined });
       emailSent = true;
     } catch {
       // Keep the newly provisioned account and expose a copy/share fallback to its creator.
@@ -155,6 +189,9 @@ export async function resendAdminInvite(adminId: string, _p: ActionState, _fd: F
       organisationId: adminOrganisationAssignments.organisationId,
       name: organisations.name, email: organisations.contactEmail, phone: organisations.contactPhone,
       address: organisations.address, logoUrl: organisations.logoUrl,
+      secondaryLogoUrl: organisations.secondaryLogoUrl, brandingMode: organisations.brandingMode,
+      brandingLogoLayout: organisations.brandingLogoLayout, brandingBannerUrl: organisations.brandingBannerUrl,
+      website: organisations.brandingWebsite,
     }).from(adminOrganisationAssignments)
       .innerJoin(organisations, eq(organisations.id, adminOrganisationAssignments.organisationId))
       .where(and(eq(adminOrganisationAssignments.adminId, adminId), eq(adminOrganisationAssignments.status, 'active')))
@@ -167,8 +204,7 @@ export async function resendAdminInvite(adminId: string, _p: ActionState, _fd: F
         to: target.email, name: target.name,
         roleLabel: target.role === 'system_admin' ? 'System Admin' : target.role === 'election_manager' ? 'Election Manager' : 'Assistant Election Manager',
         link,
-        branding: assignment ? { brandingMode: 'logos', brandingLeftLogoUrl: assignment.logoUrl, brandingOrgName: assignment.name,
-          brandingOrgAddress: assignment.address, brandingOrgPhone: assignment.phone, brandingOrgEmail: assignment.email } : undefined,
+        branding: assignment ? invitationBranding(assignment) : undefined,
       });
       emailSent = true;
     } catch {
