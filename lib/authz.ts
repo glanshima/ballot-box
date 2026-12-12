@@ -96,7 +96,10 @@ export async function requireSuperPage(): Promise<AdminUser> {
 export const requireElectionPage = cache(async (electionId: string, permission: ElectionPermission = 'election.view') => {
   const user = await requireAdminPage();
   const election = await electionFor(user, electionId);
-  if (!election || !(await hasElectionPermission(user, election, permission))) notFound();
+  if (!election) redirect('/admin/access-denied?reason=assignment');
+  if (!(await hasElectionPermission(user, election, permission))) {
+    redirect(`/admin/access-denied?reason=permission&permission=${encodeURIComponent(permission)}`);
+  }
   return { user, election };
 });
 
