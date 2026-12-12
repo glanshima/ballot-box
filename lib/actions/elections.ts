@@ -135,104 +135,81 @@ async function validateBrandAsset(electionId: string, url: string | undefined, p
   return { url, path };
 }
 
-/** Election managers can update report and nomination-form branding at any stage. */
-export async function saveElectionBranding(electionId: string, _p: ActionState, fd: FormData) {
+
+async function resolvedOrganisationBranding(organisationId: string, departmentId: string | null) {
+  const db = getDb();
+  const [organisation] = await db.select().from(organisations).where(eq(organisations.id, organisationId)).limit(1);
+  if (!organisation) throw new AppError('Organisation not found.');
+  const [department] = departmentId
+    ? await db.select().from(departments).where(and(eq(departments.id, departmentId), eq(departments.organisationId, organisationId))).limit(1)
+    : [null];
+  if (departmentId && !department) throw new AppError('Department does not belong to this organisation.');
+  const primary = department?.primaryLogoMode === 'hidden' ? null
+    : department?.primaryLogoMode === 'custom' ? department.primaryLogoUrl : organisation.logoUrl;
+  const primaryPath = department?.primaryLogoMode === 'hidden' ? null
+    : department?.primaryLogoMode === 'custom' ? department.primaryLogoPath : organisation.logoPath;
+  const secondary = department?.secondaryLogoMode === 'hidden' ? null
+    : department?.secondaryLogoMode === 'custom' ? department.secondaryLogoUrl : organisation.secondaryLogoUrl;
+  const secondaryPath = department?.secondaryLogoMode === 'hidden' ? null
+    : department?.secondaryLogoMode === 'custom' ? department.secondaryLogoPath : organisation.secondaryLogoPath;
+  const showPrimary = organisation.brandingLogoLayout !== 'right' && !!primary;
+  const showSecondary = organisation.brandingLogoLayout !== 'left' && !!secondary;
+  const left = showPrimary ? primary : null;
+  const leftPath = showPrimary ? primaryPath : null;
+  const right = showSecondary ? secondary : null;
+  const rightPath = showSecondary ? secondaryPath : null;
+  const layout = left && right ? 'both' : right ? 'right' : 'left';
+  return {
+    departmentId,
+    brandingMode: organisation.brandingMode,
+    brandingLogoLayout: layout as 'left' | 'right' | 'both',
+    brandingBannerUrl: organisation.brandingBannerUrl,
+    brandingBannerPath: organisation.brandingBannerPath,
+    brandingLeftLogoUrl: left,
+    brandingLeftLogoPath: leftPath,
+    brandingRightLogoUrl: right,
+    brandingRightLogoPath: rightPath,
+    brandingOrgName: organisation.name,
+    brandingOrgAddress: organisation.address,
+    brandingOrgPhone: organisation.contactPhone,
+    brandingOrgEmail: organisation.contactEmail,
+    brandingOrgWebsite: organisation.brandingWebsite,
+  };
+}
+
+export async function refreshElectionBranding(electionId: string, _p: ActionState, _fd: FormData) {
   return run(async () => {
-    const { user, election } = await requireElectionAction(electionId);
-    const mode = getStr(fd, 'brandingMode') ?? 'none';
-    const layout = getStr(fd, 'brandingLogoLayout') ?? 'left';
-      if (!['none', 'banner', 'logos', 'letterhead'].includes(mode) || !['left', 'right', 'both'].includes(layout)) {
-      throw new AppError('Choose a valid branding layout.');
-    }
-      const orgName = getStr(fd, 'brandingOrgName')?.trim() || null;
-      const orgAddress = getStr(fd, 'brandingOrgAddress')?.trim() || null;
-      const orgPhone = getStr(fd, 'brandingOrgPhone')?.trim() || null;
-      const orgEmail = getStr(fd, 'brandingOrgEmail')?.trim() || null;
-      const orgWebsite = getStr(fd, 'brandingOrgWebsite')?.trim() || null;
-      if ((orgName?.length ?? 0) > 160 || (orgAddress?.length ?? 0) > 300 || (orgPhone?.length ?? 0) > 40 || (orgEmail?.length ?? 0) > 254 || (orgWebsite?.length ?? 0) > 200) throw new AppError('Organization branding details exceed the allowed length.');
-      if (orgEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(orgEmail)) throw new AppError('Enter a valid organization email address.');
-      if (orgWebsite && !/^https?:\/\//i.test(orgWebsite)) throw new AppError('Website must begin with http:// or https://.');
-      if (mode === 'letterhead' && !orgName) throw new AppError('Enter the organization name for the letterhead.');
-    const bannerUrl = getStr(fd, 'brandingBannerUrl');
-    const bannerPath = getStr(fd, 'brandingBannerPath');
-    const leftUrl = getStr(fd, 'brandingLeftLogoUrl');
-    const leftPath = getStr(fd, 'brandingLeftLogoPath');
-    const rightUrl = getStr(fd, 'brandingRightLogoUrl');
-    const rightPath = getStr(fd, 'brandingRightLogoPath');
-    const banner = await validateBrandAsset(electionId, bannerUrl, bannerPath, 1600, 400);
-    const left = await validateBrandAsset(electionId, leftUrl, leftPath, 120, 60);
-    const right = await validateBrandAsset(electionId, rightUrl, rightPath, 120, 60);
-    if (mode === 'banner' && !banner) throw new AppError('Upload a banner before saving this layout.');
-    if (mode === 'logos' && layout !== 'right' && !left) throw new AppError('Upload the left logo before saving this layout.');
-    if (mode === 'logos' && layout !== 'left' && !right) throw new AppError('Upload the right logo before saving this layout.');
-
-    await getDb().update(elections).set({
-        brandingMode: mode as 'none' | 'banner' | 'logos' | 'letterhead',
-      brandingLogoLayout: layout as 'left' | 'right' | 'both',
-      brandingBannerUrl: banner?.url ?? null,
-      brandingBannerPath: banner?.path ?? null,
-      brandingLeftLogoUrl: left?.url ?? null,
-      brandingLeftLogoPath: left?.path ?? null,
-      brandingRightLogoUrl: right?.url ?? null,
-      brandingRightLogoPath: right?.path ?? null,
-        brandingOrgName: orgName,
-        brandingOrgAddress: orgAddress,
-        brandingOrgPhone: orgPhone,
-        brandingOrgEmail: orgEmail,
-        brandingOrgWebsite: orgWebsite,
-    }).where(eq(elections.id, electionId));
-
-    const retained = new Set([banner?.url, left?.url, right?.url].filter(Boolean));
-    await deleteBrandBlobsIfUnreferenced([
-      election.brandingBannerUrl,
-      election.brandingLeftLogoUrl,
-      election.brandingRightLogoUrl,
-    ].filter((url) => !!url && !retained.has(url)));
-    await logAudit({ actor: user.email, action: 'election.branding.update', electionId, meta: { mode, layout } });
-    revalidatePath(`/admin/elections/${electionId}`);
-    revalidatePath(`/nominate/${electionId}`);
-    return 'Election branding saved.';
+    const { election } = await requireElectionAction(electionId);
+    if (election.status !== 'draft') throw new AppError('Only draft elections can refresh their branding snapshot.');
+    if (!election.organisationId) throw new AppError('This election has no organisation assigned.');
+    await requireOrganisationAction(election.organisationId, 'organisation.branding.manage');
+    const branding = await resolvedOrganisationBranding(election.organisationId, election.departmentId);
+    await getDb().update(elections).set(branding).where(eq(elections.id, electionId));
+    await logAudit({ actor: (await requireElectionAction(electionId)).user.email, action: 'election.branding.refresh', electionId, organisationId: election.organisationId, targetType: 'election', targetId: electionId });
+    refresh(electionId);
+    return 'Draft election branding refreshed from the current organisation and department settings.';
   });
 }
 
+/** Election managers can update report and nomination-form branding at any stage. */
 /** Super admin only. */
 export async function createElection(_p: ActionState, fd: FormData) {
   return run(async () => {
     const organisationId = getStr(fd, 'organisationId') ?? '';
     if (!isUuid(organisationId)) throw new AppError('Choose an organisation for this election.');
     const db = getDb();
-    const [organisation] = await db.select().from(organisations).where(eq(organisations.id, organisationId)).limit(1);
+    const db = getDb();
+    const [organisation] = await db.select({ id: organisations.id }).from(organisations).where(eq(organisations.id, organisationId)).limit(1);
     if (!organisation) throw new AppError('Choose a valid organisation.');
     const departmentId = getStr(fd, 'departmentId') || null;
-    const [department] = departmentId
-      ? await db.select().from(departments).where(and(eq(departments.id, departmentId), eq(departments.organisationId, organisationId))).limit(1)
-      : [null];
-    if (departmentId && !department) throw new AppError('Choose a department that belongs to the selected organisation.');
     const user = await requireOrganisationAction(organisationId, 'organisation.elections.create');
     const v = electionSchema.parse(electionInput(fd));
-    const primaryLogo = department?.primaryLogoMode === 'hidden' ? null : department?.primaryLogoMode === 'custom' ? department.primaryLogoUrl : organisation.logoUrl;
-    const primaryLogoPath = department?.primaryLogoMode === 'hidden' ? null : department?.primaryLogoMode === 'custom' ? department.primaryLogoPath : organisation.logoPath;
-    const secondaryLogo = department?.secondaryLogoMode === 'hidden' ? null : department?.secondaryLogoMode === 'custom' ? department.secondaryLogoUrl : organisation.secondaryLogoUrl;
-    const secondaryLogoPath = department?.secondaryLogoMode === 'hidden' ? null : department?.secondaryLogoMode === 'custom' ? department.secondaryLogoPath : organisation.secondaryLogoPath;
-    const resolvedLayout = primaryLogo && secondaryLogo ? 'both' : primaryLogo ? 'left' : secondaryLogo ? 'right' : 'left';
+    const branding = await resolvedOrganisationBranding(organisationId, departmentId);
     const [row] = await db
       .insert(elections)
       .values({
         organisationId,
-        departmentId,
-        brandingMode: organisation.brandingMode,
-        brandingLogoLayout: resolvedLayout,
-        brandingBannerUrl: organisation.brandingBannerUrl,
-        brandingBannerPath: organisation.brandingBannerPath,
-        brandingLeftLogoUrl: resolvedLayout === 'right' ? null : primaryLogo,
-        brandingLeftLogoPath: resolvedLayout === 'right' ? null : primaryLogoPath,
-        brandingRightLogoUrl: resolvedLayout === 'left' ? null : secondaryLogo,
-        brandingRightLogoPath: resolvedLayout === 'left' ? null : secondaryLogoPath,
-        brandingOrgName: organisation.name,
-        brandingOrgAddress: organisation.address,
-        brandingOrgPhone: organisation.contactPhone,
-        brandingOrgEmail: organisation.contactEmail,
-        brandingOrgWebsite: organisation.brandingWebsite,
+        ...branding,
         title: v.title,
         description: v.description ?? null,
         type: v.type,
