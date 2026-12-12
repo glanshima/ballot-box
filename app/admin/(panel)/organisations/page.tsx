@@ -175,7 +175,7 @@ export default async function OrganisationsPage() {
               </ActionForm>}
             </div>} />
           </div>
-        ) }))} />
+        ) }))} />}
       </section>
 
       {superAdmin && <section className="card">
