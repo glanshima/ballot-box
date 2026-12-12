@@ -82,19 +82,26 @@ export default async function OrganisationsPage() {
               <div className="mt-4 space-y-4">
                 {allDepartments.filter((department) => department.organisationId === org.id).map((department) => (
                   <div key={department.id} className="rounded-lg border border-slate-100 p-3">
-                    <ActionForm action={renameDepartment.bind(null, department.id)} className="mb-3 flex flex-wrap items-end gap-2" submitLabel="Save name" submitClass="btn btn-secondary btn-sm">
-                      <div className="min-w-48 flex-1"><label className="label" htmlFor={`department-name-edit-${department.id}`}>Department name</label><input className="input" id={`department-name-edit-${department.id}`} name="name" required maxLength={120} defaultValue={department.name} /></div>
-                    </ActionForm>
-                    <ActionForm action={saveDepartmentBranding.bind(null, department.id)} className="space-y-3" submitLabel="Save department logos" warnUnsaved>
-                      <div className="grid gap-3 sm:grid-cols-2">
-                        <div><label className="label" htmlFor={`dept-primary-mode-${department.id}`}>Primary logo</label><select className="input" id={`dept-primary-mode-${department.id}`} name="primaryLogoMode" defaultValue={department.primaryLogoMode}><option value="inherit">Use organisation logo</option><option value="custom">Use department logo</option><option value="hidden">Hide this logo</option></select></div>
-                        <div><label className="label" htmlFor={`dept-secondary-mode-${department.id}`}>Secondary logo</label><select className="input" id={`dept-secondary-mode-${department.id}`} name="secondaryLogoMode" defaultValue={department.secondaryLogoMode}><option value="inherit">Use organisation logo</option><option value="custom">Use department logo</option><option value="hidden">Hide this logo</option></select></div>
-                      </div>
-                      <div className="grid gap-4 sm:grid-cols-2">
-                        <ImageUploader kind="branding" departmentId={department.id} organisationId={org.id} label="Department primary logo" urlName="primaryLogoUrl" pathName="primaryLogoPath" clearName="clearPrimary" initialUrl={department.primaryLogoUrl} initialPath={department.primaryLogoPath} previewFit="contain" />
-                        <ImageUploader kind="branding" departmentId={department.id} organisationId={org.id} label="Department secondary logo" urlName="secondaryLogoUrl" pathName="secondaryLogoPath" clearName="clearSecondary" initialUrl={department.secondaryLogoUrl} initialPath={department.secondaryLogoPath} previewFit="contain" />
-                      </div>
-                    </ActionForm>
+                    {department.archivedAt ? (
+                      <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">This department is archived and read-only. Restore it before changing its name or logos.</p>
+                    ) : (
+                      <>
+                      <ActionForm action={renameDepartment.bind(null, department.id)} className="mb-3 flex flex-wrap items-end gap-2" submitLabel="Save name" submitClass="btn btn-secondary btn-sm">
+                        <div className="min-w-48 flex-1"><label className="label" htmlFor={`department-name-edit-${department.id}`}>Department name</label><input className="input" id={`department-name-edit-${department.id}`} name="name" required maxLength={120} defaultValue={department.name} /></div>
+                      </ActionForm>
+                      <ActionForm action={saveDepartmentBranding.bind(null, department.id)} className="space-y-3" submitLabel="Save department logos" warnUnsaved>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <div><label className="label" htmlFor={`dept-primary-mode-${department.id}`}>Primary logo</label><select className="input" id={`dept-primary-mode-${department.id}`} name="primaryLogoMode" defaultValue={department.primaryLogoMode}><option value="inherit">Use organisation logo</option><option value="custom">Use department logo</option><option value="hidden">Hide this logo</option></select></div>
+                          <div><label className="label" htmlFor={`dept-secondary-mode-${department.id}`}>Secondary logo</label><select className="input" id={`dept-secondary-mode-${department.id}`} name="secondaryLogoMode" defaultValue={department.secondaryLogoMode}><option value="inherit">Use organisation logo</option><option value="custom">Use department logo</option><option value="hidden">Hide this logo</option></select></div>
+                        </div>
+                        <div className="grid gap-4 sm:grid-cols-2">
+                          <ImageUploader kind="branding" departmentId={department.id} organisationId={org.id} label="Department primary logo" urlName="primaryLogoUrl" pathName="primaryLogoPath" clearName="clearPrimary" initialUrl={department.primaryLogoUrl} initialPath={department.primaryLogoPath} previewFit="contain" />
+                          <ImageUploader kind="branding" departmentId={department.id} organisationId={org.id} label="Department secondary logo" urlName="secondaryLogoUrl" pathName="secondaryLogoPath" clearName="clearSecondary" initialUrl={department.secondaryLogoUrl} initialPath={department.secondaryLogoPath} previewFit="contain" />
+                        </div>
+                      </ActionForm>
+  
+                      </>
+                    )}
                     <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
                       <div className="text-xs text-slate-600">{department.archivedAt ? 'Archived department — unavailable for new elections.' : 'Active department — available for new elections.'}</div>
                       <ActionForm action={setDepartmentArchived.bind(null, department.id)} submitLabel={department.archivedAt ? 'Restore department' : 'Archive department'} submitClass="btn btn-secondary btn-sm" confirm={department.archivedAt ? 'Restore this department for future elections? Existing election history will remain unchanged.' : 'Archive this department? It will no longer be selectable for new elections, but existing elections and their saved branding will remain unchanged.'}>
