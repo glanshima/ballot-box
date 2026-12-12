@@ -65,8 +65,6 @@ export async function saveOrganisationBranding(organisationId: string, _p: Actio
     const primary = await checkedBrandAsset(organisationId, getStr(fd, 'primaryLogoUrl'), getStr(fd, 'primaryLogoPath'));
     const secondary = await checkedBrandAsset(organisationId, getStr(fd, 'secondaryLogoUrl'), getStr(fd, 'secondaryLogoPath'));
     if (mode === 'banner' && !banner) throw new AppError('Upload an organisation banner before selecting banner style.');
-    if (mode === 'logos' && layout !== 'right' && !primary) throw new AppError('Upload the primary organisation logo.');
-    if (mode === 'logos' && layout !== 'left' && !secondary) throw new AppError('Upload the secondary organisation logo.');
     await db.update(organisations).set({
       name, address: address || null, contactPhone: phone || null, contactEmail: email || null, brandingWebsite: website || null,
       brandingMode: mode as 'none'|'banner'|'logos'|'letterhead', brandingLogoLayout: layout as 'left'|'right'|'both',
@@ -82,8 +80,8 @@ export async function saveOrganisationBranding(organisationId: string, _p: Actio
 
 export async function createDepartment(organisationId: string, _p: ActionState, fd: FormData) {
   return run(async () => {
-    const actor = await requireSuperAction();
     if (!isUuid(organisationId)) throw new AppError('Organisation not found.');
+    const actor = await requireOrganisationAction(organisationId, 'organisation.branding.manage');
     const name = (getStr(fd, 'name') ?? '').trim();
     if (!name || name.length > 120) throw new AppError('Enter a department name up to 120 characters.');
     const slug = slugify(name);
