@@ -1,6 +1,7 @@
 export const ORGANISATION_PERMISSIONS = [
   'organisation.view',
   'organisation.update',
+  'organisation.branding.manage',
   'organisation.accounts.view',
   'organisation.accounts.create_em',
   'organisation.accounts.create_aem',
