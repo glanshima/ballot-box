@@ -26,7 +26,7 @@ export default async function OrganisationsPage() {
       .from(adminOrganisationAssignments),
     db.select({ id: elections.id, title: elections.title }).from(elections).where(isNull(elections.organisationId)).orderBy(asc(elections.title)),
     db.select().from(departments).orderBy(asc(departments.name)),
-    db.select({ id: admins.id, name: admins.name, role: admins.role, accountStatus: admins.accountStatus, organisationId: adminOrganisationAssignments.organisationId })
+    db.select({ id: admins.id, name: admins.name, email: admins.email, role: admins.role, accountStatus: admins.accountStatus, organisationId: adminOrganisationAssignments.organisationId })
       .from(admins).innerJoin(adminOrganisationAssignments, eq(adminOrganisationAssignments.adminId, admins.id))
       .orderBy(asc(admins.name)),
   ]);
@@ -156,7 +156,7 @@ export default async function OrganisationsPage() {
                               </ActionForm>
                             </details>
                             <ActionForm action={resendAdminInvite.bind(null, account.id)} submitLabel="Resend setup link" submitClass="btn btn-secondary btn-sm"
-                              shareLink={{ title: 'Ballot Box administrator setup', message: 'Use this new one-time link to complete your Ballot Box administrator account setup. Any earlier unused setup link has been invalidated.' }} />
+                              shareLink={{ title: 'Ballot Box administrator setup', message: 'Use this new one-time link to complete your Ballot Box administrator account setup. Any earlier unused setup link has been invalidated.', email: account.email }} />
                           </>}
                         </div>
                       </li>
