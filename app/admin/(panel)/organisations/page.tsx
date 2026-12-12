@@ -7,7 +7,7 @@ import { OrganisationCreateForm } from '@/components/OrganisationCreateForm';
 import { OrganisationDirectory } from '@/components/OrganisationDirectory';
 import { StatusBadge } from '@/components/StatusBadge';
 import { createElectionAccount, resendAdminInvite } from '@/lib/actions/admins';
-import { assignLegacyElectionsBulk, createDepartment, createOrganisation, renameDepartment, saveDepartmentBranding, saveOrganisationBranding, setDelegatedAccountOrganisationAccess, setSystemAdminOrganisation } from '@/lib/actions/organisations';
+import { assignLegacyElectionsBulk, createDepartment, createOrganisation, renameDepartment, saveDepartmentBranding, saveOrganisationBranding, setDelegatedAccountOrganisationAccess, setOrganisationStatus, setSystemAdminOrganisation } from '@/lib/actions/organisations';
 import { isSuper, requireAdminPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
 import { adminOrganisationAssignments, admins, departments, elections, organisations } from '@/lib/db/schema';
@@ -145,7 +145,18 @@ export default async function OrganisationsPage() {
             </div>} lifecycle={<div className="rounded-xl border border-slate-200 p-4">
               <h4 className="font-semibold text-slate-800">Organisation status</h4>
               <div className="mt-3 flex flex-wrap items-center gap-2"><StatusBadge value={org.status} /><span className="text-xs text-slate-500">Organisation ID: {org.id}</span></div>
-              <p className="mt-3 text-sm text-slate-600">The existing status values are retained while lifecycle actions are reviewed against current access rules. No organisation status is changed from this view.</p>
+              <p className="mt-3 text-sm text-slate-600">Suspending or deactivating an organisation blocks its assigned administrators from accessing its elections. Reactivate it to restore access. Existing elections and historical records are retained.</p>
+              {superAdmin && <ActionForm action={setOrganisationStatus} className="mt-4 flex flex-wrap items-end gap-2" submitLabel="Update status" submitClass="btn btn-secondary btn-sm" confirm="Changing organisation status affects access for every assigned administrator. Continue?">
+                <input type="hidden" name="organisationId" value={org.id} />
+                <div className="min-w-48 flex-1">
+                  <label className="label" htmlFor={`org-status-${org.id}`}>Organisation status</label>
+                  <select className="input" id={`org-status-${org.id}`} name="status" defaultValue={org.status}>
+                    <option value="active">Active</option>
+                    <option value="suspended">Suspended</option>
+                    <option value="deactivated">Deactivated / archived</option>
+                  </select>
+                </div>
+              </ActionForm>}
             </div>} />
           </div>
         ) }))} />
