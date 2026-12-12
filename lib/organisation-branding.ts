@@ -42,12 +42,16 @@ export function resolveOrganisationBranding(
     : department?.secondaryLogoMode === 'custom' ? department.secondaryLogoPath
     : organisation.secondaryLogoPath;
 
-  // Preserve the organisation's configured slot placement. Department modes
-  // replace or hide the corresponding logical logo; they do not change layout.
+  // The primary logo follows the organisation's configured primary position.
+  // The secondary logo is rendered only when the configured layout is "both".
   const brandingLeftLogoUrl = organisation.brandingLogoLayout === 'right' ? null : primaryUrl;
   const brandingLeftLogoPath = brandingLeftLogoUrl ? primaryPath : null;
-  const brandingRightLogoUrl = organisation.brandingLogoLayout === 'left' ? null : secondaryUrl;
-  const brandingRightLogoPath = brandingRightLogoUrl ? secondaryPath : null;
+  const brandingRightLogoUrl = organisation.brandingLogoLayout === 'right'
+    ? primaryUrl
+    : organisation.brandingLogoLayout === 'both' ? secondaryUrl : null;
+  const brandingRightLogoPath = brandingRightLogoUrl
+    ? organisation.brandingLogoLayout === 'right' ? primaryPath : secondaryPath
+    : null;
   const layout = brandingLeftLogoUrl && brandingRightLogoUrl ? 'both'
     : brandingRightLogoUrl ? 'right' : 'left';
 
