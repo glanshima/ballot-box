@@ -6,7 +6,8 @@ import { useActionState } from 'react';
 import type { ActionState } from '@/lib/action-utils';
 import { resetPassword } from '@/lib/actions/password-reset';
 
-const MIN_PASSWORD_LENGTH = 12;
+const MIN_PASSWORD_LENGTH = 6;
+const PASSWORD_PATTERN = /^(?=.*[A-Za-z])(?=.*\\d)(?=.*[^A-Za-z0-9\\s])\\S+$/;
 
 export function ResetForm({ token }: { token: string }) {
   const [state, formAction, pending] = useActionState(resetPassword, null);
@@ -14,12 +15,14 @@ export function ResetForm({ token }: { token: string }) {
   const [confirm, setConfirm] = useState('');
   const [submitted, setSubmitted] = useState(false);
   const passwordError = password.length > 0 && password.length < MIN_PASSWORD_LENGTH
-    ? 'Use at least 12 characters for your password.'
-    : '';
+    ? 'Use at least 6 characters for your password.'
+    : password.length > 0 && !PASSWORD_PATTERN.test(password)
+      ? 'Include at least one letter, one number, and one symbol. Do not use spaces.'
+      : '';
   const confirmError = confirm.length > 0 && confirm !== password
     ? 'The passwords do not match.'
     : '';
-  const canSubmit = password.length >= MIN_PASSWORD_LENGTH && password.length <= 200 && confirm === password;
+  const canSubmit = password.length >= MIN_PASSWORD_LENGTH && password.length <= 200 && PASSWORD_PATTERN.test(password) && confirm === password;
 
   return (
     <>
@@ -36,7 +39,7 @@ export function ResetForm({ token }: { token: string }) {
       >
         <input type="hidden" name="token" value={token} />
         <div>
-          <label htmlFor="password" className="label">New password (minimum 12 characters)</label>
+          <label htmlFor="password" className="label">New password (minimum 6 characters)</label>
           <input
             id="password"
             name="password"
@@ -45,12 +48,12 @@ export function ResetForm({ token }: { token: string }) {
             autoComplete="new-password"
             value={password}
             onChange={(event) => setPassword(event.target.value)}
-            aria-invalid={Boolean(passwordError || (submitted && password.length < MIN_PASSWORD_LENGTH))}
+            aria-invalid={Boolean(passwordError || (submitted && !canSubmit && password.length === 0))}
             aria-describedby="password-help password-error"
           />
-          <p id="password-help" className="mt-1 text-xs text-slate-600">Use 12–200 characters.</p>
+          <p id="password-help" className="mt-1 text-xs text-slate-600">Use 6–200 characters, including at least one letter, one number, and one symbol. No spaces.</p>
           {(passwordError || (submitted && password.length < MIN_PASSWORD_LENGTH)) && (
-            <p id="password-error" role="alert" className="mt-1 text-sm text-red-700">Use at least 12 characters for your password.</p>
+            <p id="password-error" role="alert" className="mt-1 text-sm text-red-700">Use at least 6 characters for your password.</p>
           )}
         </div>
         <div>
