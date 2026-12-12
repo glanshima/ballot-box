@@ -29,7 +29,7 @@ function validMinorAmount(value: number) {
 }
 
 export async function initializePaystackCheckout(input: PaystackCheckoutInput) {
-  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(input.email)) throw new Error('Enter a valid billing email.');
+  if (!/^[^\s@]+@[^\s@]+\\.[^\s@]+$/.test(input.email)) throw new Error('Enter a valid billing email.');
   if (!validMinorAmount(input.amountMinor)) throw new Error('Payment amount must be a positive whole number in minor units.');
   if (!/^[A-Z]{3}$/.test(input.currency)) throw new Error('Use a valid three-letter currency code.');
   if (!/^[A-Za-z0-9._=-]{8,100}$/.test(input.reference)) throw new Error('Payment reference is invalid.');
@@ -95,7 +95,7 @@ export function verifyPaystackWebhookSignature(
   const timestamp = fields.find((part) => part.startsWith('t='))?.slice(2);
   const signatures = fields.filter((part) => part.startsWith('v1=')).map((part) => part.slice(3).split(':').at(-1) ?? '');
   if (timestamp && signatures.length && options.signingSecret) {
-    if (!/^\\d{1,12}$/.test(timestamp)) return false;
+    if (!/^\d{1,12}$/.test(timestamp)) return false;
     const time = Number(timestamp);
     const now = options.nowSeconds ?? Math.floor(Date.now() / 1000);
     if (!Number.isSafeInteger(time) || Math.abs(now - time) > 300) return false;
