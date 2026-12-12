@@ -558,6 +558,9 @@ export async function cloneElectionTemplate(electionId: string, _p: ActionState,
     if (sourceElection.status !== 'closed' && sourceElection.status !== 'published') {
       throw new AppError('Only a closed or published election can be used as a template.', { code: 'TPL_SOURCE_INVALID' });
     }
+    if (sourceElection.electionKind !== 'real' || !sourceElection.organisationId) {
+      throw new AppError('Only an organisation-owned real election can be cloned into a new paid election.');
+    }
     const title = z.string().trim().min(3).max(200).parse(getStr(fd, 'title'));
     const sections = parseElectionCloneSections(fd.getAll('sections'));
     const selected = new Set(sections);
@@ -582,9 +585,27 @@ export async function cloneElectionTemplate(electionId: string, _p: ActionState,
     const result = await getDb().execute(sql`
       WITH source AS MATERIALIZED (
         SELECT * FROM elections WHERE id = ${electionId}::uuid AND status IN ('closed', 'published')
+          AND election_kind = 'real' AND organisation_id IS NOT NULL
+      ), candidate AS MATERIALIZED (
+        SELECT credit.id, credit.organisation_id
+        FROM election_entitlements credit
+        JOIN source ON source.organisation_id = credit.organisation_id
+        WHERE credit.source <> 'demo' AND credit.status = 'available'
+          AND (credit.expires_at IS NULL OR credit.expires_at > now())
+          AND NOT EXISTS (
+            SELECT 1 FROM elections active
+            WHERE active.organisation_id = source.organisation_id
+              AND active.election_kind = 'real' AND active.status IN ('draft','open','closed')
+          )
+        ORDER BY credit.issued_at, credit.id
+        FOR UPDATE OF credit SKIP LOCKED LIMIT 1
+      ), claimed AS (
+        UPDATE election_entitlements credit SET status = 'reserved', updated_at = now()
+        FROM candidate WHERE credit.id = candidate.id
+        RETURNING credit.id, credit.organisation_id
       ), copied AS (
         INSERT INTO elections (
-          title, description, type, require_images, opens_at, closes_at, timezone, live_results,
+          organisation_id, election_kind, title, description, type, require_images, opens_at, closes_at, timezone, live_results,
           nominations_enabled, nominations_close_at, nominee_contact_requirement, nomination_positions,
           position_seats, require_purchase_evidence, nomination_instructions, nomination_mode,
           min_nominators, max_nominators, max_candidates_per_nominator, consent_hours, max_option_suggestions,
@@ -599,7 +620,7 @@ export async function cloneElectionTemplate(electionId: string, _p: ActionState,
           venue_radius_m, require_geofence, venue_secret_enc
         )
         SELECT
-          ${title},
+          claimed.organisation_id, 'real', ${title},
           CASE WHEN ${selected.has('information')} THEN source.description ELSE NULL END,
           CASE WHEN ${selected.has('structure')} THEN source.type ELSE 'candidate' END,
           CASE WHEN ${selected.has('structure')} THEN source.require_images ELSE false END,
@@ -648,8 +669,13 @@ export async function cloneElectionTemplate(electionId: string, _p: ActionState,
           CASE WHEN ${selected.has('pin')} THEN source.blind_code_delivery ELSE false END,
           CASE WHEN ${selected.has('sharing')} THEN source.sharing_categories ELSE '{}'::jsonb END,
           false, 'anywhere', NULL, NULL, NULL, NULL, false, NULL
-        FROM source
-        RETURNING id
+        FROM source CROSS JOIN claimed
+        RETURNING id, organisation_id
+      ), assigned AS (
+        INSERT INTO election_entitlement_assignments (entitlement_id, organisation_id, election_id, status)
+        SELECT claimed.id, copied.organisation_id, copied.id, 'reserved'
+        FROM claimed CROSS JOIN copied
+        RETURNING election_id
       ), recorded AS (
         INSERT INTO audit_log (actor, action, election_id, meta)
         SELECT ${user.email}, 'election.clone_template', copied.id,
@@ -667,13 +693,13 @@ export async function cloneElectionTemplate(electionId: string, _p: ActionState,
             ),
             'copiedData', 'selected setup only'
           )
-        FROM copied CROSS JOIN source
+        FROM copied CROSS JOIN source JOIN assigned ON assigned.election_id = copied.id
         RETURNING id
       )
-      SELECT copied.id FROM copied CROSS JOIN recorded
+      SELECT copied.id FROM copied CROSS JOIN recorded JOIN assigned ON assigned.election_id = copied.id
     `);
     const created = rowsOf<{ id: string }>(result)[0];
-    if (!created) throw new AppError('Only a closed or published election can be used as a template.', { code: 'TPL_SOURCE_INVALID' });
+    if (!created) throw new AppError('No paid election entitlement is available, or this organisation already has an active real election. The source must also be an organisation-owned real election.', { code: 'ELECTION_ENTITLEMENT_REQUIRED' });
     revalidatePath('/admin');
     redirect(`/admin/elections/${created.id}`);
   });
