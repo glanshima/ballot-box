@@ -74,6 +74,7 @@ export const departments = pgTable('departments', {
   organisationId: uuid('organisation_id').notNull().references(() => organisations.id, { onDelete: 'cascade' }),
   name: text('name').notNull(),
   slug: text('slug').notNull(),
+  archivedAt: timestamp('archived_at', { withTimezone: true }),
   primaryLogoMode: text('primary_logo_mode', { enum: ['inherit', 'custom', 'hidden'] }).notNull().default('inherit'),
   primaryLogoUrl: text('primary_logo_url'),
   primaryLogoPath: text('primary_logo_path'),
