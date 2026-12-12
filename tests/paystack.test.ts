@@ -22,17 +22,31 @@ describe('Paystack integration primitives', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('accepts a valid Paystack HMAC-SHA512 signature', () => {
+  it('verifies the current timestamped Paystack-Signature format', () => {
     const body = JSON.stringify({ event: 'charge.success', data: { reference: 'order-ref-123456' } });
-    const signature = createHmac('sha512', 'sk_test_example').update(body).digest('hex');
-    expect(verifyPaystackWebhookSignature(body, signature, 'sk_test_example')).toBe(true);
+    const timestamp = '1760270400';
+    const secret = 'whsec_test_example';
+    const signature = createHmac('sha512', secret).update(`${timestamp}.${body}`).digest('hex');
+    const header = `t=${timestamp},v1=whk_example:${signature}`;
+    expect(verifyPaystackWebhookSignature(body, header, { signingSecret: secret, nowSeconds: Number(timestamp) })).toBe(true);
   });
 
-  it('rejects missing, malformed, and incorrect webhook signatures', () => {
+  it('supports the legacy X-Paystack-Signature during migration', () => {
     const body = '{"event":"charge.success"}';
-    expect(verifyPaystackWebhookSignature(body, null, 'sk_test_example')).toBe(false);
-    expect(verifyPaystackWebhookSignature(body, 'not-a-signature', 'sk_test_example')).toBe(false);
-    expect(verifyPaystackWebhookSignature(body, '0'.repeat(128), 'sk_test_example')).toBe(false);
-    expect(verifyPaystackWebhookSignature(body, 'a'.repeat(128), undefined)).toBe(false);
+    const secret = 'sk_test_example';
+    const signature = createHmac('sha512', secret).update(body).digest('hex');
+    expect(verifyPaystackWebhookSignature(body, signature, { secretKey: secret })).toBe(true);
+  });
+
+  it('rejects missing, malformed, incorrect, and stale signatures', () => {
+    const body = '{"event":"charge.success"}';
+    const secret = 'whsec_test_example';
+    const timestamp = '1760270400';
+    const signature = createHmac('sha512', secret).update(`${timestamp}.${body}`).digest('hex');
+    expect(verifyPaystackWebhookSignature(body, null, { signingSecret: secret })).toBe(false);
+    expect(verifyPaystackWebhookSignature(body, 'not-a-signature', { signingSecret: secret })).toBe(false);
+    expect(verifyPaystackWebhookSignature(body, `t=${timestamp},v1=whk_example:${'0'.repeat(128)}`, { signingSecret: secret, nowSeconds: Number(timestamp) })).toBe(false);
+    expect(verifyPaystackWebhookSignature(body, `t=${timestamp},v1=whk_example:${signature}`, { signingSecret: secret, nowSeconds: Number(timestamp) + 301 })).toBe(false);
+    expect(verifyPaystackWebhookSignature(body, signature, {})).toBe(false);
   });
 });
