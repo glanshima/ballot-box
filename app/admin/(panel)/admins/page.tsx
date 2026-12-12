@@ -19,6 +19,7 @@ export default async function AdminsPage() {
       .innerJoin(organisations, eq(organisations.id, adminOrganisationAssignments.organisationId))
       .where(eq(adminOrganisationAssignments.status, 'active')),
   ]);
+  const soleOrganisation = availableOrganisations.length === 1 ? availableOrganisations[0] : null;
   const organisationNames = new Map<string, string[]>();
   for (const row of organisationRows) organisationNames.set(row.adminId, [...(organisationNames.get(row.adminId) ?? []), row.name]);
 
@@ -52,10 +53,10 @@ export default async function AdminsPage() {
             </div>
             <div>
               <label htmlFor="admin-organisation" className="label">Initial organisation *</label>
-              {availableOrganisations.length === 1 ? (
+              {soleOrganisation ? (
                 <>
-                  <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-medium text-slate-800">{availableOrganisations[0].name}</p>
-                  <input type="hidden" name="organisationId" value={availableOrganisations[0].id} />
+                  <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-medium text-slate-800">{soleOrganisation.name}</p>
+                  <input type="hidden" name="organisationId" value={soleOrganisation.id} />
                 </>
               ) : availableOrganisations.length > 1 ? (
                 <select id="admin-organisation" name="organisationId" className="input" required defaultValue="">
