@@ -10,12 +10,12 @@ import { memberSuggestionsOpen, nominationsOpen } from '@/lib/election-rules';
 import { readMemberSession } from '@/lib/nominations/session';
 import { checkLimitClosed, getClientIp } from '@/lib/ratelimit';
 import { hashToken, TOKEN_REGEX } from '@/lib/tokens';
-import { pathnameAllowed, policyFor, UPLOAD_KINDS } from '@/lib/upload-policy';
+import { pathnameAllowed, policyFor, UPLOAD_KINDS, type UploadKind } from '@/lib/upload-policy';
 
 export const dynamic = 'force-dynamic';
 
 const payloadSchema = z.object({
-  kind: z.enum(UPLOAD_KINDS as [string, ...string[]]),
+  kind: z.enum(UPLOAD_KINDS as [UploadKind, ...UploadKind[]]),
   electionId: z.string().uuid().optional(),
   organisationId: z.string().uuid().optional(),
   departmentId: z.string().uuid().optional(),
