@@ -181,6 +181,39 @@ export async function setSystemAdminOrganisation(_p: ActionState, fd: FormData) 
   });
 }
 
+export async function assignLegacyElectionsBulk(_p: ActionState, fd: FormData) {
+  return run(async () => {
+    const actor = await requireSuperAction();
+    const organisationId = getStr(fd, 'organisationId') ?? '';
+    const electionIds = [...new Set(fd.getAll('electionIds').filter((value): value is string => typeof value === 'string'))];
+    if (!isUuid(organisationId)) throw new AppError('Choose a valid organisation.');
+    if (electionIds.length === 0 || electionIds.length > 500 || electionIds.some((id) => !isUuid(id))) {
+      throw new AppError('Select between 1 and 500 valid legacy elections.');
+    }
+    const db = getDb();
+    const [organisation] = await db.select({ id: organisations.id, status: organisations.status })
+      .from(organisations).where(eq(organisations.id, organisationId)).limit(1);
+    if (!organisation || organisation.status !== 'active') throw new AppError('Choose an active organisation.');
+    const rows = await db.transaction(async (tx) => {
+      const assigned = [];
+      for (const electionId of electionIds) {
+        const [row] = await tx.update(elections).set({ organisationId })
+          .where(and(eq(elections.id, electionId), isNull(elections.organisationId)))
+          .returning({ id: elections.id, title: elections.title });
+        if (!row) throw new AppError('One or more selected elections were already assigned or no longer exist. No changes were saved.');
+        assigned.push(row);
+      }
+      return assigned;
+    });
+    for (const row of rows) {
+      await logAudit({ actor: actor.email, actorId: actor.id, action: 'election.organisation.assign', electionId: row.id, organisationId, targetType: 'election', targetId: row.id, meta: { title: row.title, bulk: true } });
+    }
+    revalidatePath('/admin/organisations');
+    revalidatePath('/admin');
+    return `${rows.length} legacy election${rows.length === 1 ? '' : 's'} assigned to the organisation.`;
+  });
+}
+
 export async function assignLegacyElection(_p: ActionState, fd: FormData) {
   return run(async () => {
     const actor = await requireSuperAction();
