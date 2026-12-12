@@ -57,19 +57,100 @@ export default async function OrganisationsPage() {
               <div><h3 className="font-semibold text-slate-900">{org.name}</h3><p className="text-xs text-slate-500">/{org.slug}</p></div>
               <StatusBadge value={org.status} />
             </div>
-            <OrganisationTabs
-              identity={<>{identity}</>}
-              departments={<>{dept}</>}
-              access={<>{access}{accounts}</>}
-              lifecycle={<><div className="rounded-xl border border-slate-200 p-4">
-              <h4 className="font-semibold text-slate-800">Organisation status</h4>
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                <StatusBadge value={org.status} />
-                <span className="text-xs text-slate-500">Organisation ID: {org.id}</span>
+            <OrganisationTabs identity={<div className="rounded-xl border border-slate-200 p-4">
+              <h4 className="mb-3 text-sm font-semibold text-slate-800">Organisation identity and branding</h4>
+              <ActionForm action={saveOrganisationBranding.bind(null, org.id)} className="space-y-3" submitLabel="Save organisation branding">
+                <div><label className="label" htmlFor={`org-name-${org.id}`}>Organisation name</label><input className="input" id={`org-name-${org.id}`} name="name" required maxLength={120} defaultValue={org.name} /></div>
+                <div><label className="label" htmlFor={`org-address-${org.id}`}>Address</label><textarea className="input" id={`org-address-${org.id}`} name="address" maxLength={300} defaultValue={org.address ?? ''} /></div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div><label className="label" htmlFor={`org-phone-${org.id}`}>Contact phone</label><input className="input" id={`org-phone-${org.id}`} name="phone" maxLength={40} defaultValue={org.contactPhone ?? ''} /></div>
+                  <div><label className="label" htmlFor={`org-email-${org.id}`}>Contact email</label><input className="input" id={`org-email-${org.id}`} name="email" type="email" maxLength={254} defaultValue={org.contactEmail ?? ''} /></div>
+                </div>
+                <div><label className="label" htmlFor={`org-website-${org.id}`}>Website</label><input className="input" id={`org-website-${org.id}`} name="website" maxLength={200} defaultValue={org.brandingWebsite ?? ''} placeholder="https://example.org" /></div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div><label className="label" htmlFor={`org-mode-${org.id}`}>Default branding style</label><select className="input" id={`org-mode-${org.id}`} name="brandingMode" defaultValue={org.brandingMode}><option value="none">No branding</option><option value="banner">Banner</option><option value="logos">Logos</option><option value="letterhead">Letterhead</option></select></div>
+                  <div><label className="label" htmlFor={`org-layout-${org.id}`}>Logo layout</label><select className="input" id={`org-layout-${org.id}`} name="brandingLogoLayout" defaultValue={org.brandingLogoLayout}><option value="left">Primary logo</option><option value="right">Secondary logo</option><option value="both">Both logos</option></select></div>
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <ImageUploader kind="branding" organisationId={org.id} label="Organisation banner" hint="JPEG/PNG, minimum 1600 × 400 px." urlName="bannerUrl" pathName="bannerPath" clearName="clearBanner" initialUrl={org.brandingBannerUrl} initialPath={org.brandingBannerPath} />
+                  <ImageUploader kind="branding" organisationId={org.id} label="Primary logo" hint="JPEG/PNG, minimum 120 × 60 px." urlName="primaryLogoUrl" pathName="primaryLogoPath" clearName="clearPrimary" initialUrl={org.logoUrl} initialPath={org.logoPath} previewFit="contain" />
+                  <ImageUploader kind="branding" organisationId={org.id} label="Secondary logo" hint="JPEG/PNG, minimum 120 × 60 px." urlName="secondaryLogoUrl" pathName="secondaryLogoPath" clearName="clearSecondary" initialUrl={org.secondaryLogoUrl} initialPath={org.secondaryLogoPath} previewFit="contain" />
+                </div>
+              </ActionForm>
+            </div>} departments={<div className="rounded-xl border border-slate-200 p-4">
+              <h4 className="mb-3 text-sm font-semibold text-slate-800">Departments</h4>
+              <ActionForm action={createDepartment.bind(null, org.id)} className="flex flex-wrap items-end gap-2" submitLabel="Add department" submitClass="btn btn-secondary btn-sm" resetOnSuccess>
+                <div className="min-w-48 flex-1"><label className="label" htmlFor={`department-name-${org.id}`}>Department name</label><input className="input" id={`department-name-${org.id}`} name="name" required maxLength={120} /></div>
+              </ActionForm>
+              <div className="mt-4 space-y-4">
+                {allDepartments.filter((department) => department.organisationId === org.id).map((department) => (
+                  <div key={department.id} className="rounded-lg border border-slate-100 p-3">
+                    <ActionForm action={renameDepartment.bind(null, department.id)} className="mb-3 flex flex-wrap items-end gap-2" submitLabel="Save name" submitClass="btn btn-secondary btn-sm">
+                      <div className="min-w-48 flex-1"><label className="label" htmlFor={`department-name-edit-${department.id}`}>Department name</label><input className="input" id={`department-name-edit-${department.id}`} name="name" required maxLength={120} defaultValue={department.name} /></div>
+                    </ActionForm>
+                    <ActionForm action={saveDepartmentBranding.bind(null, department.id)} className="space-y-3" submitLabel="Save department logos">
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <div><label className="label" htmlFor={`dept-primary-mode-${department.id}`}>Primary logo</label><select className="input" id={`dept-primary-mode-${department.id}`} name="primaryLogoMode" defaultValue={department.primaryLogoMode}><option value="inherit">Use organisation logo</option><option value="custom">Use department logo</option><option value="hidden">Hide this logo</option></select></div>
+                        <div><label className="label" htmlFor={`dept-secondary-mode-${department.id}`}>Secondary logo</label><select className="input" id={`dept-secondary-mode-${department.id}`} name="secondaryLogoMode" defaultValue={department.secondaryLogoMode}><option value="inherit">Use organisation logo</option><option value="custom">Use department logo</option><option value="hidden">Hide this logo</option></select></div>
+                      </div>
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <ImageUploader kind="branding" departmentId={department.id} organisationId={org.id} label="Department primary logo" urlName="primaryLogoUrl" pathName="primaryLogoPath" clearName="clearPrimary" initialUrl={department.primaryLogoUrl} initialPath={department.primaryLogoPath} previewFit="contain" />
+                        <ImageUploader kind="branding" departmentId={department.id} organisationId={org.id} label="Department secondary logo" urlName="secondaryLogoUrl" pathName="secondaryLogoPath" clearName="clearSecondary" initialUrl={department.secondaryLogoUrl} initialPath={department.secondaryLogoPath} previewFit="contain" />
+                      </div>
+                    </ActionForm>
+                  </div>
+                ))}
+                {allDepartments.every((department) => department.organisationId !== org.id) && <p className="hint">No departments created yet.</p>}
               </div>
-              <p className="mt-3 text-sm text-slate-600">Lifecycle changes are being kept separate from branding and account permissions. Existing status values and access rules must be preserved when lifecycle controls are introduced.</p>
-            </div></>}
-/>
+            </div>} access={<div>
+              <h4 className="mb-2 text-sm font-semibold text-slate-800">System Admin access</h4>
+              {superAdmin && (systemAdmins.length === 0 ? <p className="text-sm text-slate-600">Create a System Admin on the Admins page first.</p> : (
+                <ul className="divide-y divide-slate-100">
+                  {systemAdmins.map((account) => {
+                    const hasAccess = assigned.has(`${account.id}:${org.id}`);
+                    return <li key={account.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                      <span className="text-sm text-slate-700">{account.name}</span>
+                      <ActionForm action={setSystemAdminOrganisation} submitLabel={hasAccess ? 'Revoke access' : 'Assign access'} submitClass={hasAccess ? 'btn btn-secondary btn-sm' : 'btn btn-primary btn-sm'}>
+                        <input type="hidden" name="adminId" value={account.id} /><input type="hidden" name="organisationId" value={org.id} /><input type="hidden" name="assigned" value={String(!hasAccess)} />
+                      </ActionForm>
+                    </li>;
+                  })}
+                </ul>
+              ))}
+            </div><div>
+              <h4 className="mb-2 text-sm font-semibold text-slate-800">Create election accounts</h4>
+              <div className="grid gap-3 md:grid-cols-2">
+                {(['election_manager', 'assistant_election_manager'] as const).map((role) => <ActionForm key={role} action={createElectionAccount.bind(null, org.id, role)} className="rounded-lg border border-slate-200 p-3" submitLabel={role === 'election_manager' ? 'Create Election Manager' : 'Create Assistant'} submitClass="btn btn-secondary btn-sm" shareLink={{ title: `${role === 'election_manager' ? 'Election Manager' : 'Assistant Election Manager'} setup`, message: `Complete your ${role === 'election_manager' ? 'Election Manager' : 'Assistant Election Manager'} account setup for ${org.name}. This one-time link expires in 30 minutes.`, emailField: 'email', organizationName: org.name, organizationEmail: org.contactEmail }}>
+                  <p className="mb-2 text-sm font-semibold text-slate-800">{role === 'election_manager' ? 'Election Manager' : 'Assistant Election Manager'}</p>
+                  <label className="label" htmlFor={`${role}-name-${org.id}`}>Name</label><input className="input mb-2" id={`${role}-name-${org.id}`} name="name" required maxLength={100} />
+                  <label className="label" htmlFor={`${role}-email-${org.id}`}>Email</label><input className="input mb-3" id={`${role}-email-${org.id}`} name="email" type="email" required />
+                </ActionForm>)}
+              </div>
+              <p className="hint mt-2">Each account receives a single-use setup link. Assign Election Managers to individual elections below.</p>
+              <div className="mt-4 border-t border-slate-100 pt-3">
+                <h5 className="mb-2 text-sm font-semibold text-slate-800">Existing organisation accounts</h5>
+                {delegatedAccounts.filter((account) => account.organisationId === org.id && (account.role === 'election_manager' || account.role === 'assistant_election_manager')).length === 0
+                  ? <p className="hint">No Election Manager accounts have been created for this organisation yet.</p>
+                  : <ul className="divide-y divide-slate-100">
+                    {delegatedAccounts.filter((account) => account.organisationId === org.id && (account.role === 'election_manager' || account.role === 'assistant_election_manager')).map((account) => (
+                      <li key={account.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                        <div><p className="text-sm font-medium text-slate-800">{account.name}</p><p className="text-xs text-slate-500">{account.role === 'election_manager' ? 'Election Manager' : 'Assistant Election Manager'} · {account.accountStatus}</p></div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <ActionForm action={setDelegatedAccountOrganisationAccess} submitLabel={assigned.has(`${account.id}:${org.id}`) ? 'Revoke organisation access' : 'Restore organisation access'} submitClass={assigned.has(`${account.id}:${org.id}`) ? 'btn btn-secondary btn-sm' : 'btn btn-primary btn-sm'}>
+                            <input type="hidden" name="adminId" value={account.id} /><input type="hidden" name="organisationId" value={org.id} /><input type="hidden" name="assigned" value={String(!assigned.has(`${account.id}:${org.id}`))} />
+                          </ActionForm>
+                          {account.accountStatus === 'invitation_pending' && assigned.has(`${account.id}:${org.id}`) && <ActionForm action={resendAdminInvite.bind(null, account.id)} submitLabel="Resend setup link" submitClass="btn btn-secondary btn-sm"
+                            shareLink={{ title: 'Ballot Box administrator setup', message: 'Use this new one-time link to complete your Ballot Box administrator account setup. Any earlier unused setup link has been invalidated.' }} />}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>}
+              </div>
+            </div>} lifecycle={<div className="rounded-xl border border-slate-200 p-4">
+              <h4 className="font-semibold text-slate-800">Organisation status</h4>
+              <div className="mt-3 flex flex-wrap items-center gap-2"><StatusBadge value={org.status} /><span className="text-xs text-slate-500">Organisation ID: {org.id}</span></div>
+              <p className="mt-3 text-sm text-slate-600">The existing status values are retained while lifecycle actions are reviewed against current access rules. No organisation status is changed from this view.</p>
+            </div>} />
           </article>
         ))}
       </section>
