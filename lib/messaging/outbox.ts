@@ -54,10 +54,11 @@ export type ElectionLifecycleNotice = Extract<TemplateKey, 'election_launched' |
 
 /** Queue email-only notices for voters who received an invitation or reminder by email. */
 export async function queueLifecycleEmailNotice(
-  election: Pick<Election, 'id' | 'title' | 'opensAt' | 'closesAt' | 'timezone'>,
+  election: Pick<Election, 'id' | 'title' | 'opensAt' | 'closesAt' | 'timezone' | 'electionKind'>,
   type: ElectionLifecycleNotice,
   resultsPublic = false,
 ): Promise<number> {
+  if (election.electionKind === 'demo') return 0;
   const recipients = rowsOf<{ id: string; email: string; name: string | null }>(await getDb().execute(sql`
     SELECT v.id, v.email, v.name
     FROM voters v
@@ -94,11 +95,12 @@ export async function queueLifecycleEmailNotice(
  * a unique-violation is swallowed by ON CONFLICT DO NOTHING. Raw tokens/codes are NOT stored here.
  */
 export async function queueMessages(
-  election: Pick<Election, 'id' | 'title' | 'opensAt' | 'closesAt' | 'timezone' | 'deliveryChannels'>,
+  election: Pick<Election, 'id' | 'title' | 'opensAt' | 'closesAt' | 'timezone' | 'deliveryChannels' | 'electionKind'>,
   list: VoterAddr[],
   type: Extract<TemplateKey, 'invitation' | 'reminder' | 'blind_code' | 'access_code_notice' | 'schedule_update'>,
   round = 1,
 ): Promise<QueueResult> {
+  if (election.electionKind === 'demo') return { queued: 0, unreachable: [], skipped: list.length };
   const order = election.deliveryChannels as Channel[];
   const rows: (typeof messageOutbox.$inferInsert)[] = [];
   const unreachable: QueueResult['unreachable'] = [];
@@ -205,6 +207,12 @@ async function deliverOne(row: OutboxRow, summary: DrainSummary): Promise<'ok' |
   const db = getDb();
   const [e] = await db.select().from(elections).where(eq(elections.id, row.electionId)).limit(1);
   const [v] = row.voterId ? await db.select().from(voters).where(eq(voters.id, row.voterId)).limit(1) : [];
+  // Defence in depth: no demo election may ever reach a messaging provider, even
+  // if an old/forged outbox row is picked up by a cron retry.
+  if (e?.electionKind === 'demo') {
+    await db.update(messageOutbox).set({ status: 'expired', lastError: 'demo_election_no_delivery' }).where(eq(messageOutbox.id, row.id));
+    return 'ok';
+  }
   const dbNow = rowsOf<{ now: string }>(await db.execute(sql`SELECT now() AS now`))[0]?.now;
   const lifecycleNotice = row.type === 'election_launched' || row.type === 'voting_closed' || row.type === 'results_published';
   const staleLaunchNotice = row.type === 'election_launched' && e?.status !== 'open';
