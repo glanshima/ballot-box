@@ -54,6 +54,13 @@ The following incremental changes have since been committed to `development`:
 
 The organisation workspace now has the approved four-tab structure, searchable/collapsible organisation cards, status filtering, and an organisation-name-to-slug preview during creation. The status filter reflects the current persisted values: Active, Suspended, and Deactivated / archived. The database enum has deliberately not been renamed. Expand all and Collapse all operate on the currently rendered cards without remounting their forms.
 
+Additional workspace changes:
+- Added a searchable legacy-election assignment control with visible-selection support, a live selected count, and destination organisation selection. Selected IDs are submitted once each; the server action still validates every ID and performs the assignment in one transaction.
+- Added organisation lifecycle controls for Super Admins only. Active, suspended, and deactivated are the persisted values. The deactivated label explains its archive-like operational meaning without changing the database enum.
+- Added pending invitation email correction and resend actions to the organisation-scoped EM/AEM account list. The existing action enforces the actor's organisation access and only permits email correction while the invitation is pending.
+- The tab panel IDs are unique per organisation component instance. The directory's expand/collapse controls preserve mounted forms and unsaved input values.
+
+
 ## Important findings and remaining work
 
 This commit set does not claim that the complete organisation-management redesign or every issue reported during manual testing is finished.
@@ -63,7 +70,7 @@ This commit set does not claim that the complete organisation-management redesig
 - The election outbox delivery path passes the stored election row as the email branding object (`branding: e`), so election emails use the saved snapshot rather than looking up current organisation logos at send time.
 - Organisation-level administrator setup invitations remain organisation-branded. They have no department context because the administrator invitation model currently associates those accounts with an organisation, not a department. Do not silently assign a department identity to those emails; only add that capability if the account model and product rules explicitly define a department assignment.
 - Department logo overrides do not imply department-specific name or contact-detail overrides; the organisation name and contact details remain the identity in the centre column.
-- Improve the legacy-election assignment experience with search/filtering and a dedicated assignment list. Bulk assignment is implemented, but currently presents the full unassigned list.
+- Consider pagination for very large legacy-election lists; the current client-side search filters the loaded unassigned list.
 - Complete department management: department rename is now implemented, but department lifecycle/archive behaviour and any required referential safeguards still need schema and usage analysis.
 - Review whether a distinct archived state is needed in future. Current lifecycle uses `active`, `suspended`, and `deactivated`; the UI labels deactivated as archived for operational discoverability without changing the stored enum.
 - Add drag-and-drop interaction tests for the shared uploader and verify file picker, keyboard, touch, upload-failure preservation, and progress states.
@@ -81,4 +88,4 @@ This commit set does not claim that the complete organisation-management redesig
 
 ## Current verification status
 
-The code changes above were committed to development through GitHub. The password policy and pending-email correction are implemented in their server and UI paths, and department-aware election branding now uses a shared resolver with focused unit coverage. These paths have not been exercised against a running application. No local repository runtime was available in this session, so no build, lint, typecheck, automated test execution, browser upload test, or live email-provider test is claimed here.
+The code changes above were committed to development through GitHub. Implementation is still in progress; the final test/build/typecheck pass is intentionally deferred until the remaining features are complete. The password policy and pending-email correction are implemented in their server and UI paths, and department-aware election branding now uses a shared resolver with focused unit coverage. These paths have not been exercised against a running application. No local repository runtime was available in this session, so no build, lint, typecheck, automated test execution, browser upload test, or live email-provider test is claimed here.
