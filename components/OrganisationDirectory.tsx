@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 
 type OrganisationItem = {
   id: string;
@@ -13,8 +13,7 @@ type OrganisationItem = {
 export function OrganisationDirectory({ items }: { items: OrganisationItem[] }) {
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('all');
-  const [expanded, setExpanded] = useState(false);
-  const [revision, setRevision] = useState(0);
+  const detailRefs = useRef(new Map<string, HTMLDetailsElement>());
   const filtered = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase();
     return items.filter((item) => {
@@ -25,8 +24,7 @@ export function OrganisationDirectory({ items }: { items: OrganisationItem[] }) 
   }, [items, query, status]);
 
   function toggleAll(next: boolean) {
-    setExpanded(next);
-    setRevision((value) => value + 1);
+    detailRefs.current.forEach((element) => { element.open = next; });
   }
 
   return (
@@ -54,7 +52,7 @@ export function OrganisationDirectory({ items }: { items: OrganisationItem[] }) 
       {filtered.length === 0 ? <p className="card text-sm text-slate-600">No organisations match your search and status filter.</p> : (
         <div className="space-y-3">
           {filtered.map((item) => (
-            <details key={`${item.id}-${revision}`} className="card group" defaultOpen={expanded}>
+            <details key={item.id} ref={(element) => { if (element) detailRefs.current.set(item.id, element); else detailRefs.current.delete(item.id); }} className="card group">
               <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 [&::-webkit-details-marker]:hidden">
                 <span className="min-w-0">
                   <span className="block font-semibold text-slate-900">{item.name}</span>
