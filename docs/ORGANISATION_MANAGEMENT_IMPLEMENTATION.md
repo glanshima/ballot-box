@@ -46,8 +46,13 @@ The following incremental changes have since been committed to `development`:
 - System Admin email addresses have been removed from the organisation access list and the System Admin list view. Email remains available in the account-management workflow where invitation correction, resend, and password-reset actions need it.
 - Department names can now be edited through an audited server action. Renaming updates the department slug and revalidates the organisation and election-creation pages. It does not move election records or rewrite election branding snapshots.
 - Super Admins can select multiple unassigned legacy elections and assign them to one active organisation in a single transaction. The operation rejects invalid IDs, inactive destinations, empty/oversized selections, and stale/already-assigned records. A conflict rolls back the whole batch; each successful assignment is audited.
+- The organisation page is now organised into four tabs: Identity & Branding, Departments, Access & Accounts, and Lifecycle & Status. The tab controls use per-instance accessible IDs and responsive two-column/four-column layouts.
+- Organisation cards can be searched by name or slug, filtered by the existing database status values, and expanded/collapsed individually or in bulk. The directory retains open form state when toggling all cards.
+- Organisation creation includes a live slug preview; server-side slug generation and uniqueness handling remain authoritative.
+- Super Admins can change an organisation between active, suspended, and deactivated. The action is audited and revalidates admin routes. Existing organisation and election records are retained. System Admins cannot change organisation lifecycle status.
+- Pending EM/AEM invitation email correction is available from the organisation account list for an appropriately scoped System Admin. It reuses the existing server action, which validates the pending state and organisation scope, issues a replacement setup link, and audits the change.
 
-These are partial workspace improvements, not completion of the approved redesign. The organisation page is still a monolithic page rather than the requested compact tabbed workspace.
+The organisation workspace now has the approved four-tab structure, searchable/collapsible organisation cards, status filtering, and an organisation-name-to-slug preview during creation. The status filter reflects the current persisted values: Active, Suspended, and Deactivated / archived. The database enum has deliberately not been renamed. Expand all and Collapse all operate on the currently rendered cards without remounting their forms.
 
 ## Important findings and remaining work
 
@@ -58,9 +63,9 @@ This commit set does not claim that the complete organisation-management redesig
 - The election outbox delivery path passes the stored election row as the email branding object (`branding: e`), so election emails use the saved snapshot rather than looking up current organisation logos at send time.
 - Organisation-level administrator setup invitations remain organisation-branded. They have no department context because the administrator invitation model currently associates those accounts with an organisation, not a department. Do not silently assign a department identity to those emails; only add that capability if the account model and product rules explicitly define a department assignment.
 - Department logo overrides do not imply department-specific name or contact-detail overrides; the organisation name and contact details remain the identity in the centre column.
-- Complete the organisation-management workspace UI from the approved prompt, including collapsible cards, four tabs, organisation search and Active/Archived filters, expand/collapse all, and compact responsive layouts. Bulk legacy assignment is now partially implemented, but searchable selection and a dedicated assignment list still need review.
+- Improve the legacy-election assignment experience with search/filtering and a dedicated assignment list. Bulk assignment is implemented, but currently presents the full unassigned list.
 - Complete department management: department rename is now implemented, but department lifecycle/archive behaviour and any required referential safeguards still need schema and usage analysis.
-- Implement organisation lifecycle controls only after auditing all current status checks and access rules. The existing schema uses `active`, `suspended`, and `deactivated`; do not casually rename these values to `archived`.
+- Review whether a distinct archived state is needed in future. Current lifecycle uses `active`, `suspended`, and `deactivated`; the UI labels deactivated as archived for operational discoverability without changing the stored enum.
 - Add drag-and-drop interaction tests for the shared uploader and verify file picker, keyboard, touch, upload-failure preservation, and progress states.
 - Verify organisation and department asset upload paths, MIME/size/dimension validation, and permissions using actual preview data.
 - Run npm run typecheck, npm run lint, npm run test:unit, and npm run build; run database migration checks separately where schema changes are required.
