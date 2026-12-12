@@ -41,6 +41,37 @@ describe('election email branding', () => {
     expect(html).toContain('https://example.com');
   });
 
+
+  it('places the organisation name and contact details between two logos in a letterhead', () => {
+    const html = renderElectionEmailBranding({
+      brandingMode: 'letterhead',
+      brandingLeftLogoUrl: 'https://example.com/primary.png',
+      brandingRightLogoUrl: 'https://example.com/secondary.png',
+      brandingOrgName: 'Example Association',
+      brandingOrgAddress: '12 Main Street',
+    });
+    const primary = html.indexOf('primary.png');
+    const name = html.indexOf('Example Association');
+    const secondary = html.indexOf('secondary.png');
+    expect(primary).toBeGreaterThanOrEqual(0);
+    expect(primary).toBeLessThan(name);
+    expect(name).toBeLessThan(secondary);
+    expect(html).toContain('width:20%');
+    expect(html).toContain('width:60%');
+    expect(html).toContain('width:20%');
+  });
+
+  it('uses a centered single-logo letterhead when only one logo is available', () => {
+    const html = renderElectionEmailBranding({
+      brandingMode: 'letterhead',
+      brandingLeftLogoUrl: 'https://example.com/primary.png',
+      brandingOrgName: 'Example Association',
+    });
+    expect(html).toContain('primary.png');
+    expect(html).toContain('Example Association');
+    expect(html).not.toContain('secondary.png');
+  });
+
   it('does not render unsafe image or button URLs', () => {
     expect(renderElectionEmailBranding({
       brandingMode: 'banner',
