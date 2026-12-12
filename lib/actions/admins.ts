@@ -216,7 +216,7 @@ export async function resendAdminInvite(adminId: string, _p: ActionState, _fd: F
       // The new link is still returned for a manual resend if email delivery fails.
     }
     await logAudit({ actor: actor.email, actorId: actor.id, action: 'admin.invite.resend',
-      organisationId: assignment?.organisationId, actorId: actor.id, targetType: 'admin', targetId: adminId, meta: { emailSent } });
+      organisationId: assignment?.organisationId, targetType: 'admin', targetId: adminId, meta: { emailSent } });
     revalidatePath('/admin/admins');
     return { message: emailSent
       ? `A new setup link was emailed to ${target.email}. The previous unused link is now invalid.`
