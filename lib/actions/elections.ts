@@ -727,7 +727,39 @@ export async function deleteElection(electionId: string, _p: ActionState, fd: Fo
       .select({ p: nominations.photoUrl, r: nominations.receiptUrl })
       .from(nominations)
       .where(eq(nominations.electionId, electionId));
-    await db.delete(elections).where(eq(elections.id, electionId));
+    const deletion = await db.execute(sql`
+      WITH target AS MATERIALIZED (
+        SELECT id FROM elections
+        WHERE id = ${electionId}::uuid AND status = 'draft'
+        FOR UPDATE
+      ), released AS (
+        UPDATE election_entitlement_assignments a
+        SET status = 'released', election_id = NULL, released_at = now(),
+            release_reason = 'Draft election deleted by Super Admin', updated_at = now()
+        FROM target t
+        WHERE a.election_id = t.id AND a.status = 'reserved'
+        RETURNING a.entitlement_id
+      ), restored AS (
+        UPDATE election_entitlements e
+        SET status = 'available', updated_at = now()
+        FROM released r
+        WHERE e.id = r.entitlement_id AND e.status = 'reserved'
+        RETURNING e.id
+      ), deleted AS (
+        DELETE FROM elections e
+        USING target t
+        WHERE e.id = t.id
+          AND (
+            NOT EXISTS (SELECT 1 FROM election_entitlement_assignments a WHERE a.election_id_snapshot = e.id AND a.status = 'reserved')
+            OR EXISTS (SELECT 1 FROM restored)
+          )
+        RETURNING e.id
+      )
+      SELECT id FROM deleted
+    `);
+    if (rowsOf<{ id: string }>(deletion).length !== 1) {
+      throw new AppError('The draft election could not be deleted safely. Its entitlement has not been released.');
+    }
     await deleteBlobsByUrl([
       ...opts.map((o) => o.u),
       ...noms.flatMap((n) => [n.p, n.r]),
