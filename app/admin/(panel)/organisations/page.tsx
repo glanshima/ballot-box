@@ -109,7 +109,7 @@ export default async function OrganisationsPage() {
                   {systemAdmins.map((account) => {
                     const hasAccess = assigned.has(`${account.id}:${org.id}`);
                     return <li key={account.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                      <span className="text-sm text-slate-700">{account.name} <span className="text-slate-500">({account.email})</span></span>
+                      <span className="text-sm text-slate-700">{account.name}</span>
                       <ActionForm action={setSystemAdminOrganisation} submitLabel={hasAccess ? 'Revoke access' : 'Assign access'} submitClass={hasAccess ? 'btn btn-secondary btn-sm' : 'btn btn-primary btn-sm'}>
                         <input type="hidden" name="adminId" value={account.id} /><input type="hidden" name="organisationId" value={org.id} /><input type="hidden" name="assigned" value={String(!hasAccess)} />
                       </ActionForm>
