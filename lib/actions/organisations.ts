@@ -220,9 +220,10 @@ export async function setSystemAdminOrganisation(_p: ActionState, fd: FormData) 
     const assigned = getStr(fd, 'assigned') === 'true';
     if (!isUuid(adminId) || !isUuid(organisationId)) throw new AppError('System Admin or organisation not found.');
     const db = getDb();
-    const [account] = await db.select({ id: admins.id, role: admins.role }).from(admins).where(eq(admins.id, adminId)).limit(1);
+    const [account] = await db.select({ id: admins.id, role: admins.role, accountStatus: admins.accountStatus, isActive: admins.isActive }).from(admins).where(eq(admins.id, adminId)).limit(1);
     const [organisation] = await db.select({ id: organisations.id, status: organisations.status }).from(organisations).where(eq(organisations.id, organisationId)).limit(1);
     if (!account || account.role !== 'system_admin' || !organisation) throw new AppError('System Admin or organisation not found.');
+    if (assigned && (account.accountStatus === 'deactivated' || !account.isActive)) throw new AppError('Activate this administrator account before assigning organisation access.');
     if (assigned && organisation.status !== 'active') throw new AppError('Activate the organisation before assigning a System Admin.');
     if (assigned) {
       await db.insert(adminOrganisationAssignments).values({ adminId, organisationId, status: 'active', assignedBy: actor.id })
@@ -295,10 +296,11 @@ export async function setDelegatedAccountOrganisationAccess(_p: ActionState, fd:
     if (!isUuid(organisationId) || !isUuid(adminId)) throw new AppError('Account or organisation not found.');
     const actor = await requireOrganisationAction(organisationId, 'organisation.accounts.manage');
     const db = getDb();
-    const [target] = await db.select({ id: admins.id, role: admins.role }).from(admins).where(eq(admins.id, adminId)).limit(1);
+    const [target] = await db.select({ id: admins.id, role: admins.role, accountStatus: admins.accountStatus, isActive: admins.isActive }).from(admins).where(eq(admins.id, adminId)).limit(1);
     if (!target || (target.role !== 'election_manager' && target.role !== 'assistant_election_manager')) {
       throw new AppError('Only Election Manager and Assistant Election Manager accounts can be managed here.');
     }
+    if (assigned && (target.accountStatus === 'deactivated' || !target.isActive)) throw new AppError('Activate this administrator account before restoring organisation access.');
     if (assigned) {
       await db.insert(adminOrganisationAssignments).values({
         adminId, organisationId, status: 'active', assignedBy: actor.id, effectiveAt: new Date(), expiresAt: null,
