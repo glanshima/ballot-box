@@ -71,8 +71,8 @@ This commit set does not claim that the complete organisation-management redesig
 - Organisation-level administrator setup invitations remain organisation-branded. They have no department context because the administrator invitation model currently associates those accounts with an organisation, not a department. Do not silently assign a department identity to those emails; only add that capability if the account model and product rules explicitly define a department assignment.
 - Department logo overrides do not imply department-specific name or contact-detail overrides; the organisation name and contact details remain the identity in the centre column.
 - Consider pagination for very large legacy-election lists; the current client-side search filters the loaded unassigned list.
-- Complete department management: department rename is now implemented, but department lifecycle/archive behaviour and any required referential safeguards still need schema and usage analysis.
-- Review whether a distinct archived state is needed in future. Current lifecycle uses `active`, `suspended`, and `deactivated`; the UI labels deactivated as archived for operational discoverability without changing the stored enum.
+- Department lifecycle is implemented using soft archiving. Archived departments are read-only, excluded from new election selection, and retain their references in existing elections.
+- Organisation lifecycle remains `active`, `suspended`, and `deactivated`; department lifecycle is independently represented by `archived_at`.
 - Add drag-and-drop interaction tests for the shared uploader and verify file picker, keyboard, touch, upload-failure preservation, and progress states.
 - Verify organisation and department asset upload paths, MIME/size/dimension validation, and permissions using actual preview data.
 - Run npm run typecheck, npm run lint, npm run test:unit, and npm run build; run database migration checks separately where schema changes are required.
@@ -121,3 +121,10 @@ The code changes above were committed to development through GitHub. Implementat
 - Archived departments are read-only. The workspace hides department rename and logo-edit forms while archived, and the corresponding server actions independently reject stale or manually submitted updates. Restore the department before editing it.
 - System Admin invitation creation requires an active organisation and commits the new account plus its organisation assignment in one transaction.
 - The System Admin creation and resend paths refresh the organisation workspace after issuing invitations, so pending account state is reflected without a manual navigation refresh.
+
+
+### Organisation assignment history panel
+- The Access & Accounts tab now includes a collapsible organisation access history list for System Admin and EM/AEM assignment and revocation events.
+- Each event displays its action, role where available, acting administrator, target account ID, and timestamp.
+- Initial System Admin and delegated EM/AEM invitation flows now write explicit assignment audit events in addition to the invitation audit event. The existing audit log is the historical source; `admin_organisation_assignments` remains the current access-state source.
+- The workspace currently loads the latest 300 matching assignment events globally and filters them by organisation. Older events remain in the audit log; historical pagination is a future scalability improvement.
