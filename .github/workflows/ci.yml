@@ -32,6 +32,18 @@ jobs:
             exit 1
           fi
 
+      - name: Preserve generated migration drift for review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: drizzle-generated-drift
+          path: |
+            drizzle/0029_*.sql
+            drizzle/meta/0029_snapshot.json
+            drizzle/meta/_journal.json
+          if-no-files-found: ignore
+          retention-days: 1
+
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run test:unit
