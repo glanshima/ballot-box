@@ -147,46 +147,76 @@ export async function createElection(_p: ActionState, fd: FormData) {
     const organisationId = getStr(fd, 'organisationId') ?? '';
     if (!isUuid(organisationId)) throw new AppError('Choose an organisation for this election.');
     const db = getDb();
-    const [organisation] = await db.select({ id: organisations.id }).from(organisations).where(eq(organisations.id, organisationId)).limit(1);
-    if (!organisation) throw new AppError('Choose a valid organisation.');
+    const [organisation] = await db.select({ id: organisations.id, status: organisations.status }).from(organisations).where(eq(organisations.id, organisationId)).limit(1);
+    if (!organisation || organisation.status !== 'active') throw new AppError('Choose an active organisation.');
     const departmentId = getStr(fd, 'departmentId') || null;
     const user = await requireOrganisationAction(organisationId, 'organisation.elections.create');
     const v = electionSchema.parse(electionInput(fd));
     const branding = await resolvedOrganisationBranding(organisationId, departmentId);
-    const [row] = await db
-      .insert(elections)
-      .values({
-        organisationId,
-        ...branding,
-        title: v.title,
-        description: v.description ?? null,
-        type: v.type,
-        requireImages: v.requireImages,
-        opensAt: v.opensAt,
-        closesAt: v.closesAt,
-        timezone: v.timezone,
-        liveResults: v.liveResults ?? false,
-        nominationsEnabled: v.nominationsEnabled,
-        nominationsCloseAt: v.nominationsCloseAt ?? null,
-        nomineeContactRequirement: v.nomineeContactRequirement,
-        nominationPositions: v.nominationPositions,
-        positionSeats: v.positionSeats,
-        requirePurchaseEvidence: v.requirePurchaseEvidence,
-        nominationInstructions: v.nominationInstructions ?? null,
-        nominationMode: v.nominationMode,
-        minNominators: v.minNominators,
-        maxNominators: v.maxNominators,
-        consentHours: v.consentHours,
-        maxOptionSuggestions: v.maxOptionSuggestions,
-      })
-      .returning({ id: elections.id });
-    if (!row) throw new AppError('Could not create the election.');
+
+    // Claim one credit, create the election and record its assignment atomically.
+    const result = await db.execute(sql`
+      WITH candidate AS MATERIALIZED (
+        SELECT credit.id
+        FROM election_entitlements credit
+        WHERE credit.organisation_id = ${organisationId}::uuid
+          AND credit.source <> 'demo'
+          AND credit.status = 'available'
+          AND (credit.expires_at IS NULL OR credit.expires_at > now())
+          AND NOT EXISTS (
+            SELECT 1 FROM elections active
+            WHERE active.organisation_id = ${organisationId}::uuid
+              AND active.election_kind = 'real'
+              AND active.status IN ('draft', 'open', 'closed')
+          )
+        ORDER BY credit.issued_at, credit.id
+        FOR UPDATE SKIP LOCKED
+        LIMIT 1
+      ), claimed AS (
+        UPDATE election_entitlements credit
+        SET status = 'reserved', updated_at = now()
+        FROM candidate
+        WHERE credit.id = candidate.id
+        RETURNING credit.id, credit.organisation_id
+      ), inserted AS (
+        INSERT INTO elections (
+          organisation_id, department_id, election_kind,
+          branding_mode, branding_logo_layout, branding_banner_url, branding_banner_path,
+          branding_left_logo_url, branding_left_logo_path, branding_right_logo_url, branding_right_logo_path,
+          branding_org_name, branding_org_address, branding_org_phone, branding_org_email, branding_org_website,
+          title, description, type, require_images, opens_at, closes_at, timezone, live_results,
+          nominations_enabled, nominations_close_at, nominee_contact_requirement, nomination_positions,
+          position_seats, require_purchase_evidence, nomination_instructions, nomination_mode,
+          min_nominators, max_nominators, consent_hours, max_option_suggestions
+        )
+        SELECT
+          claimed.organisation_id, ${departmentId}::uuid, 'real',
+          ${branding.brandingMode}, ${branding.brandingLogoLayout}, ${branding.brandingBannerUrl}, ${branding.brandingBannerPath},
+          ${branding.brandingLeftLogoUrl}, ${branding.brandingLeftLogoPath}, ${branding.brandingRightLogoUrl}, ${branding.brandingRightLogoPath},
+          ${branding.brandingOrgName}, ${branding.brandingOrgAddress}, ${branding.brandingOrgPhone}, ${branding.brandingOrgEmail}, ${branding.brandingOrgWebsite},
+          ${v.title}, ${v.description ?? null}, ${v.type}, ${v.requireImages}, ${v.opensAt}, ${v.closesAt},
+          ${v.timezone}, ${v.liveResults ?? false}, ${v.nominationsEnabled}, ${v.nominationsCloseAt ?? null},
+          ${v.nomineeContactRequirement}, ${v.nominationPositions}, ${JSON.stringify(v.positionSeats)}::jsonb,
+          ${v.requirePurchaseEvidence}, ${v.nominationInstructions ?? null}, ${v.nominationMode},
+          ${v.minNominators}, ${v.maxNominators}, ${v.consentHours}, ${v.maxOptionSuggestions}
+        FROM claimed
+        RETURNING id, organisation_id
+      ), assigned AS (
+        INSERT INTO election_entitlement_assignments (entitlement_id, organisation_id, election_id, status)
+        SELECT claimed.id, inserted.organisation_id, inserted.id, 'reserved'
+        FROM claimed CROSS JOIN inserted
+        RETURNING election_id
+      )
+      SELECT inserted.id FROM inserted JOIN assigned ON assigned.election_id = inserted.id
+    `);
+    const row = rowsOf<{ id: string }>(result)[0];
+    if (!row) throw new AppError('No paid election entitlement is available, or this organisation already has an active real election. Purchase an entitlement or finish the current election first.', { code: 'ELECTION_ENTITLEMENT_REQUIRED' });
 
     if (user.role === 'election_manager') {
       await db.insert(electionAdmins).values({ electionId: row.id, adminId: user.id, assignedRole: 'election_manager', assignedBy: user.id });
     }
 
-    await logAudit({ actor: user.email, actorId: user.id, action: 'election.create', electionId: row.id, organisationId, meta: { title: v.title } });
+    await logAudit({ actor: user.email, actorId: user.id, action: 'election.create', electionId: row.id, organisationId, meta: { title: v.title, entitlementReserved: true } });
     revalidatePath('/admin');
     redirect(`/admin/elections/${row.id}`);
   });
