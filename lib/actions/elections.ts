@@ -1,6 +1,6 @@
 'use server';
 
-import { and, count, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, count, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { AppError, getBool, getStr, run, type ActionState } from '@/lib/action-utils';
@@ -116,12 +116,12 @@ async function deleteBrandBlobsIfUnreferenced(urls: (string | null | undefined)[
   if (!references.length) await deleteBlobsByUrl(candidates);
 }
 
-async function resolvedOrganisationBranding(organisationId: string, departmentId: string | null) {
+async function resolvedOrganisationBranding(organisationId: string, departmentId: string | null, allowArchivedDepartment = false) {
   const db = getDb();
   const [organisation] = await db.select().from(organisations).where(eq(organisations.id, organisationId)).limit(1);
   if (!organisation) throw new AppError('Organisation not found.');
   const [department] = departmentId
-    ? await db.select().from(departments).where(and(eq(departments.id, departmentId), eq(departments.organisationId, organisationId))).limit(1)
+    ? await db.select().from(departments).where(and(eq(departments.id, departmentId), eq(departments.organisationId, organisationId), ...(allowArchivedDepartment ? [] : [isNull(departments.archivedAt)]))).limit(1)
     : [null];
   if (departmentId && !department) throw new AppError('Department does not belong to this organisation.');
   return resolveOrganisationBranding(organisation, department, departmentId);
@@ -133,7 +133,7 @@ export async function refreshElectionBranding(electionId: string, _p: ActionStat
     if (election.status !== 'draft') throw new AppError('Only draft elections can refresh their branding snapshot.');
     if (!election.organisationId) throw new AppError('This election has no organisation assigned.');
     await requireOrganisationAction(election.organisationId, 'organisation.branding.manage');
-    const branding = await resolvedOrganisationBranding(election.organisationId, election.departmentId);
+    const branding = await resolvedOrganisationBranding(election.organisationId, election.departmentId, true);
     await getDb().update(elections).set(branding).where(eq(elections.id, electionId));
     await logAudit({ actor: user.email, actorId: user.id, action: 'election.branding.refresh', electionId, organisationId: election.organisationId, targetType: 'election', targetId: electionId });
     refresh(electionId);
