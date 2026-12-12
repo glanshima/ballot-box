@@ -92,6 +92,9 @@ export function ActionForm({ action, children, className, submitLabel, submitCla
         className={className}
         onChange={() => { if (warnUnsaved) setDirty(true); }}
         onInput={() => { if (warnUnsaved) setDirty(true); }}
+        onClick={(event) => {
+          if (warnUnsaved && (event.target as HTMLElement).closest('button')) setDirty(true);
+        }}
         onSubmit={(e) => {
           e.preventDefault();
           const fd = new FormData(e.currentTarget);
