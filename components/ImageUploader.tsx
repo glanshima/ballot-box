@@ -187,7 +187,7 @@ export function ImageUploader({
               onChange={(e) => onFile(e.target.files?.[0], e.currentTarget.form)}
               className="sr-only"
             />
-            <label htmlFor={id} className="mt-2 inline-flex min-h-10 cursor-pointer items-center rounded-lg bg-slate-200 px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-300">Browse files</label>
+            <label htmlFor={id} className="mt-2 inline-flex min-h-10 cursor-pointer items-center rounded-lg bg-slate-200 px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-300">{value ? 'Replace file' : 'Browse files'}</label>
           </div>
           {busy && <div className="mt-3"><CircularProgress percentage={uploading ? progress : null} label={uploading ? `Uploading ${label.toLowerCase()}` : `Preparing ${label.toLowerCase()}`} /></div>}
           {(value || preview) && !busy && (
