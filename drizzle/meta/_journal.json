@@ -197,6 +197,13 @@
       "when": 1797090000000,
       "tag": "0027_department_soft_archive",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1797091000000,
+      "tag": "0028_election_entitlements",
+      "breakpoints": true
     }
   ]
 }
