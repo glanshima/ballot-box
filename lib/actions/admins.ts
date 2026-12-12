@@ -59,23 +59,21 @@ export async function createAdmin(_p: ActionState, fd: FormData) {
       phone: organisations.contactPhone, address: organisations.address, logoUrl: organisations.logoUrl,
       secondaryLogoUrl: organisations.secondaryLogoUrl, brandingMode: organisations.brandingMode,
       brandingLogoLayout: organisations.brandingLogoLayout, brandingBannerUrl: organisations.brandingBannerUrl,
-      website: organisations.brandingWebsite,
+      website: organisations.brandingWebsite, status: organisations.status,
     }).from(organisations).where(eq(organisations.id, organisationId)).limit(1);
-    if (!organisation) throw new AppError('Choose a valid organisation.');
-    const [created] = await db.insert(admins).values({
-      name: v.name, email: v.email, role: 'system_admin', accountStatus: 'invitation_pending',
-      isActive: true, passwordHash: await bcrypt.hash(generateToken(), 12),
-    }).onConflictDoNothing().returning({ id: admins.id });
-    if (!created) throw new AppError('An admin with that email already exists.');
-    const adminId = created.id;
-    try {
-      await db.insert(adminOrganisationAssignments).values({
-        adminId, organisationId, assignedBy: user.id, status: 'active',
+    if (!organisation || organisation.status !== 'active') throw new AppError('Choose an active organisation for this System Admin.');
+    const created = await db.transaction(async (tx) => {
+      const [account] = await tx.insert(admins).values({
+        name: v.name, email: v.email, role: 'system_admin', accountStatus: 'invitation_pending',
+        isActive: true, passwordHash: await bcrypt.hash(generateToken(), 12),
+      }).onConflictDoNothing().returning({ id: admins.id });
+      if (!account) throw new AppError('An admin with that email already exists.');
+      await tx.insert(adminOrganisationAssignments).values({
+        adminId: account.id, organisationId, assignedBy: user.id, status: 'active',
       });
-    } catch (error) {
-      await db.delete(admins).where(eq(admins.id, adminId));
-      throw error;
-    }
+      return account;
+    });
+    const adminId = created.id;
     const raw = await issuePasswordToken(adminId, 'invite');
     const link = resetLink(raw);
     let emailSent = false;
@@ -90,6 +88,7 @@ export async function createAdmin(_p: ActionState, fd: FormData) {
     }
     await logAudit({ actor: user.email, action: 'admin.invite', organisationId, targetType: 'admin', targetId: adminId, meta: { adminId, emailSent } });
     revalidatePath('/admin/admins');
+    revalidatePath('/admin/organisations');
     return { message: emailSent
       ? `System Admin created. The setup link was emailed directly to ${v.email}. You can also copy or share it below. The link expires in 30 minutes.`
       : `System Admin created, but the setup email could not be delivered. Copy or share the one-time link below (valid for 30 minutes).`, link };
