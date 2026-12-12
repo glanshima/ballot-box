@@ -1,7 +1,7 @@
 'use client';
 
 import { upload } from '@vercel/blob/client';
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { CircularProgress } from './CircularProgress';
 import { compressBrandingImage, compressImage } from '@/lib/image-compress';
 import { requestedPathname, validateFileMeta, type UploadKind } from '@/lib/upload-policy';
@@ -51,6 +51,8 @@ export function ImageUploader({
   clearName?: string;
 }) {
   const id = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [dragActive, setDragActive] = useState(false);
   const isReceipt = kind === 'nomination-receipt';
   const isBanner = kind === 'branding' && label.toLowerCase().includes('banner');
   const [value, setValue] = useState<Uploaded>(initialUrl && initialPath ? { url: initialUrl, path: initialPath } : null);
@@ -155,16 +157,38 @@ export function ImageUploader({
           )}
         </div>
         <div className="min-w-0 flex-1">
-          <input
-            id={id}
-            type="file"
-            accept={kind === 'branding' ? 'image/jpeg,image/png' : isReceipt ? 'image/jpeg,image/png,image/webp,application/pdf' : 'image/jpeg,image/png,image/webp'}
-            capture={undefined}
-            disabled={busy}
-            required={required && !value}
-            onChange={(e) => onFile(e.target.files?.[0], e.currentTarget.form)}
-            className="block w-full text-sm file:mr-3 file:min-h-11 file:rounded-lg file:border-0 file:bg-slate-200 file:px-4 file:py-2 file:text-sm file:font-semibold"
-          />
+          <div
+            onDragEnter={(event) => { event.preventDefault(); if (!busy) setDragActive(true); }}
+            onDragOver={(event) => { event.preventDefault(); if (!busy) setDragActive(true); }}
+            onDragLeave={(event) => { event.preventDefault(); if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragActive(false); }}
+            onDrop={(event) => {
+              event.preventDefault();
+              setDragActive(false);
+              const file = event.dataTransfer.files?.[0];
+              if (!busy && file && inputRef.current) {
+                const transfer = new DataTransfer();
+                transfer.items.add(file);
+                inputRef.current.files = transfer.files;
+                void onFile(file, inputRef.current.form);
+              }
+            }}
+            className={`rounded-xl border-2 border-dashed p-3 transition-colors ${dragActive ? 'border-blue-600 bg-blue-50' : 'border-slate-300 bg-slate-50'}`}
+          >
+            <p className="text-sm font-semibold text-slate-800">Drag and drop a file here</p>
+            <p className="mt-1 text-xs text-slate-600">or browse files from your device.</p>
+            <input
+              ref={inputRef}
+              id={id}
+              type="file"
+              accept={kind === 'branding' ? 'image/jpeg,image/png' : isReceipt ? 'image/jpeg,image/png,image/webp,application/pdf' : 'image/jpeg,image/png,image/webp'}
+              capture={undefined}
+              disabled={busy}
+              required={required && !value}
+              onChange={(e) => onFile(e.target.files?.[0], e.currentTarget.form)}
+              className="sr-only"
+            />
+            <label htmlFor={id} className="mt-2 inline-flex min-h-10 cursor-pointer items-center rounded-lg bg-slate-200 px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-300">Browse files</label>
+          </div>
           {busy && <div className="mt-3"><CircularProgress percentage={uploading ? progress : null} label={uploading ? `Uploading ${label.toLowerCase()}` : `Preparing ${label.toLowerCase()}`} /></div>}
           {(value || preview) && !busy && (
             <button type="button" className="mt-1 text-xs text-red-800 underline" onClick={() => { set(null); setPreview(null); setIsPdf(false); setCleared(true); }}>
