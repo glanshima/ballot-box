@@ -114,7 +114,7 @@ The code changes above were committed to development through GitHub. Implementat
 - Organisation access checks include active organisation status and active, effective, non-expired assignments. Election access uses the same organisation boundary, so suspending/deactivating an organisation blocks delegated administrators without deleting election records.
 - Department IDs are globally unique UUIDs and server-side election creation verifies that the selected department belongs to the selected organisation.
 - Department branding is resolved independently for primary and secondary logo slots. Election branding is copied into an election snapshot; later organisation/department branding edits do not rewrite existing election snapshots.
-- The remaining pre-test implementation review is to finish checking every invitation and assignment edge case, ensure all workspace copy reflects the actual lifecycle behavior, and confirm the migration and deployment instructions. The organisation invitation and delegated-account creation transaction, resend recipient, and inactive-account assignment guards have now been reviewed and updated. Automated tests, manual browser testing, lint, typecheck, and final production build remain deferred until implementation is complete.
+- The pre-test implementation consistency review is complete for the organisation workspace scope described here. Department lifecycle, branding protections, organisation/account assignment guards, invitation handling, and assignment audit visibility are implemented. Automated tests, manual browser testing, lint, typecheck, and final production build remain intentionally deferred until the user approves the testing phase.
 
 
 ### Additional consistency safeguards
@@ -128,3 +128,26 @@ The code changes above were committed to development through GitHub. Implementat
 - Each event displays its action, role where available, acting administrator, target account ID, and timestamp.
 - Initial System Admin and delegated EM/AEM invitation flows now write explicit assignment audit events in addition to the invitation audit event. The existing audit log is the historical source; `admin_organisation_assignments` remains the current access-state source.
 - The workspace currently loads the latest 300 matching assignment events globally and filters them by organisation. Older events remain in the audit log; historical pagination is a future scalability improvement.
+
+
+## Development database migration and rollout
+
+The department soft-archive change requires migration `0027_department_soft_archive.sql`.
+
+1. Confirm the development deployment/database environment points to the intended development database.
+2. Apply the committed Drizzle migrations using `npm run db:migrate` with the development `DATABASE_URL` configured.
+3. Do not use `npm run db:push` as a substitute for the committed migration history.
+4. Verify the migration runner reports the department `archived_at` column applied before using Archive or Restore in the workspace.
+5. Do not apply this migration to production until the development implementation has been reviewed and the production rollout is explicitly approved.
+
+The migration is additive and nullable: existing department rows remain active because their `archived_at` value is null. It does not update or delete election rows. Existing election department references and saved branding snapshots remain intact.
+
+## Final pre-test consistency review
+
+- New department creation keeps the organisation-scoped unique slug constraint. Archiving does not free the old slug for reuse, preventing a new department from silently taking over the identity of a historical department. Restore the original department to reuse that identity.
+- The organisation access controls now consider assignment status, effective date, and expiry date when deciding whether the current row represents active access. Server-side authorization remains authoritative.
+- Assignment and revocation history is shown from audit events; current access continues to be read from `admin_organisation_assignments`. The history panel is intentionally limited to the latest 300 matching events and is not a replacement for the full audit log.
+- The shared branding forms warn before leaving after field edits, uploader changes, and button-driven changes such as removing an uploaded asset. The warning clears after a successful save.
+- System Admin and delegated EM/AEM invitations create the account and organisation assignment atomically, write invitation and initial-assignment audit events, and refresh the organisation workspace after invite/resend actions.
+- Organisation lifecycle enforcement remains in the shared server-side organisation/election authorization checks. Suspending or deactivating an organisation blocks assigned delegated users without deleting their account assignments, elections, or history.
+- No test, lint, typecheck, build, migration execution, or live email/upload validation was run as part of this implementation pass, in accordance with the decision to leave testing until last.
