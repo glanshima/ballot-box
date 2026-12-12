@@ -29,6 +29,7 @@ export function ImageUploader({
   consentToken,
   previewFit = 'cover',
   filenameFieldName,
+  clearName,
 }: {
   kind: UploadKind;
   electionId?: string;
@@ -47,11 +48,13 @@ export function ImageUploader({
   previewFit?: 'cover' | 'contain';
   /** Reads the candidate or option name from another field in this form. */
   filenameFieldName?: string;
+  clearName?: string;
 }) {
   const id = useId();
   const isReceipt = kind === 'nomination-receipt';
   const isBanner = kind === 'branding' && label.toLowerCase().includes('banner');
   const [value, setValue] = useState<Uploaded>(initialUrl && initialPath ? { url: initialUrl, path: initialPath } : null);
+  const [cleared, setCleared] = useState(false);
   const [preview, setPreview] = useState<string | null>(initialUrl ?? null);
   const [isPdf, setIsPdf] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -61,6 +64,7 @@ export function ImageUploader({
 
   const set = (v: Uploaded) => {
     setValue(v);
+    setCleared(false);
     onChange?.(v);
   };
 
@@ -162,8 +166,8 @@ export function ImageUploader({
             className="block w-full text-sm file:mr-3 file:min-h-11 file:rounded-lg file:border-0 file:bg-slate-200 file:px-4 file:py-2 file:text-sm file:font-semibold"
           />
           {busy && <div className="mt-3"><CircularProgress percentage={uploading ? progress : null} label={uploading ? `Uploading ${label.toLowerCase()}` : `Preparing ${label.toLowerCase()}`} /></div>}
-          {value && !busy && (
-            <button type="button" className="mt-1 text-xs text-red-800 underline" onClick={() => { set(null); setPreview(null); setIsPdf(false); }}>
+          {(value || preview) && !busy && (
+            <button type="button" className="mt-1 text-xs text-red-800 underline" onClick={() => { set(null); setPreview(null); setIsPdf(false); setCleared(true); }}>
               Remove
             </button>
           )}
@@ -173,6 +177,7 @@ export function ImageUploader({
       {error && <p role="alert" className="mt-1 text-sm text-red-800">{error}</p>}
       <input type="hidden" name={urlName} value={value?.url ?? ''} />
       <input type="hidden" name={pathName} value={value?.path ?? ''} />
+      {clearName && <input type="hidden" name={clearName} value={cleared ? 'true' : 'false'} />}
     </div>
   );
 }
