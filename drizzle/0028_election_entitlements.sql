@@ -80,3 +80,59 @@ CREATE UNIQUE INDEX election_one_active_real_cycle_per_org_uq
 
 -- Assignment/election ownership must agree. Enforced by application transactions until
 -- composite tenant keys are introduced in the existing schema.
+
+-- Provision exactly one free demo entitlement for existing organisations and every
+-- organisation created in the future. The partial unique index makes retries safe.
+INSERT INTO election_entitlements (organisation_id, source, status)
+SELECT id, 'demo', 'available'
+FROM organisations
+ON CONFLICT (organisation_id) WHERE source = 'demo' DO NOTHING;
+
+CREATE OR REPLACE FUNCTION provision_organisation_demo_entitlement()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  INSERT INTO election_entitlements (organisation_id, source, status)
+  VALUES (NEW.id, 'demo', 'available')
+  ON CONFLICT (organisation_id) WHERE source = 'demo' DO NOTHING;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER organisations_provision_demo_entitlement
+AFTER INSERT ON organisations
+FOR EACH ROW EXECUTE FUNCTION provision_organisation_demo_entitlement();
+
+-- Keep assignment tenant ownership and demo/real classification consistent even
+-- when a future code path bypasses the normal server action.
+CREATE OR REPLACE FUNCTION validate_election_entitlement_assignment()
+RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  entitlement_org uuid;
+  entitlement_source text;
+  election_org uuid;
+  election_kind text;
+BEGIN
+  SELECT organisation_id, source INTO entitlement_org, entitlement_source
+  FROM election_entitlements WHERE id = NEW.entitlement_id;
+  SELECT organisation_id, election_kind INTO election_org, election_kind
+  FROM elections WHERE id = NEW.election_id;
+
+  IF entitlement_org IS NULL OR election_org IS NULL
+     OR entitlement_org <> NEW.organisation_id
+     OR election_org <> NEW.organisation_id THEN
+    RAISE EXCEPTION 'Entitlement, assignment and election must belong to the same organisation';
+  END IF;
+
+  IF (entitlement_source = 'demo' AND election_kind <> 'demo')
+     OR (entitlement_source <> 'demo' AND election_kind <> 'real') THEN
+    RAISE EXCEPTION 'Demo and real election entitlements cannot be interchanged';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER election_entitlement_assignment_tenant_check
+BEFORE INSERT OR UPDATE OF entitlement_id, organisation_id, election_id
+ON election_entitlement_assignments
+FOR EACH ROW EXECUTE FUNCTION validate_election_entitlement_assignment();
