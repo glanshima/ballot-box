@@ -31,6 +31,7 @@ export default async function OrganisationsPage() {
     : [];
   if (!superAdmin && user.role !== 'system_admin') redirect('/admin');
   const assigned = new Set(assignments.filter((item) => item.status === 'active').map((item) => `${item.adminId}:${item.organisationId}`));
+  const activeOrganisations = orgs.filter((org) => org.status === 'active');
 
   return (
     <div className="space-y-6">
@@ -155,7 +156,7 @@ export default async function OrganisationsPage() {
       {superAdmin && <section className="card">
         <h2 className="font-bold text-slate-900">Legacy elections without an organisation ({unassignedElections.length})</h2>
         <p className="hint mt-1">These records remain unassigned until a Super Admin places them in the correct organisation. Select multiple records to assign them together.</p>
-        {unassignedElections.length > 0 && orgs.length === 0 ? <p className="mt-4 text-sm text-slate-600">Create an organisation before assigning elections.</p> : unassignedElections.length > 0 ? (
+        {unassignedElections.length > 0 && activeOrganisations.length === 0 ? <p className="mt-4 text-sm text-slate-600">Create an organisation before assigning elections.</p> : unassignedElections.length > 0 ? (
           <ActionForm action={assignLegacyElectionsBulk} className="mt-3 space-y-3" submitLabel="Assign selected elections" submitClass="btn btn-primary">
             <div className="max-h-80 space-y-2 overflow-y-auto rounded-lg border border-slate-200 p-3">
               {unassignedElections.map((election) => <label key={election.id} className="flex items-start gap-2 text-sm text-slate-800">
@@ -167,7 +168,7 @@ export default async function OrganisationsPage() {
               <label className="label" htmlFor="legacy-bulk-organisation">Destination organisation</label>
               <select className="input" id="legacy-bulk-organisation" name="organisationId" required defaultValue="">
                 <option value="" disabled>Select organisation</option>
-                {orgs.filter((org) => org.status === 'active').map((org) => <option key={org.id} value={org.id}>{org.name}</option>)}
+                {activeOrganisations.map((org) => <option key={org.id} value={org.id}>{org.name}</option>)}
               </select>
             </div>
             <p className="hint">The assignment is all-or-nothing. If any selected election has already been assigned, none of the selected records will be changed.</p>
