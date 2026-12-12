@@ -53,7 +53,7 @@ export function LegacyElectionBulkAssignment({
       <div className="max-h-80 space-y-2 overflow-y-auto rounded-lg border border-slate-200 p-3">
         {visible.length === 0 ? <p className="py-4 text-center text-sm text-slate-500">No elections match this search.</p> : visible.map((election) => (
           <label key={election.id} className="flex items-start gap-2 text-sm text-slate-800">
-            <input className="mt-1" type="checkbox" name="electionIds" value={election.id} checked={selected.includes(election.id)} onChange={(event) => toggle(election.id, event.target.checked)} />
+            <input className="mt-1" type="checkbox" value={election.id} checked={selected.includes(election.id)} onChange={(event) => toggle(election.id, event.target.checked)} />
             <span>{election.title}</span>
           </label>
         ))}
