@@ -202,8 +202,8 @@ export async function createElection(_p: ActionState, fd: FormData) {
         FROM claimed
         RETURNING id, organisation_id
       ), assigned AS (
-        INSERT INTO election_entitlement_assignments (entitlement_id, organisation_id, election_id, status)
-        SELECT claimed.id, inserted.organisation_id, inserted.id, 'reserved'
+        INSERT INTO election_entitlement_assignments (entitlement_id, organisation_id, election_id, election_id_snapshot, election_title_snapshot, status)
+        SELECT claimed.id, inserted.organisation_id, inserted.id, inserted.id, ${v.title}, 'reserved'
         FROM claimed CROSS JOIN inserted
         RETURNING election_id
       )
@@ -413,16 +413,25 @@ export async function publishElection(electionId: string, _p: ActionState, fd: F
   return run(async () => {
     const user = await requireSuperAction();
     const resultsPublic = getBool(fd, 'resultsPublic');
-    const res = await getDb()
-      .update(elections)
-      .set({ status: 'published', resultsPublic })
-      .where(and(eq(elections.id, electionId), eq(elections.status, 'closed')))
-      .returning({ id: elections.id });
-    if (res.length === 0) throw new AppError('Only a closed election can be published.');
+    const election = await getElection(electionId);
+    if (!election || election.status !== 'closed') throw new AppError('Only a closed election can be published.');
+    if (election.electionKind === 'demo') throw new AppError('Demonstration elections cannot be published as official election results.');
+    if (election.organisationId) {
+      const { publishElectionWithEntitlement } = await import('@/lib/entitlements');
+      const published = await publishElectionWithEntitlement(electionId, resultsPublic);
+      if (!published) throw new AppError('This election has no valid reserved entitlement and cannot be published.');
+    } else {
+      // Preserve the existing Super Admin-only flow for legacy, unassigned elections.
+      const res = await getDb().update(elections)
+        .set({ status: 'published', resultsPublic })
+        .where(and(eq(elections.id, electionId), eq(elections.status, 'closed'), isNull(elections.organisationId)))
+        .returning({ id: elections.id });
+      if (res.length === 0) throw new AppError('Only a closed legacy election can be published.');
+    }
     await revokeCodeGrants(electionId);
     const emailNoticesQueued = await notifyVotersByEmail(electionId, 'results_published', resultsPublic);
-    await logAudit({ actor: user.email, action: 'election.publish', electionId, meta: { resultsPublic, emailNoticesQueued } });
-    revalidatePath(`/results/${electionId}`); // drop any cached "not available" page
+    await logAudit({ actor: user.email, action: 'election.publish', electionId, meta: { resultsPublic, emailNoticesQueued, entitlementConsumed: !!election.organisationId } });
+    revalidatePath(`/results/${electionId}`);
     refresh(electionId);
     return `${resultsPublic ? 'Results published and publicly visible.' : 'Results published (admins only).'}${lifecycleNoticeSummary(emailNoticesQueued)}`;
   });
@@ -672,8 +681,8 @@ export async function cloneElectionTemplate(electionId: string, _p: ActionState,
         FROM source CROSS JOIN claimed
         RETURNING id, organisation_id
       ), assigned AS (
-        INSERT INTO election_entitlement_assignments (entitlement_id, organisation_id, election_id, status)
-        SELECT claimed.id, copied.organisation_id, copied.id, 'reserved'
+        INSERT INTO election_entitlement_assignments (entitlement_id, organisation_id, election_id, election_id_snapshot, election_title_snapshot, status)
+        SELECT claimed.id, copied.organisation_id, copied.id, copied.id, ${title}, 'reserved'
         FROM claimed CROSS JOIN copied
         RETURNING election_id
       ), recorded AS (
