@@ -1,23 +1,81 @@
 'use client';
 
 import Link from 'next/link';
-import { ActionForm } from '@/components/ActionForm';
+import { startTransition, useState } from 'react';
+import { useActionState } from 'react';
+import type { ActionState } from '@/lib/action-utils';
 import { resetPassword } from '@/lib/actions/password-reset';
 
+const MIN_PASSWORD_LENGTH = 12;
+
 export function ResetForm({ token }: { token: string }) {
+  const [state, formAction, pending] = useActionState(resetPassword, null);
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [submitted, setSubmitted] = useState(false);
+  const passwordError = password.length > 0 && password.length < MIN_PASSWORD_LENGTH
+    ? 'Use at least 12 characters for your password.'
+    : '';
+  const confirmError = confirm.length > 0 && confirm !== password
+    ? 'The passwords do not match.'
+    : '';
+  const canSubmit = password.length >= MIN_PASSWORD_LENGTH && password.length <= 200 && confirm === password;
+
   return (
     <>
-      <ActionForm action={resetPassword} className="card space-y-4" submitLabel="Set new password" submitClass="btn btn-primary w-full">
+      <form
+        noValidate
+        className="card space-y-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          setSubmitted(true);
+          if (!canSubmit || pending) return;
+          const fd = new FormData(event.currentTarget);
+          startTransition(() => formAction(fd));
+        }}
+      >
         <input type="hidden" name="token" value={token} />
         <div>
-          <label htmlFor="password" className="label">New password (min 12 characters)</label>
-          <input id="password" name="password" type="password" className="input" required minLength={12} autoComplete="new-password" />
+          <label htmlFor="password" className="label">New password (minimum 12 characters)</label>
+          <input
+            id="password"
+            name="password"
+            type="password"
+            className="input"
+            autoComplete="new-password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            aria-invalid={Boolean(passwordError || (submitted && password.length < MIN_PASSWORD_LENGTH))}
+            aria-describedby="password-help password-error"
+          />
+          <p id="password-help" className="mt-1 text-xs text-slate-600">Use 12–200 characters.</p>
+          {(passwordError || (submitted && password.length < MIN_PASSWORD_LENGTH)) && (
+            <p id="password-error" role="alert" className="mt-1 text-sm text-red-700">Use at least 12 characters for your password.</p>
+          )}
         </div>
         <div>
           <label htmlFor="confirm" className="label">Confirm new password</label>
-          <input id="confirm" name="confirm" type="password" className="input" required minLength={12} autoComplete="new-password" />
+          <input
+            id="confirm"
+            name="confirm"
+            type="password"
+            className="input"
+            autoComplete="new-password"
+            value={confirm}
+            onChange={(event) => setConfirm(event.target.value)}
+            aria-invalid={Boolean(confirmError || (submitted && confirm !== password))}
+            aria-describedby="confirm-error"
+          />
+          {(confirmError || (submitted && confirm !== password)) && (
+            <p id="confirm-error" role="alert" className="mt-1 text-sm text-red-700">The passwords do not match. Check both entries and try again.</p>
+          )}
         </div>
-      </ActionForm>
+        {state?.error && <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-800">{state.error}</p>}
+        {state?.ok && <p role="status" className="rounded-md bg-green-50 px-3 py-2 text-sm text-green-800">{state.message}</p>}
+        <button type="submit" disabled={pending} className="btn btn-primary w-full">
+          {pending ? 'Setting password…' : 'Set new password'}
+        </button>
+      </form>
       <p className="mt-4 text-sm"><Link className="text-indigo-800 hover:underline" href="/">Go to sign in</Link></p>
     </>
   );
