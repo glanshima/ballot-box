@@ -125,8 +125,31 @@ export async function requireElectionAction(electionId: string, permission: Elec
   return { user, election };
 }
 
+/**
+ * System Admins are the operational administrators of their assigned
+ * organisation. They can manage its elections and personnel end-to-end;
+ * platform-wide administration remains exclusive to Super Admins.
+ */
 const SYSTEM_ADMIN_ELECTION_PERMISSIONS: readonly ElectionPermission[] = [
-  'election.view', 'election.monitoring.view', 'election.results.view', 'election.personnel.manage',
+  'election.view',
+  'election.update',
+  'election.setup.manage',
+  'election.positions.manage',
+  'election.candidates.manage',
+  'election.nominations.manage',
+  'election.register.view',
+  'election.register.manage',
+  'election.register.export',
+  'election.register.correct',
+  'election.eligibility.manage',
+  'election.notifications.manage',
+  'election.access_codes.distribute',
+  'election.monitoring.view',
+  'election.results.view',
+  'election.personnel.manage',
+  'election.tie.resolve',
+  'election.suggestions.manage',
+  'election.attachments.manage',
 ];
 
 export async function hasElectionPermission(user: AdminUser, election: Election, permission: ElectionPermission): Promise<boolean> {
