@@ -8,7 +8,7 @@ import { OrganisationDirectory } from '@/components/OrganisationDirectory';
 import { LegacyElectionBulkAssignment } from '@/components/LegacyElectionBulkAssignment';
 import { StatusBadge } from '@/components/StatusBadge';
 import { createElectionAccount, resendAdminInvite, updatePendingAdminEmail } from '@/lib/actions/admins';
-import { assignLegacyElectionsBulk, createDepartment, createOrganisation, renameDepartment, saveDepartmentBranding, saveOrganisationBranding, setDelegatedAccountOrganisationAccess, setOrganisationStatus, setSystemAdminOrganisation } from '@/lib/actions/organisations';
+import { assignLegacyElectionsBulk, createDepartment, createOrganisation, renameDepartment, saveDepartmentBranding, saveOrganisationBranding, setDelegatedAccountOrganisationAccess, setOrganisationStatus, setSystemAdminOrganisation, setDepartmentArchived } from '@/lib/actions/organisations';
 import { isSuper, requireAdminPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
 import { adminOrganisationAssignments, admins, departments, elections, organisations } from '@/lib/db/schema';
@@ -56,7 +56,7 @@ export default async function OrganisationsPage() {
           <div className="space-y-4">
             <OrganisationTabs identity={<div className="rounded-xl border border-slate-200 p-4">
               <h4 className="mb-3 text-sm font-semibold text-slate-800">Organisation identity and branding</h4>
-              <ActionForm action={saveOrganisationBranding.bind(null, org.id)} className="space-y-3" submitLabel="Save organisation branding">
+              <ActionForm action={saveOrganisationBranding.bind(null, org.id)} className="space-y-3" submitLabel="Save organisation branding" warnUnsaved>
                 <div><label className="label" htmlFor={`org-name-${org.id}`}>Organisation name</label><input className="input" id={`org-name-${org.id}`} name="name" required maxLength={120} defaultValue={org.name} /></div>
                 <div><label className="label" htmlFor={`org-address-${org.id}`}>Address</label><textarea className="input" id={`org-address-${org.id}`} name="address" maxLength={300} defaultValue={org.address ?? ''} /></div>
                 <div className="grid gap-3 sm:grid-cols-2">
@@ -85,7 +85,7 @@ export default async function OrganisationsPage() {
                     <ActionForm action={renameDepartment.bind(null, department.id)} className="mb-3 flex flex-wrap items-end gap-2" submitLabel="Save name" submitClass="btn btn-secondary btn-sm">
                       <div className="min-w-48 flex-1"><label className="label" htmlFor={`department-name-edit-${department.id}`}>Department name</label><input className="input" id={`department-name-edit-${department.id}`} name="name" required maxLength={120} defaultValue={department.name} /></div>
                     </ActionForm>
-                    <ActionForm action={saveDepartmentBranding.bind(null, department.id)} className="space-y-3" submitLabel="Save department logos">
+                    <ActionForm action={saveDepartmentBranding.bind(null, department.id)} className="space-y-3" submitLabel="Save department logos" warnUnsaved>
                       <div className="grid gap-3 sm:grid-cols-2">
                         <div><label className="label" htmlFor={`dept-primary-mode-${department.id}`}>Primary logo</label><select className="input" id={`dept-primary-mode-${department.id}`} name="primaryLogoMode" defaultValue={department.primaryLogoMode}><option value="inherit">Use organisation logo</option><option value="custom">Use department logo</option><option value="hidden">Hide this logo</option></select></div>
                         <div><label className="label" htmlFor={`dept-secondary-mode-${department.id}`}>Secondary logo</label><select className="input" id={`dept-secondary-mode-${department.id}`} name="secondaryLogoMode" defaultValue={department.secondaryLogoMode}><option value="inherit">Use organisation logo</option><option value="custom">Use department logo</option><option value="hidden">Hide this logo</option></select></div>
