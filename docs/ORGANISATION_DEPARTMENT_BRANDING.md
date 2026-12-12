@@ -1,25 +1,30 @@
 # Organisation and Department Branding Implementation
 
-## Decisions
+## Decisions implemented
 
-- Organisation branding is the canonical master record: organisation name, address, contact details, website, preferred presentation mode, banner and two logo positions.
-- Departments are children of one organisation. Each department can independently inherit, replace, or hide the primary and secondary logo. This allows a department with one logo to retain the organisation's secondary logo, or to use two department logos.
-- Elections retain their own branding columns as a resolved snapshot. New elections should copy the organisation/department resolved branding at creation. Updating organisation branding must not silently alter existing elections.
-- A deliberate "Refresh from organisation" action may update a draft election snapshot after confirmation. Never refresh an open, closed, or published election automatically.
-- A branding mode override must distinguish inheritance from an explicit "none": null/inherit means use the organisation default; "none" means intentionally suppress branding.
+- Organisation branding is the canonical source for organisation name, address, contact details, website, default presentation mode, banner, and two logo slots.
+- Departments belong to one organisation. Each department logo slot independently supports **inherit**, **custom**, or **hidden**. A department can therefore use its own primary logo while retaining the organisation's secondary logo.
+- New elections copy the resolved organisation and department branding into the existing election branding columns. This is a snapshot: later organisation changes do not silently change existing elections.
+- An authorised organisation branding manager can deliberately refresh the branding snapshot of a draft election. Open, closed, and published elections cannot be refreshed through this action.
+- Explicit no-branding is distinct from inheritance: an organisation default of `none` suppresses branding; a department's `inherit` setting means use that organisation's logo slot.
+- Organisation and department branding uploads use the existing Vercel Blob upload service, with target-specific paths and server-side organisation permission checks.
 
-## Data model migration
+## Administrator management
 
-Migration 0026 adds organisation-level branding defaults, the departments table with per-logo inherit/custom/hidden states, and an optional department relation on elections. Existing election branding columns are retained to preserve snapshot behavior and backwards compatibility.
+- System Admin creation requires one initial organisation assignment. Additional assignments can be made later on the Organisations page.
+- Pending Election Manager and Assistant Election Manager invitations can be resent from the relevant organisation card. The Super Admin can resend pending administrator invitations from the Admins page.
+- Resending issues a fresh random token and invalidates all previous unused tokens for that account. The new link retains the existing 30-minute expiry and single-use redemption behavior. Email delivery failure does not reinstate the old link; the new link is returned for manual delivery.
+- Resend is restricted to pending accounts. Organisation-scoped users can only resend EM/AEM invitations within organisations they are authorised to manage.
 
-## Administrator invitations
+## Migration and rollout
 
-- System Admin creation requires one initial organisation assignment.
-- The assignment is written immediately and is auditable; additional organisation assignments remain manageable from the Organisations page.
-- Resending a pending invite issues a new random token, deletes every previous unused token for that account, and sends the new token to the original email address. The existing 30-minute expiry and one-time redemption rules remain.
-- A resend is permitted only while the account is still invitation_pending. The action is audit logged. Email failure does not restore the old token; the newly generated link is returned for manual delivery.
+- Migration `0026_organisation_department_branding.sql` adds organisation branding defaults, the departments table, and the optional department relation on elections. It also stores blob paths so existing uploads can be retained safely when an administrator edits only contact details.
+- Apply migration 0026 before deploying code that reads the new columns: `npm run db:migrate`.
+- Existing election branding columns remain intact. Existing elections are not automatically rebranded.
+- Legacy organisation logos with no stored blob path are preserved when the branding form is saved without replacing or explicitly removing them. New uploads record their path.
 
-## Rollout notes
+## Verification still required
 
-- Apply migration 0026 with the normal Drizzle migration command before deploying code that reads the new columns.
-- The current branch adds the data model and administrator assignment/resend workflow. The organisation and department branding editor, department logo upload authorization, department selector on election creation, and automatic snapshot resolver are follow-on UI/action work; do not assume those screens are complete until separately implemented and tested.
+- Run `npm ci`, `npm run typecheck`, `npm run lint`, `npm run test:unit`, and `npm run build`.
+- Run the migration against a disposable Neon branch, then test organisation and department logo upload, inheritance, hiding, replacement, election snapshot creation, draft refresh, and pending invitation resend.
+- The repository CI workflow currently runs on `main` pushes and pull requests. A direct push to `development` does not by itself prove the CI suite passed.
