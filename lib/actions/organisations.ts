@@ -48,7 +48,7 @@ export async function saveOrganisationBranding(organisationId: string, _p: Actio
     if (!isUuid(organisationId)) throw new AppError('Organisation not found.');
     const actor = await requireOrganisationAction(organisationId, 'organisation.branding.manage');
     const db = getDb();
-    const [org] = await db.select({ id: organisations.id }).from(organisations).where(eq(organisations.id, organisationId)).limit(1);
+    const [org] = await db.select().from(organisations).where(eq(organisations.id, organisationId)).limit(1);
     if (!org) throw new AppError('Organisation not found.');
     const name = (getStr(fd, 'name') ?? '').trim();
     const address = (getStr(fd, 'address') ?? '').trim();
@@ -61,9 +61,17 @@ export async function saveOrganisationBranding(organisationId: string, _p: Actio
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new AppError('Enter a valid organisation email address.');
     if (website && !/^https?:\\/\\//i.test(website)) throw new AppError('Website must begin with http:// or https://.');
     if (!['none','banner','logos','letterhead'].includes(mode) || !['left','right','both'].includes(layout)) throw new AppError('Choose a valid branding style.');
-    const banner = await checkedBrandAsset(organisationId, getStr(fd, 'bannerUrl'), getStr(fd, 'bannerPath'), 1600, 400);
-    const primary = await checkedBrandAsset(organisationId, getStr(fd, 'primaryLogoUrl'), getStr(fd, 'primaryLogoPath'));
-    const secondary = await checkedBrandAsset(organisationId, getStr(fd, 'secondaryLogoUrl'), getStr(fd, 'secondaryLogoPath'));
+    const asset = async (urlField: string, pathField: string, clearField: string, ownerId: string, existingUrl: string | null, existingPath: string | null, minWidth = 120, minHeight = 60) => {
+      if (getStr(fd, clearField) === 'true') return null;
+      const url = getStr(fd, urlField);
+      const path = getStr(fd, pathField);
+      if (url && path) return checkedBrandAsset(ownerId, url, path, minWidth, minHeight);
+      if (url || path) throw new AppError('Please upload the branding image again.');
+      return existingUrl ? { url: existingUrl, path: existingPath } : null;
+    };
+    const banner = await asset('bannerUrl', 'bannerPath', 'clearBanner', organisationId, org.brandingBannerUrl, org.brandingBannerPath, 1600, 400);
+    const primary = await asset('primaryLogoUrl', 'primaryLogoPath', 'clearPrimary', organisationId, org.logoUrl, org.logoPath);
+    const secondary = await asset('secondaryLogoUrl', 'secondaryLogoPath', 'clearSecondary', organisationId, org.secondaryLogoUrl, org.secondaryLogoPath);
     if (mode === 'banner' && !banner) throw new AppError('Upload an organisation banner before selecting banner style.');
     await db.update(organisations).set({
       name, address: address || null, contactPhone: phone || null, contactEmail: email || null, brandingWebsite: website || null,
@@ -104,8 +112,16 @@ export async function saveDepartmentBranding(departmentId: string, _p: ActionSta
     const primaryMode = getStr(fd, 'primaryLogoMode') ?? 'inherit';
     const secondaryMode = getStr(fd, 'secondaryLogoMode') ?? 'inherit';
     if (!['inherit','custom','hidden'].includes(primaryMode) || !['inherit','custom','hidden'].includes(secondaryMode)) throw new AppError('Choose valid logo inheritance settings.');
-    const primary = primaryMode === 'custom' ? await checkedBrandAsset(departmentId, getStr(fd, 'primaryLogoUrl'), getStr(fd, 'primaryLogoPath')) : null;
-    const secondary = secondaryMode === 'custom' ? await checkedBrandAsset(departmentId, getStr(fd, 'secondaryLogoUrl'), getStr(fd, 'secondaryLogoPath')) : null;
+    const asset = async (urlField: string, pathField: string, clearField: string, existingUrl: string | null, existingPath: string | null) => {
+      if (getStr(fd, clearField) === 'true') return null;
+      const url = getStr(fd, urlField);
+      const path = getStr(fd, pathField);
+      if (url && path) return checkedBrandAsset(departmentId, url, path);
+      if (url || path) throw new AppError('Please upload the department logo again.');
+      return existingUrl ? { url: existingUrl, path: existingPath } : null;
+    };
+    const primary = primaryMode === 'custom' ? await asset('primaryLogoUrl', 'primaryLogoPath', 'clearPrimary', department.primaryLogoUrl, department.primaryLogoPath) : null;
+    const secondary = secondaryMode === 'custom' ? await asset('secondaryLogoUrl', 'secondaryLogoPath', 'clearSecondary', department.secondaryLogoUrl, department.secondaryLogoPath) : null;
     if (primaryMode === 'custom' && !primary) throw new AppError('Upload the department primary logo.');
     if (secondaryMode === 'custom' && !secondary) throw new AppError('Upload the department secondary logo.');
     await db.update(departments).set({
