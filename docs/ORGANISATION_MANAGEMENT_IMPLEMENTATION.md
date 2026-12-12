@@ -89,3 +89,27 @@ This commit set does not claim that the complete organisation-management redesig
 ## Current verification status
 
 The code changes above were committed to development through GitHub. Implementation is still in progress; the final test/build/typecheck pass is intentionally deferred until the remaining features are complete. The password policy and pending-email correction are implemented in their server and UI paths, and department-aware election branding now uses a shared resolver with focused unit coverage. These paths have not been exercised against a running application. No local repository runtime was available in this session, so no build, lint, typecheck, automated test execution, browser upload test, or live email-provider test is claimed here.
+
+## Remaining implementation updates (12 December 2026)
+
+### Department lifecycle and historical references
+- Departments now use a nullable `archived_at` timestamp. Archiving is a soft-state change; there is no department delete action in the workspace.
+- Archive and restore operations are organisation-permission protected and audit logged.
+- Archived departments are excluded from the department selector when creating a new election. The server-side branding resolver also rejects an archived department ID during election creation, so a forged/stale client request cannot attach a new election to an archived department.
+- Existing elections retain their `department_id` and their saved branding snapshot. The explicit draft-branding refresh path may still resolve the archived department's branding so an existing draft can be maintained without silently rewriting its department reference.
+- The migration is `drizzle/0027_department_soft_archive.sql`; the Drizzle journal includes the matching entry.
+
+### Unsaved branding changes
+- `ActionForm` now supports an opt-in `warnUnsaved` mode.
+- Organisation identity/branding and department logo forms use this mode. A browser before-unload warning is registered after an edit and cleared only after a successful save. Validation or server-action failures retain the dirty state so the user can correct and retry.
+
+### Account and invitation safeguards
+- Pending invitation resend now has the current invitation email as its direct share recipient in the organisation workspace.
+- System Admin assignment to an inactive organisation is rejected. A Super Admin must activate the organisation before granting a new assignment.
+- Organisation-scoped account creation, pending email correction, and resend continue to use server-side role, assignment, and pending-state checks. Invitation token replacement invalidates prior unused setup links.
+
+### Current implementation review notes
+- Organisation access checks include active organisation status and active, effective, non-expired assignments. Election access uses the same organisation boundary, so suspending/deactivating an organisation blocks delegated administrators without deleting election records.
+- Department IDs are globally unique UUIDs and server-side election creation verifies that the selected department belongs to the selected organisation.
+- Department branding is resolved independently for primary and secondary logo slots. Election branding is copied into an election snapshot; later organisation/department branding edits do not rewrite existing election snapshots.
+- The remaining pre-test implementation review is to finish checking every invitation and assignment edge case, ensure all workspace copy reflects the actual lifecycle behavior, and confirm the migration and deployment instructions. Automated tests, manual browser testing, lint, typecheck, and final production build remain deferred until implementation is complete.
