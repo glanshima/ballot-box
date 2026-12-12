@@ -4,7 +4,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { AppError, getStr, run, type ActionState } from '@/lib/action-utils';
 import { logAudit } from '@/lib/audit';
-import { requireSuperAction } from '@/lib/authz';
+import { requireOrganisationAction, requireSuperAction } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
 import { isUuid } from '@/lib/db/queries';
 import { adminOrganisationAssignments, admins, departments, elections, organisations } from '@/lib/db/schema';
@@ -45,8 +45,8 @@ async function checkedBrandAsset(ownerId: string, url: string | undefined, path:
 
 export async function saveOrganisationBranding(organisationId: string, _p: ActionState, fd: FormData) {
   return run(async () => {
-    const actor = await requireSuperAction();
     if (!isUuid(organisationId)) throw new AppError('Organisation not found.');
+    const actor = await requireOrganisationAction(organisationId, 'organisation.branding.manage');
     const db = getDb();
     const [org] = await db.select({ id: organisations.id }).from(organisations).where(eq(organisations.id, organisationId)).limit(1);
     if (!org) throw new AppError('Organisation not found.');
@@ -58,7 +58,7 @@ export async function saveOrganisationBranding(organisationId: string, _p: Actio
     const mode = getStr(fd, 'brandingMode') ?? 'logos';
     const layout = getStr(fd, 'brandingLogoLayout') ?? 'left';
     if (!name || name.length > 120 || address.length > 300 || phone.length > 40 || email.length > 254 || website.length > 200) throw new AppError('Check the organisation branding fields and their maximum lengths.');
-    if (email && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) throw new AppError('Enter a valid organisation email address.');
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new AppError('Enter a valid organisation email address.');
     if (website && !/^https?:\\/\\//i.test(website)) throw new AppError('Website must begin with http:// or https://.');
     if (!['none','banner','logos','letterhead'].includes(mode) || !['left','right','both'].includes(layout)) throw new AppError('Choose a valid branding style.');
     const banner = await checkedBrandAsset(organisationId, getStr(fd, 'bannerUrl'), getStr(fd, 'bannerPath'), 1600, 400);
@@ -98,11 +98,11 @@ export async function createDepartment(organisationId: string, _p: ActionState, 
 
 export async function saveDepartmentBranding(departmentId: string, _p: ActionState, fd: FormData) {
   return run(async () => {
-    const actor = await requireSuperAction();
     if (!isUuid(departmentId)) throw new AppError('Department not found.');
     const db = getDb();
     const [department] = await db.select().from(departments).where(eq(departments.id, departmentId)).limit(1);
     if (!department) throw new AppError('Department not found.');
+    const actor = await requireOrganisationAction(department.organisationId, 'organisation.branding.manage');
     const primaryMode = getStr(fd, 'primaryLogoMode') ?? 'inherit';
     const secondaryMode = getStr(fd, 'secondaryLogoMode') ?? 'inherit';
     if (!['inherit','custom','hidden'].includes(primaryMode) || !['inherit','custom','hidden'].includes(secondaryMode)) throw new AppError('Choose valid logo inheritance settings.');
