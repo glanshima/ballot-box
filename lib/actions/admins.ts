@@ -102,16 +102,19 @@ export async function createElectionAccount(organisationId: string, role: 'elect
     const user = await requireOrganisationAction(organisationId, role === 'election_manager' ? 'organisation.accounts.create_em' : 'organisation.accounts.create_aem');
     const v = adminCreateSchema.parse({ name: getStr(fd, 'name'), email: getStr(fd, 'email') });
     const db = getDb();
-    const [created] = await db.insert(admins).values({
-      name: v.name,
-      email: v.email,
-      role,
-      accountStatus: 'invitation_pending',
-      isActive: true,
-      passwordHash: await bcrypt.hash(generateToken(), 12),
-    }).onConflictDoNothing().returning({ id: admins.id });
-    if (!created) throw new AppError('An account with that email already exists.');
-    await db.insert(adminOrganisationAssignments).values({ adminId: created.id, organisationId, assignedBy: user.id, status: 'active' });
+    const created = await db.transaction(async (tx) => {
+      const [account] = await tx.insert(admins).values({
+        name: v.name,
+        email: v.email,
+        role,
+        accountStatus: 'invitation_pending',
+        isActive: true,
+        passwordHash: await bcrypt.hash(generateToken(), 12),
+      }).onConflictDoNothing().returning({ id: admins.id });
+      if (!account) throw new AppError('An account with that email already exists.');
+      await tx.insert(adminOrganisationAssignments).values({ adminId: account.id, organisationId, assignedBy: user.id, status: 'active' });
+      return account;
+    });
     const [organisation] = await db.select({
       name: organisations.name,
       email: organisations.contactEmail,
