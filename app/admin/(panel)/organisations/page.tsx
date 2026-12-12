@@ -95,6 +95,12 @@ export default async function OrganisationsPage() {
                         <ImageUploader kind="branding" departmentId={department.id} organisationId={org.id} label="Department secondary logo" urlName="secondaryLogoUrl" pathName="secondaryLogoPath" clearName="clearSecondary" initialUrl={department.secondaryLogoUrl} initialPath={department.secondaryLogoPath} previewFit="contain" />
                       </div>
                     </ActionForm>
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
+                      <div className="text-xs text-slate-600">{department.archivedAt ? 'Archived department — unavailable for new elections.' : 'Active department — available for new elections.'}</div>
+                      <ActionForm action={setDepartmentArchived.bind(null, department.id)} submitLabel={department.archivedAt ? 'Restore department' : 'Archive department'} submitClass="btn btn-secondary btn-sm" confirm={department.archivedAt ? 'Restore this department for future elections? Existing election history will remain unchanged.' : 'Archive this department? It will no longer be selectable for new elections, but existing elections and their saved branding will remain unchanged.'}>
+                        <input type="hidden" name="archived" value={String(!department.archivedAt)} />
+                      </ActionForm>
+                    </div>
                   </div>
                 ))}
                 {allDepartments.every((department) => department.organisationId !== org.id) && <p className="hint">No departments created yet.</p>}
