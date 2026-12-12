@@ -53,11 +53,7 @@ export default async function OrganisationsPage() {
       <section className="space-y-4">
         <h2 className="text-lg font-bold text-slate-900">Organisations ({orgs.length})</h2>
         {orgs.length === 0 ? <p className="card text-sm text-slate-600">No organisations created yet.</p> : <OrganisationDirectory items={orgs.map((org) => ({ id: org.id, name: org.name, slug: org.slug, status: org.status, content: (
-          <article className="card space-y-4" key={org.id}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div><h3 className="font-semibold text-slate-900">{org.name}</h3><p className="text-xs text-slate-500">/{org.slug}</p></div>
-              <StatusBadge value={org.status} />
-            </div>
+          <div className="space-y-4">
             <OrganisationTabs identity={<div className="rounded-xl border border-slate-200 p-4">
               <h4 className="mb-3 text-sm font-semibold text-slate-800">Organisation identity and branding</h4>
               <ActionForm action={saveOrganisationBranding.bind(null, org.id)} className="space-y-3" submitLabel="Save organisation branding">
@@ -152,7 +148,7 @@ export default async function OrganisationsPage() {
               <div className="mt-3 flex flex-wrap items-center gap-2"><StatusBadge value={org.status} /><span className="text-xs text-slate-500">Organisation ID: {org.id}</span></div>
               <p className="mt-3 text-sm text-slate-600">The existing status values are retained while lifecycle actions are reviewed against current access rules. No organisation status is changed from this view.</p>
             </div>} />
-          </article>
+          </div>
         ) }))} />
       </section>
 
