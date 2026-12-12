@@ -53,7 +53,7 @@ export function ResetForm({ token }: { token: string }) {
           />
           <p id="password-help" className="mt-1 text-xs text-slate-600">Use 6–200 characters, including at least one letter, one number, and one symbol. No spaces.</p>
           {(passwordError || (submitted && password.length < MIN_PASSWORD_LENGTH)) && (
-            <p id="password-error" role="alert" className="mt-1 text-sm text-red-700">Use at least 6 characters for your password.</p>
+            <p id="password-error" role="alert" className="mt-1 text-sm text-red-700">{passwordError || 'Use at least 6 characters for your password.'}</p>
           )}
         </div>
         <div>
