@@ -22,7 +22,7 @@ export default async function OrganisationsPage() {
   const [allOrgs, systemAdmins, assignments, unassignedElections, allDepartments, delegatedAccounts, assignmentEvents] = await Promise.all([
     db.select().from(organisations).orderBy(asc(organisations.name)),
     db.select({ id: admins.id, name: admins.name, status: admins.accountStatus }).from(admins).where(eq(admins.role, 'system_admin')).orderBy(asc(admins.name)),
-    db.select({ adminId: adminOrganisationAssignments.adminId, organisationId: adminOrganisationAssignments.organisationId, status: adminOrganisationAssignments.status })
+    db.select({ adminId: adminOrganisationAssignments.adminId, organisationId: adminOrganisationAssignments.organisationId, status: adminOrganisationAssignments.status, effectiveAt: adminOrganisationAssignments.effectiveAt, expiresAt: adminOrganisationAssignments.expiresAt })
       .from(adminOrganisationAssignments),
     db.select({ id: elections.id, title: elections.title }).from(elections).where(isNull(elections.organisationId)).orderBy(asc(elections.title)),
     db.select().from(departments).orderBy(asc(departments.name)),
@@ -37,7 +37,8 @@ export default async function OrganisationsPage() {
     ? allOrgs.filter((org) => assignments.some((item) => item.adminId === user.id && item.organisationId === org.id && item.status === 'active'))
     : [];
   if (!superAdmin && user.role !== 'system_admin') redirect('/admin');
-  const assigned = new Set(assignments.filter((item) => item.status === 'active').map((item) => `${item.adminId}:${item.organisationId}`));
+  const assignmentNow = new Date();
+  const assigned = new Set(assignments.filter((item) => item.status === 'active' && item.effectiveAt <= assignmentNow && (!item.expiresAt || item.expiresAt > assignmentNow)).map((item) => `${item.adminId}:${item.organisationId}`));
   const activeOrganisations = orgs.filter((org) => org.status === 'active');
 
   return (
