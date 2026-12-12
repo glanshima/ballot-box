@@ -42,11 +42,11 @@
 
 This commit set does not claim that the complete organisation-management redesign or every issue reported during manual testing is finished.
 
-- Trace the exact email flow shown in the supplied screenshot and confirm whether it is an election-scoped invitation or an organisation-level administrator setup email. Organisation-level setup invitations currently receive organisation branding data; they do not have a department context unless the account/invitation model explicitly associates the recipient with a department.
-- Confirm that each department custom logo URL and path is resolved into the election branding snapshot and that every email template receives that snapshot without substituting organisation logos.
-- Department logo overrides alone do not imply department-specific name or contact-detail overrides. Add those only if included in the approved data model.
-- Add pending administrator email correction with token invalidation, a new invitation token, delivery feedback, duplicate checks, and audit history.
-- Replace native browser password constraint bubbles with application-controlled inline validation while retaining server-side validation.
+- Department-aware election branding resolution has been extracted into `lib/organisation-branding.ts` and is now used by election creation and draft branding refresh. It resolves primary and secondary logos independently, including inherit/custom/hidden modes, and carries the resolved URLs and asset paths into the election snapshot.
+- `tests/organisation-branding.test.ts` covers inheritance, primary-only replacement, secondary-only replacement, independent hiding, effective layout, and retention of organisation identity/banner fields. These tests have been added but have not yet been executed in this environment.
+- The election outbox delivery path passes the stored election row as the email branding object (`branding: e`), so election emails use the saved snapshot rather than looking up current organisation logos at send time.
+- Organisation-level administrator setup invitations remain organisation-branded. They have no department context because the administrator invitation model currently associates those accounts with an organisation, not a department. Do not silently assign a department identity to those emails; only add that capability if the account model and product rules explicitly define a department assignment.
+- Department logo overrides do not imply department-specific name or contact-detail overrides; the organisation name and contact details remain the identity in the centre column.
 - Complete the organisation-management workspace UI from the approved prompt, including collapsible cards, tabs, search/filter, department controls, access/account management, archive lifecycle, and bulk legacy-record assignment.
 - Add drag-and-drop interaction tests for the shared uploader and verify file picker, keyboard, touch, upload-failure preservation, and progress states.
 - Verify organisation and department asset upload paths, MIME/size/dimension validation, and permissions using actual preview data.
@@ -63,4 +63,4 @@ This commit set does not claim that the complete organisation-management redesig
 
 ## Current verification status
 
-The code changes above were committed to development through GitHub. The password policy and pending-email correction are implemented in their server and UI paths, but have not been exercised against a running application. No local repository runtime was available in this session, so no build, lint, typecheck, automated test execution, browser upload test, or live email-provider test is claimed here.
+The code changes above were committed to development through GitHub. The password policy and pending-email correction are implemented in their server and UI paths, and department-aware election branding now uses a shared resolver with focused unit coverage. These paths have not been exercised against a running application. No local repository runtime was available in this session, so no build, lint, typecheck, automated test execution, browser upload test, or live email-provider test is claimed here.
