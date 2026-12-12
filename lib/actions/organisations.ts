@@ -221,8 +221,9 @@ export async function setSystemAdminOrganisation(_p: ActionState, fd: FormData) 
     if (!isUuid(adminId) || !isUuid(organisationId)) throw new AppError('System Admin or organisation not found.');
     const db = getDb();
     const [account] = await db.select({ id: admins.id, role: admins.role }).from(admins).where(eq(admins.id, adminId)).limit(1);
-    const [organisation] = await db.select({ id: organisations.id }).from(organisations).where(eq(organisations.id, organisationId)).limit(1);
+    const [organisation] = await db.select({ id: organisations.id, status: organisations.status }).from(organisations).where(eq(organisations.id, organisationId)).limit(1);
     if (!account || account.role !== 'system_admin' || !organisation) throw new AppError('System Admin or organisation not found.');
+    if (assigned && organisation.status !== 'active') throw new AppError('Activate the organisation before assigning a System Admin.');
     if (assigned) {
       await db.insert(adminOrganisationAssignments).values({ adminId, organisationId, status: 'active', assignedBy: actor.id })
         .onConflictDoUpdate({ target: [adminOrganisationAssignments.adminId, adminOrganisationAssignments.organisationId], set: { status: 'active', assignedBy: actor.id, effectiveAt: new Date(), expiresAt: null } });
