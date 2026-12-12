@@ -102,6 +102,27 @@ export async function createDepartment(organisationId: string, _p: ActionState, 
   });
 }
 
+export async function renameDepartment(departmentId: string, _p: ActionState, fd: FormData) {
+  return run(async () => {
+    if (!isUuid(departmentId)) throw new AppError('Department not found.');
+    const db = getDb();
+    const [department] = await db.select().from(departments).where(eq(departments.id, departmentId)).limit(1);
+    if (!department) throw new AppError('Department not found.');
+    const actor = await requireOrganisationAction(department.organisationId, 'organisation.branding.manage');
+    const name = (getStr(fd, 'name') ?? '').trim();
+    if (!name || name.length > 120) throw new AppError('Enter a department name up to 120 characters.');
+    const slug = slugify(name);
+    if (!slug) throw new AppError('Enter a valid department name.');
+    const [updated] = await db.update(departments).set({ name, slug, updatedAt: new Date() })
+      .where(eq(departments.id, departmentId)).returning({ id: departments.id });
+    if (!updated) throw new AppError('Department could not be updated.');
+    await logAudit({ actor: actor.email, actorId: actor.id, action: 'department.rename', organisationId: department.organisationId, targetType: 'department', targetId: departmentId, meta: { previousName: department.name, name } });
+    revalidatePath('/admin/organisations');
+    revalidatePath('/admin/elections/new');
+    return 'Department name updated.';
+  });
+}
+
 export async function saveDepartmentBranding(departmentId: string, _p: ActionState, fd: FormData) {
   return run(async () => {
     if (!isUuid(departmentId)) throw new AppError('Department not found.');
