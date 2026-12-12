@@ -178,14 +178,14 @@ export async function issueAdminResetLink(adminId: string, purpose: PasswordToke
 /** Resend a pending administrator invitation. Issuing a new token invalidates every earlier unused link. */
 export async function resendAdminInvite(adminId: string, _p: ActionState, _fd: FormData) {
   return run(async () => {
-    const actor = await requireSuperAction();
+    const actor = await requireAdminAction();
     if (!isUuid(adminId)) throw new AppError('Admin not found.');
     const [target] = await getDb().select({
       id: admins.id, name: admins.name, email: admins.email, role: admins.role, accountStatus: admins.accountStatus,
     }).from(admins).where(eq(admins.id, adminId)).limit(1);
     if (!target || target.role === 'super_admin') throw new AppError('Administrator account not found.');
     if (target.accountStatus !== 'invitation_pending') throw new AppError('Only pending invitations can be resent.');
-    const [assignment] = await getDb().select({
+    const assignments = await getDb().select({
       organisationId: adminOrganisationAssignments.organisationId,
       name: organisations.name, email: organisations.contactEmail, phone: organisations.contactPhone,
       address: organisations.address, logoUrl: organisations.logoUrl,
@@ -194,8 +194,13 @@ export async function resendAdminInvite(adminId: string, _p: ActionState, _fd: F
       website: organisations.brandingWebsite,
     }).from(adminOrganisationAssignments)
       .innerJoin(organisations, eq(organisations.id, adminOrganisationAssignments.organisationId))
-      .where(and(eq(adminOrganisationAssignments.adminId, adminId), eq(adminOrganisationAssignments.status, 'active')))
-      .limit(1);
+      .where(and(eq(adminOrganisationAssignments.adminId, adminId), eq(adminOrganisationAssignments.status, 'active')));
+    if (actor.role !== 'super_admin') {
+      if (!['election_manager', 'assistant_election_manager'].includes(target.role)) throw new AppError('Only Super Admins can resend this invitation.');
+      const allowed = await Promise.all(assignments.map((item) => hasOrganisationPermission(actor, item.organisationId, 'organisation.accounts.manage')));
+      if (!allowed.some(Boolean)) throw new AppError('This account is outside your organisation scope.');
+    }
+    const assignment = assignments[0];
     const raw = await issuePasswordToken(adminId, 'invite');
     const link = resetLink(raw);
     let emailSent = false;
@@ -211,7 +216,7 @@ export async function resendAdminInvite(adminId: string, _p: ActionState, _fd: F
       // The new link is still returned for a manual resend if email delivery fails.
     }
     await logAudit({ actor: actor.email, actorId: actor.id, action: 'admin.invite.resend',
-      organisationId: assignment?.organisationId, targetType: 'admin', targetId: adminId, meta: { emailSent } });
+      organisationId: assignment?.organisationId, actorId: actor.id, targetType: 'admin', targetId: adminId, meta: { emailSent } });
     revalidatePath('/admin/admins');
     return { message: emailSent
       ? `A new setup link was emailed to ${target.email}. The previous unused link is now invalid.`
