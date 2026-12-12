@@ -115,3 +115,9 @@ The code changes above were committed to development through GitHub. Implementat
 - Department IDs are globally unique UUIDs and server-side election creation verifies that the selected department belongs to the selected organisation.
 - Department branding is resolved independently for primary and secondary logo slots. Election branding is copied into an election snapshot; later organisation/department branding edits do not rewrite existing election snapshots.
 - The remaining pre-test implementation review is to finish checking every invitation and assignment edge case, ensure all workspace copy reflects the actual lifecycle behavior, and confirm the migration and deployment instructions. The organisation invitation and delegated-account creation transaction, resend recipient, and inactive-account assignment guards have now been reviewed and updated. Automated tests, manual browser testing, lint, typecheck, and final production build remain deferred until implementation is complete.
+
+
+### Additional consistency safeguards
+- Archived departments are read-only. The workspace hides department rename and logo-edit forms while archived, and the corresponding server actions independently reject stale or manually submitted updates. Restore the department before editing it.
+- System Admin invitation creation requires an active organisation and commits the new account plus its organisation assignment in one transaction.
+- The System Admin creation and resend paths refresh the organisation workspace after issuing invitations, so pending account state is reflected without a manual navigation refresh.
