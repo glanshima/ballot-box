@@ -18,6 +18,7 @@ type Props = {
   /** clear inputs (and remount children, e.g. image uploaders) after a successful save */
   resetOnSuccess?: boolean;
   /** Show native and direct share actions for a generated link. */
+  warnUnsaved?: boolean;
   shareLink?: { title: string; message: string; email?: string | null; phone?: string | null; emailField?: string; phoneField?: string; organizationName?: string | null; organizationEmail?: string | null };
 };
 
@@ -26,13 +27,14 @@ type Props = {
  * Submits via startTransition (not <form action>) so React does not wipe the
  * user's input when the action returns a validation error.
  */
-export function ActionForm({ action, children, className, submitLabel, submitClass = 'btn btn-primary', confirm, resetOnSuccess, shareLink }: Props) {
+export function ActionForm({ action, children, className, submitLabel, submitClass = 'btn btn-primary', confirm, resetOnSuccess, warnUnsaved = false, shareLink }: Props) {
   const [state, formAction, pending] = useActionState(action, null);
   const [resetKey, setResetKey] = useState(0);
   const [dismissed, setDismissed] = useState(false);
   const [pendingFd, setPendingFd] = useState<FormData | null>(null);
   const [shareEmail, setShareEmail] = useState<string | null>(shareLink?.email ?? null);
   const [sharePhone, setSharePhone] = useState<string | null>(shareLink?.phone ?? null);
+  const [dirty, setDirty] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   const confirmBtnRef = useRef<HTMLButtonElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
@@ -41,10 +43,18 @@ export function ActionForm({ action, children, className, submitLabel, submitCla
   useEffect(() => {
     setDismissed(false);
     if (state?.ok) {
+      setDirty(false);
       window.dispatchEvent(new CustomEvent('ballotbox:form-saved', { detail: { form: formRef.current } }));
       if (resetOnSuccess) setResetKey((k) => k + 1);
     }
   }, [state, resetOnSuccess]);
+
+  useEffect(() => {
+    if (!warnUnsaved || !dirty) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [warnUnsaved, dirty]);
 
   useEffect(() => {
     if (!pendingFd) return;
@@ -80,6 +90,8 @@ export function ActionForm({ action, children, className, submitLabel, submitCla
       <form
         ref={formRef}
         className={className}
+        onChange={() => { if (warnUnsaved) setDirty(true); }}
+        onInput={() => { if (warnUnsaved) setDirty(true); }}
         onSubmit={(e) => {
           e.preventDefault();
           const fd = new FormData(e.currentTarget);
