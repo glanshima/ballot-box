@@ -157,6 +157,33 @@ export async function saveDepartmentBranding(departmentId: string, _p: ActionSta
   });
 }
 
+export async function setOrganisationStatus(_p: ActionState, fd: FormData) {
+  return run(async () => {
+    const actor = await requireSuperAction();
+    const organisationId = getStr(fd, 'organisationId') ?? '';
+    const status = getStr(fd, 'status') ?? '';
+    if (!isUuid(organisationId) || !['active', 'suspended', 'deactivated'].includes(status)) {
+      throw new AppError('Choose a valid organisation and status.');
+    }
+    const db = getDb();
+    const [current] = await db.select({ id: organisations.id, name: organisations.name, status: organisations.status })
+      .from(organisations).where(eq(organisations.id, organisationId)).limit(1);
+    if (!current) throw new AppError('Organisation not found.');
+    if (current.status === status) throw new AppError('The organisation already has this status.');
+    await db.update(organisations).set({ status: status as 'active' | 'suspended' | 'deactivated', updatedAt: new Date() })
+      .where(eq(organisations.id, organisationId));
+    await logAudit({
+      actor: actor.email, actorId: actor.id,
+      action: 'organisation.status.change', organisationId,
+      targetType: 'organisation', targetId: organisationId,
+      meta: { previousStatus: current.status, status, name: current.name },
+    });
+    revalidatePath('/admin/organisations');
+    revalidatePath('/admin');
+    return status === 'active' ? 'Organisation access restored.' : status === 'suspended' ? 'Organisation suspended.' : 'Organisation deactivated and archived from active operations.';
+  });
+}
+
 export async function setSystemAdminOrganisation(_p: ActionState, fd: FormData) {
   return run(async () => {
     const actor = await requireSuperAction();
