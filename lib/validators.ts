@@ -70,7 +70,7 @@ export const adminCreateSchema = z
   .strict();
 
 export const passwordSchema = z.string().min(6, 'Password must be at least 6 characters.').max(200, 'Password must not exceed 200 characters.')
-  .regex(/^(?=.*[A-Za-z])(?=.*\d)(?=.*[^A-Za-z0-9\s])\\S+$/, 'Password must include at least one letter, one number, and one symbol, with no spaces.');
+  .regex(/^(?=.*[A-Za-z])(?=.*\d)(?=.*[^A-Za-z0-9\s])\S+$/, 'Password must include at least one letter, one number, and one symbol, with no spaces.');
 
 export const choiceSchema = z.object({ position: z.string().max(200).nullable(), optionId: z.string().uuid().nullable() }).strict();
 
