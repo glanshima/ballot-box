@@ -10,6 +10,7 @@ export function OrganisationDepartmentSelector({ organisations, departments }: {
   departments: DepartmentOption[];
 }) {
   const [organisationId, setOrganisationId] = useState('');
+  const [departmentId, setDepartmentId] = useState('');
   const availableDepartments = useMemo(
     () => departments.filter((department) => department.organisationId === organisationId),
     [departments, organisationId],
@@ -19,7 +20,7 @@ export function OrganisationDepartmentSelector({ organisations, departments }: {
     <div className="space-y-4">
       <div>
         <label className="label" htmlFor="organisationId">Organisation</label>
-        <select className="input" id="organisationId" name="organisationId" required value={organisationId} onChange={(event) => setOrganisationId(event.target.value)}>
+        <select className="input" id="organisationId" name="organisationId" required value={organisationId} onChange={(event) => { setOrganisationId(event.target.value); setDepartmentId(''); }}>
           <option value="" disabled>Select organisation</option>
           {organisations.map((organisation) => <option key={organisation.id} value={organisation.id}>{organisation.name}</option>)}
         </select>
@@ -27,7 +28,7 @@ export function OrganisationDepartmentSelector({ organisations, departments }: {
       </div>
       <div>
         <label className="label" htmlFor="departmentId">Department (optional)</label>
-        <select className="input" id="departmentId" name="departmentId" defaultValue="" disabled={!organisationId || availableDepartments.length === 0}>
+        <select className="input" id="departmentId" name="departmentId" value={departmentId} onChange={(event) => setDepartmentId(event.target.value)} disabled={!organisationId || availableDepartments.length === 0}>
           <option value="">Use organisation-wide branding</option>
           {availableDepartments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}
         </select>
