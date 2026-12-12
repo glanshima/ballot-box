@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { resolveOrganisationBranding } from '../lib/organisation-branding';
+import { renderElectionEmailBranding } from '../lib/email-branding';
 
 const organisation = {
   id: 'org-1',
@@ -102,5 +103,28 @@ describe('department-aware organisation branding', () => {
     expect(result.brandingLeftLogoUrl).toBeNull();
     expect(result.brandingRightLogoUrl).toBe('https://example.com/dept-secondary.png');
     expect(result.brandingRightLogoPath).toBe('dept/secondary.png');
+  });
+
+  it('renders resolved department logos in the election email letterhead', () => {
+    const resolved = resolveOrganisationBranding(organisation, {
+      primaryLogoMode: 'custom', primaryLogoUrl: 'https://example.com/department-primary.png', primaryLogoPath: 'dept/primary.png',
+      secondaryLogoMode: 'inherit', secondaryLogoUrl: null, secondaryLogoPath: null,
+    }, 'dept-1');
+    const html = renderElectionEmailBranding(resolved);
+    expect(html).toContain('https://example.com/department-primary.png');
+    expect(html).toContain('https://example.com/org-secondary.png');
+    expect(html).toContain('Example Organisation');
+    expect(html).toContain('info@example.com');
+  });
+
+  it('renders the resolved right-side logo when only the right slot is available', () => {
+    const rightOnlyOrganisation = { ...organisation, brandingLogoLayout: 'right' as const };
+    const resolved = resolveOrganisationBranding(rightOnlyOrganisation, {
+      primaryLogoMode: 'inherit', primaryLogoUrl: null, primaryLogoPath: null,
+      secondaryLogoMode: 'custom', secondaryLogoUrl: 'https://example.com/department-secondary.png', secondaryLogoPath: 'dept/secondary.png',
+    }, 'dept-1');
+    const html = renderElectionEmailBranding(resolved);
+    expect(html).toContain('https://example.com/department-secondary.png');
+    expect(html).not.toContain('https://example.com/org-primary.png');
   });
 });
