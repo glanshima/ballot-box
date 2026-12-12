@@ -1,4 +1,4 @@
-import { asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { redirect } from 'next/navigation';
 import { ActionForm } from '@/components/ActionForm';
 import { ImageUploader } from '@/components/ImageUploader';
@@ -11,7 +11,7 @@ import { createElectionAccount, resendAdminInvite, updatePendingAdminEmail } fro
 import { assignLegacyElectionsBulk, createDepartment, createOrganisation, renameDepartment, saveDepartmentBranding, saveOrganisationBranding, setDelegatedAccountOrganisationAccess, setOrganisationStatus, setSystemAdminOrganisation, setDepartmentArchived } from '@/lib/actions/organisations';
 import { isSuper, requireAdminPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
-import { adminOrganisationAssignments, admins, departments, elections, organisations } from '@/lib/db/schema';
+import { adminOrganisationAssignments, admins, auditLog, departments, elections, organisations } from '@/lib/db/schema';
 
 export const metadata = { title: 'Organisations' };
 
@@ -19,7 +19,7 @@ export default async function OrganisationsPage() {
   const user = await requireAdminPage();
   const superAdmin = isSuper(user);
   const db = getDb();
-  const [allOrgs, systemAdmins, assignments, unassignedElections, allDepartments, delegatedAccounts] = await Promise.all([
+  const [allOrgs, systemAdmins, assignments, unassignedElections, allDepartments, delegatedAccounts, assignmentEvents] = await Promise.all([
     db.select().from(organisations).orderBy(asc(organisations.name)),
     db.select({ id: admins.id, name: admins.name, status: admins.accountStatus }).from(admins).where(eq(admins.role, 'system_admin')).orderBy(asc(admins.name)),
     db.select({ adminId: adminOrganisationAssignments.adminId, organisationId: adminOrganisationAssignments.organisationId, status: adminOrganisationAssignments.status })
@@ -29,6 +29,9 @@ export default async function OrganisationsPage() {
     db.select({ id: admins.id, name: admins.name, email: admins.email, role: admins.role, accountStatus: admins.accountStatus, organisationId: adminOrganisationAssignments.organisationId })
       .from(admins).innerJoin(adminOrganisationAssignments, eq(adminOrganisationAssignments.adminId, admins.id))
       .orderBy(asc(admins.name)),
+    db.select({ id: auditLog.id, organisationId: auditLog.organisationId, actor: auditLog.actor, action: auditLog.action, targetId: auditLog.targetId, meta: auditLog.meta, createdAt: auditLog.createdAt })
+      .from(auditLog).where(inArray(auditLog.action, ['organisation.admin.assign', 'organisation.admin.revoke', 'organisation.delegated_account.assign', 'organisation.delegated_account.revoke']))
+      .orderBy(desc(auditLog.createdAt)).limit(300),
   ]);
   const orgs = superAdmin ? allOrgs : user.role === 'system_admin'
     ? allOrgs.filter((org) => assignments.some((item) => item.adminId === user.id && item.organisationId === org.id && item.status === 'active'))
@@ -138,6 +141,20 @@ export default async function OrganisationsPage() {
                 </ActionForm>)}
               </div>
               <p className="hint mt-2">Each account receives a single-use setup link. Assign Election Managers to individual elections below.</p>
+              <details className="mt-3 rounded-lg border border-slate-200 p-3">
+                <summary className="cursor-pointer text-sm font-semibold text-slate-700">Organisation access history</summary>
+                <p className="mt-2 text-xs text-slate-500">Recent System Admin and delegated-account assignment/revocation events. The audit record includes the actor and event time.</p>
+                {assignmentEvents.filter((event) => event.organisationId === org.id).length === 0
+                  ? <p className="mt-2 text-xs text-slate-500">No assignment history recorded yet.</p>
+                  : <ol className="mt-2 divide-y divide-slate-100">
+                    {assignmentEvents.filter((event) => event.organisationId === org.id).map((event) => (
+                      <li key={event.id} className="flex flex-wrap items-start justify-between gap-2 py-2 text-xs">
+                        <div><p className="font-medium text-slate-700">{event.action.endsWith('.revoke') ? 'Access revoked' : 'Access assigned'} · {String((event.meta as Record<string, unknown> | null)?.role ?? (event.action.startsWith('organisation.admin.') ? 'System Admin' : 'Organisation account'))}</p><p className="text-slate-500">By {event.actor} · Account ID {event.targetId ?? 'unavailable'}</p></div>
+                        <time className="text-slate-500" dateTime={event.createdAt.toISOString()}>{event.createdAt.toLocaleString()}</time>
+                      </li>
+                    ))}
+                  </ol>}
+              </details>
               <div className="mt-4 border-t border-slate-100 pt-3">
                 <h5 className="mb-2 text-sm font-semibold text-slate-800">Existing organisation accounts</h5>
                 {delegatedAccounts.filter((account) => account.organisationId === org.id && (account.role === 'election_manager' || account.role === 'assistant_election_manager')).length === 0
