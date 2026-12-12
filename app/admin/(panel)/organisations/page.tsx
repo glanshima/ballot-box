@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation';
 import { ActionForm } from '@/components/ActionForm';
 import { ImageUploader } from '@/components/ImageUploader';
 import { StatusBadge } from '@/components/StatusBadge';
-import { createElectionAccount } from '@/lib/actions/admins';
+import { createElectionAccount, resendAdminInvite } from '@/lib/actions/admins';
 import { assignLegacyElection, createDepartment, createOrganisation, saveDepartmentBranding, saveOrganisationBranding, setSystemAdminOrganisation } from '@/lib/actions/organisations';
 import { isSuper, requireAdminPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
@@ -15,13 +15,16 @@ export default async function OrganisationsPage() {
   const user = await requireAdminPage();
   const superAdmin = isSuper(user);
   const db = getDb();
-  const [allOrgs, systemAdmins, assignments, unassignedElections, allDepartments] = await Promise.all([
+  const [allOrgs, systemAdmins, assignments, unassignedElections, allDepartments, delegatedAccounts] = await Promise.all([
     db.select().from(organisations).orderBy(asc(organisations.name)),
     db.select({ id: admins.id, name: admins.name, email: admins.email, status: admins.accountStatus }).from(admins).where(eq(admins.role, 'system_admin')).orderBy(asc(admins.name)),
     db.select({ adminId: adminOrganisationAssignments.adminId, organisationId: adminOrganisationAssignments.organisationId, status: adminOrganisationAssignments.status })
       .from(adminOrganisationAssignments),
     db.select({ id: elections.id, title: elections.title }).from(elections).where(isNull(elections.organisationId)).orderBy(asc(elections.title)),
     db.select().from(departments).orderBy(asc(departments.name)),
+    db.select({ id: admins.id, name: admins.name, email: admins.email, role: admins.role, accountStatus: admins.accountStatus, organisationId: adminOrganisationAssignments.organisationId })
+      .from(admins).innerJoin(adminOrganisationAssignments, eq(adminOrganisationAssignments.adminId, admins.id))
+      .where(eq(adminOrganisationAssignments.status, 'active')).orderBy(asc(admins.name)),
   ]);
   const orgs = superAdmin ? allOrgs : user.role === 'system_admin'
     ? allOrgs.filter((org) => assignments.some((item) => item.adminId === user.id && item.organisationId === org.id && item.status === 'active'))
@@ -123,6 +126,20 @@ export default async function OrganisationsPage() {
                 </ActionForm>)}
               </div>
               <p className="hint mt-2">Each account receives a single-use setup link. Assign Election Managers to individual elections below.</p>
+              <div className="mt-4 border-t border-slate-100 pt-3">
+                <h5 className="mb-2 text-sm font-semibold text-slate-800">Existing organisation accounts</h5>
+                {delegatedAccounts.filter((account) => account.organisationId === org.id && (account.role === 'election_manager' || account.role === 'assistant_election_manager')).length === 0
+                  ? <p className="hint">No Election Manager accounts have been created for this organisation yet.</p>
+                  : <ul className="divide-y divide-slate-100">
+                    {delegatedAccounts.filter((account) => account.organisationId === org.id && (account.role === 'election_manager' || account.role === 'assistant_election_manager')).map((account) => (
+                      <li key={account.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                        <div><p className="text-sm font-medium text-slate-800">{account.name}</p><p className="text-xs text-slate-500">{account.email} · {account.role === 'election_manager' ? 'Election Manager' : 'Assistant Election Manager'}</p><StatusBadge value={account.accountStatus} /></div>
+                        {account.accountStatus === 'invitation_pending' && <ActionForm action={resendAdminInvite.bind(null, account.id)} submitLabel="Resend setup link" submitClass="btn btn-secondary btn-sm"
+                          shareLink={{ title: 'Ballot Box administrator setup', message: 'Use this new one-time link to complete your Ballot Box administrator account setup. Any earlier unused setup link has been invalidated.' }} />}
+                      </li>
+                    ))}
+                  </ul>}
+              </div>
             </div>
           </article>
         ))}
