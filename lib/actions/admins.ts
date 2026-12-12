@@ -195,12 +195,16 @@ export async function resendAdminInvite(adminId: string, _p: ActionState, _fd: F
     }).from(adminOrganisationAssignments)
       .innerJoin(organisations, eq(organisations.id, adminOrganisationAssignments.organisationId))
       .where(and(eq(adminOrganisationAssignments.adminId, adminId), eq(adminOrganisationAssignments.status, 'active')));
+    let assignment = assignments[0];
     if (actor.role !== 'super_admin') {
       if (!['election_manager', 'assistant_election_manager'].includes(target.role)) throw new AppError('Only Super Admins can resend this invitation.');
-      const allowed = await Promise.all(assignments.map((item) => hasOrganisationPermission(actor, item.organisationId, 'organisation.accounts.manage')));
-      if (!allowed.some(Boolean)) throw new AppError('This account is outside your organisation scope.');
+      const allowed = await Promise.all(assignments.map(async (item) => ({
+        item,
+        allowed: await hasOrganisationPermission(actor, item.organisationId, 'organisation.accounts.manage'),
+      })));
+      assignment = allowed.find((entry) => entry.allowed)?.item;
+      if (!assignment) throw new AppError('This account is outside your organisation scope.');
     }
-    const assignment = assignments[0];
     const raw = await issuePasswordToken(adminId, 'invite');
     const link = resetLink(raw);
     let emailSent = false;
