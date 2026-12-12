@@ -7,8 +7,6 @@ import { AppError, getBool, getStr, run, type ActionState } from '@/lib/action-u
 import { logAudit } from '@/lib/audit';
 import { requireElectionAction, requireOrganisationAction, requireSuperAction } from '@/lib/authz';
 import { deleteBlobsByUrl } from '@/lib/blob';
-import { isOwnUpload } from '@/lib/upload-policy';
-import { imageDimensions } from '@/lib/image-dimensions';
 import { getDb, rowsOf } from '@/lib/db/client';
 import { getElection, getOptions, isUuid } from '@/lib/db/queries';
 import { adminOrganisationAssignments, admins, departments, electionAdmins, electionPersonnelEvents, elections, nominations, options, organisations, voters } from '@/lib/db/schema';
@@ -117,25 +115,6 @@ async function deleteBrandBlobsIfUnreferenced(urls: (string | null | undefined)[
   if (!references.length) await deleteBlobsByUrl(candidates);
 }
 
-async function validateBrandAsset(electionId: string, url: string | undefined, path: string | undefined, minWidth: number, minHeight: number) {
-  if (!url && !path) return null;
-  if (!url || !path || !isOwnUpload('branding', electionId, url, path)) {
-    throw new AppError('Please upload the image again; this file is not a valid election branding upload.');
-  }
-  const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
-  if (!response.ok) throw new AppError('Could not verify the uploaded image. Please upload it again.');
-  const type = response.headers.get('content-type')?.split(';')[0];
-  if (type !== 'image/jpeg' && type !== 'image/png') throw new AppError('Branding images must be JPEG or PNG.');
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (bytes.length > 2 * 1024 * 1024) throw new AppError('Branding images must be no larger than 2 MB.');
-  const size = imageDimensions(bytes);
-  if (!size || size.width < minWidth || size.height < minHeight) {
-    throw new AppError(`Image must be at least ${minWidth} × ${minHeight} pixels.`);
-  }
-  return { url, path };
-}
-
-
 async function resolvedOrganisationBranding(organisationId: string, departmentId: string | null) {
   const db = getDb();
   const [organisation] = await db.select().from(organisations).where(eq(organisations.id, organisationId)).limit(1);
@@ -183,13 +162,13 @@ async function resolvedOrganisationBranding(organisationId: string, departmentId
 
 export async function refreshElectionBranding(electionId: string, _p: ActionState, _fd: FormData) {
   return run(async () => {
-    const { election } = await requireElectionAction(electionId);
+    const { user, election } = await requireElectionAction(electionId);
     if (election.status !== 'draft') throw new AppError('Only draft elections can refresh their branding snapshot.');
     if (!election.organisationId) throw new AppError('This election has no organisation assigned.');
     await requireOrganisationAction(election.organisationId, 'organisation.branding.manage');
     const branding = await resolvedOrganisationBranding(election.organisationId, election.departmentId);
     await getDb().update(elections).set(branding).where(eq(elections.id, electionId));
-    await logAudit({ actor: (await requireElectionAction(electionId)).user.email, action: 'election.branding.refresh', electionId, organisationId: election.organisationId, targetType: 'election', targetId: electionId });
+    await logAudit({ actor: user.email, actorId: user.id, action: 'election.branding.refresh', electionId, organisationId: election.organisationId, targetType: 'election', targetId: electionId });
     refresh(electionId);
     return 'Draft election branding refreshed from the current organisation and department settings.';
   });
