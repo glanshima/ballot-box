@@ -174,3 +174,41 @@ export async function assignLegacyElection(_p: ActionState, fd: FormData) {
     return 'Election assigned to organisation.';
   });
 }
+
+
+/** System Admins may grant or revoke an Election Manager's organisation access, but cannot manage other System Admin roles. */
+export async function setDelegatedAccountOrganisationAccess(_p: ActionState, fd: FormData) {
+  return run(async () => {
+    const organisationId = getStr(fd, 'organisationId') ?? '';
+    const adminId = getStr(fd, 'adminId') ?? '';
+    const assigned = getStr(fd, 'assigned') === 'true';
+    if (!isUuid(organisationId) || !isUuid(adminId)) throw new AppError('Account or organisation not found.');
+    const actor = await requireOrganisationAction(organisationId, 'organisation.accounts.manage');
+    const db = getDb();
+    const [target] = await db.select({ id: admins.id, role: admins.role }).from(admins).where(eq(admins.id, adminId)).limit(1);
+    if (!target || (target.role !== 'election_manager' && target.role !== 'assistant_election_manager')) {
+      throw new AppError('Only Election Manager and Assistant Election Manager accounts can be managed here.');
+    }
+    if (assigned) {
+      await db.insert(adminOrganisationAssignments).values({
+        adminId, organisationId, status: 'active', assignedBy: actor.id, effectiveAt: new Date(), expiresAt: null,
+      }).onConflictDoUpdate({
+        target: [adminOrganisationAssignments.adminId, adminOrganisationAssignments.organisationId],
+        set: { status: 'active', assignedBy: actor.id, effectiveAt: new Date(), expiresAt: null },
+      });
+    } else {
+      await db.update(adminOrganisationAssignments).set({ status: 'revoked' }).where(and(
+        eq(adminOrganisationAssignments.adminId, adminId),
+        eq(adminOrganisationAssignments.organisationId, organisationId),
+      ));
+    }
+    await logAudit({
+      actor: actor.email, actorId: actor.id,
+      action: assigned ? 'organisation.delegated_account.assign' : 'organisation.delegated_account.revoke',
+      organisationId, targetType: 'admin', targetId: adminId, meta: { role: target.role },
+    });
+    revalidatePath('/admin/organisations');
+    revalidatePath('/admin/admins');
+    return assigned ? 'Account access restored for this organisation.' : 'Account access revoked for this organisation.';
+  });
+}
