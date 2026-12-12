@@ -148,8 +148,6 @@ export type DrainSummary = {
   budgetLeft: Record<Channel, number>;
 };
 
-type Claimed = OutboxRow & { e_title: string; e_closes: Date; e_channels: string[]; e_status: string };
-
 /**
  * Drain a small batch. Safe to call concurrently: rows are claimed with FOR UPDATE SKIP LOCKED.
  * Bulk mail may use `budget - reserve`; the reserve is kept for OTPs.
