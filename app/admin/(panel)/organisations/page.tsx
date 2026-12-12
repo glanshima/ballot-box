@@ -4,7 +4,7 @@ import { ActionForm } from '@/components/ActionForm';
 import { ImageUploader } from '@/components/ImageUploader';
 import { StatusBadge } from '@/components/StatusBadge';
 import { createElectionAccount, resendAdminInvite } from '@/lib/actions/admins';
-import { assignLegacyElection, createDepartment, createOrganisation, saveDepartmentBranding, saveOrganisationBranding, setDelegatedAccountOrganisationAccess, setSystemAdminOrganisation } from '@/lib/actions/organisations';
+import { assignLegacyElection, createDepartment, createOrganisation, renameDepartment, saveDepartmentBranding, saveOrganisationBranding, setDelegatedAccountOrganisationAccess, setSystemAdminOrganisation } from '@/lib/actions/organisations';
 import { isSuper, requireAdminPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
 import { adminOrganisationAssignments, admins, departments, elections, organisations } from '@/lib/db/schema';
@@ -84,7 +84,9 @@ export default async function OrganisationsPage() {
               <div className="mt-4 space-y-4">
                 {allDepartments.filter((department) => department.organisationId === org.id).map((department) => (
                   <div key={department.id} className="rounded-lg border border-slate-100 p-3">
-                    <h5 className="mb-3 font-medium text-slate-800">{department.name}</h5>
+                    <ActionForm action={renameDepartment.bind(null, department.id)} className="mb-3 flex flex-wrap items-end gap-2" submitLabel="Save name" submitClass="btn btn-secondary btn-sm">
+                      <div className="min-w-48 flex-1"><label className="label" htmlFor={`department-name-edit-${department.id}`}>Department name</label><input className="input" id={`department-name-edit-${department.id}`} name="name" required maxLength={120} defaultValue={department.name} /></div>
+                    </ActionForm>
                     <ActionForm action={saveDepartmentBranding.bind(null, department.id)} className="space-y-3" submitLabel="Save department logos">
                       <div className="grid gap-3 sm:grid-cols-2">
                         <div><label className="label" htmlFor={`dept-primary-mode-${department.id}`}>Primary logo</label><select className="input" id={`dept-primary-mode-${department.id}`} name="primaryLogoMode" defaultValue={department.primaryLogoMode}><option value="inherit">Use organisation logo</option><option value="custom">Use department logo</option><option value="hidden">Hide this logo</option></select></div>
