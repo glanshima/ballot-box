@@ -42,16 +42,13 @@ export function resolveOrganisationBranding(
     : department?.secondaryLogoMode === 'custom' ? department.secondaryLogoPath
     : organisation.secondaryLogoPath;
 
-  // The primary logo follows the organisation's configured primary position.
-  // The secondary logo is rendered only when the configured layout is "both".
+  // "left" and "right" select the primary and secondary logo positions respectively;
+  // "both" displays both. Department overrides stay attached to their own logo slot.
   const brandingLeftLogoUrl = organisation.brandingLogoLayout === 'right' ? null : primaryUrl;
   const brandingLeftLogoPath = brandingLeftLogoUrl ? primaryPath : null;
-  const brandingRightLogoUrl = organisation.brandingLogoLayout === 'right'
-    ? primaryUrl
-    : organisation.brandingLogoLayout === 'both' ? secondaryUrl : null;
-  const brandingRightLogoPath = brandingRightLogoUrl
-    ? organisation.brandingLogoLayout === 'right' ? primaryPath : secondaryPath
-    : null;
+  const brandingRightLogoUrl = organisation.brandingLogoLayout === 'left' ? null
+    : organisation.brandingLogoLayout === 'right' ? secondaryUrl : secondaryUrl;
+  const brandingRightLogoPath = brandingRightLogoUrl ? secondaryPath : null;
   const layout = brandingLeftLogoUrl && brandingRightLogoUrl ? 'both'
     : brandingRightLogoUrl ? 'right' : 'left';
 
