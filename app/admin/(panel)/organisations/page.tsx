@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { ActionForm } from '@/components/ActionForm';
 import { ImageUploader } from '@/components/ImageUploader';
 import { OrganisationTabs } from '@/components/OrganisationTabs';
+import { OrganisationCreateForm } from '@/components/OrganisationCreateForm';
 import { OrganisationDirectory } from '@/components/OrganisationDirectory';
 import { StatusBadge } from '@/components/StatusBadge';
 import { createElectionAccount, resendAdminInvite } from '@/lib/actions/admins';
@@ -44,14 +45,7 @@ export default async function OrganisationsPage() {
 
       {superAdmin && <section className="card max-w-2xl">
         <h2 className="mb-3 font-bold text-slate-900">Create an organisation</h2>
-        <form action="#" onSubmit={(event) => event.preventDefault()} className="hidden" aria-hidden="true" />
-        <ActionForm action={createOrganisation} className="flex flex-wrap items-end gap-3" submitLabel="Create organisation" resetOnSuccess>
-          <div className="min-w-64 flex-1">
-            <label className="label" htmlFor="organisation-name">Name</label>
-            <input className="input" id="organisation-name" name="name" required maxLength={120} />
-            <p className="hint mt-1">URL slug preview: <span id="organisation-slug-preview" className="font-medium text-slate-700">—</span></p>
-          </div>
-        </ActionForm>
+        <OrganisationCreateForm action={createOrganisation} />
         <p className="hint mt-2">The URL slug is generated from the name and must be unique. The preview is indicative; the server remains authoritative.</p>
       </section>}
 
