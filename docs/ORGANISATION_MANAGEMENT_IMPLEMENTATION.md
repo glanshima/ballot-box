@@ -23,7 +23,19 @@
    - The shared component makes the interaction available wherever ImageUploader is used.
    - The browse control remains available for touch devices and keyboard users.
 
-3. **Regression coverage**
+3. **Pending administrator email correction**
+   - The pending-invitation admin row now exposes a correction form.
+   - The server action only allows correction while the account remains `invitation_pending`, validates the address, checks duplicates, updates the address, issues a fresh one-time invitation token, attempts direct email delivery, and records an audit event.
+   - Issuing the replacement token invalidates earlier unused setup/reset links for that administrator.
+   - The correction form captures the corrected address for the Email share action; the user can copy/share the new link if delivery fails.
+   - This operation is not available after the invitation has been accepted.
+
+4. **Password validation policy**
+   - The agreed policy is minimum 6 characters, maximum 200, at least one letter, one digit, and one symbol, with no spaces.
+   - The shared Zod `passwordSchema` enforces the policy server-side; the reset form mirrors it with inline, application-controlled messages and password confirmation.
+   - Existing passwords are not changed; the policy applies when setting or resetting a password.
+
+5. **Regression coverage**
    - tests/email-branding.test.ts checks that the organisation name is positioned between two logos in the dual-logo letterhead and that a single-logo letterhead remains centred.
 
 ## Important findings and remaining work
@@ -51,4 +63,4 @@ This commit set does not claim that the complete organisation-management redesig
 
 ## Current verification status
 
-The code changes above were committed to development through GitHub. No local repository runtime was available in this session, so no build, lint, typecheck, automated test execution, browser upload test, or live email-provider test is claimed here.
+The code changes above were committed to development through GitHub. The password policy and pending-email correction are implemented in their server and UI paths, but have not been exercised against a running application. No local repository runtime was available in this session, so no build, lint, typecheck, automated test execution, browser upload test, or live email-provider test is claimed here.
