@@ -109,6 +109,7 @@ export async function renameDepartment(departmentId: string, _p: ActionState, fd
     const [department] = await db.select().from(departments).where(eq(departments.id, departmentId)).limit(1);
     if (!department) throw new AppError('Department not found.');
     const actor = await requireOrganisationAction(department.organisationId, 'organisation.branding.manage');
+    if (department.archivedAt) throw new AppError('Archived departments are read-only. Restore the department before changing its name.');
     const name = (getStr(fd, 'name') ?? '').trim();
     if (!name || name.length > 120) throw new AppError('Enter a department name up to 120 characters.');
     const slug = slugify(name);
@@ -130,6 +131,7 @@ export async function saveDepartmentBranding(departmentId: string, _p: ActionSta
     const [department] = await db.select().from(departments).where(eq(departments.id, departmentId)).limit(1);
     if (!department) throw new AppError('Department not found.');
     const actor = await requireOrganisationAction(department.organisationId, 'organisation.branding.manage');
+    if (department.archivedAt) throw new AppError('Archived departments are read-only. Restore the department before changing its branding.');
     const primaryMode = getStr(fd, 'primaryLogoMode') ?? 'inherit';
     const secondaryMode = getStr(fd, 'secondaryLogoMode') ?? 'inherit';
     if (!['inherit','custom','hidden'].includes(primaryMode) || !['inherit','custom','hidden'].includes(secondaryMode)) throw new AppError('Choose valid logo inheritance settings.');
