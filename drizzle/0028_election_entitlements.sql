@@ -1,0 +1,82 @@
+-- Payment and election entitlement foundation.
+-- Existing elections are classified as real; no existing election lifecycle state is changed.
+ALTER TABLE elections
+  ADD COLUMN election_kind text NOT NULL DEFAULT 'real';
+ALTER TABLE elections
+  ADD CONSTRAINT elections_election_kind_check CHECK (election_kind IN ('real', 'demo'));
+
+CREATE TABLE election_orders (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  organisation_id uuid NOT NULL REFERENCES organisations(id) ON DELETE RESTRICT,
+  product_description text NOT NULL DEFAULT 'One real-election entitlement',
+  amount_minor integer NOT NULL CHECK (amount_minor > 0),
+  currency text NOT NULL CHECK (length(currency) = 3 AND currency = upper(currency)),
+  payment_method text NOT NULL CHECK (payment_method IN ('paystack', 'bank_transfer', 'cash')),
+  status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid', 'failed', 'cancelled', 'refunded')),
+  created_by_admin_id uuid NOT NULL REFERENCES admins(id) ON DELETE RESTRICT,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX election_orders_org_created_idx ON election_orders (organisation_id, created_at);
+
+CREATE TABLE payment_transactions (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  order_id uuid NOT NULL REFERENCES election_orders(id) ON DELETE RESTRICT,
+  provider text NOT NULL CHECK (provider IN ('paystack', 'bank_transfer', 'cash')),
+  provider_reference text NOT NULL,
+  amount_minor integer NOT NULL CHECK (amount_minor > 0),
+  currency text NOT NULL CHECK (length(currency) = 3 AND currency = upper(currency)),
+  status text NOT NULL DEFAULT 'awaiting_payment' CHECK (status IN ('awaiting_payment', 'awaiting_verification', 'confirmed', 'rejected', 'refunded', 'partially_refunded')),
+  verification_metadata jsonb NOT NULL DEFAULT '{}'::jsonb,
+  submitted_by_admin_id uuid REFERENCES admins(id) ON DELETE SET NULL,
+  verified_by_admin_id uuid REFERENCES admins(id) ON DELETE SET NULL,
+  verified_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX payment_transactions_provider_reference_uq ON payment_transactions (provider, provider_reference);
+CREATE INDEX payment_transactions_order_idx ON payment_transactions (order_id, created_at);
+
+CREATE TABLE election_entitlements (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  organisation_id uuid NOT NULL REFERENCES organisations(id) ON DELETE RESTRICT,
+  source text NOT NULL CHECK (source IN ('purchase', 'demo', 'promotion', 'manual_grant')),
+  order_id uuid REFERENCES election_orders(id) ON DELETE RESTRICT,
+  status text NOT NULL DEFAULT 'pending_payment' CHECK (status IN ('pending_payment', 'available', 'reserved', 'consumed', 'released', 'refunded')),
+  issued_at timestamptz NOT NULL DEFAULT now(),
+  expires_at timestamptz,
+  issued_by_admin_id uuid REFERENCES admins(id) ON DELETE SET NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT election_entitlements_source_order_check CHECK (
+    (source = 'purchase' AND order_id IS NOT NULL) OR (source <> 'purchase' AND order_id IS NULL)
+  )
+);
+CREATE UNIQUE INDEX election_entitlements_order_uq ON election_entitlements (order_id);
+CREATE UNIQUE INDEX election_entitlements_one_demo_per_org_uq ON election_entitlements (organisation_id) WHERE source = 'demo';
+CREATE INDEX election_entitlements_org_status_idx ON election_entitlements (organisation_id, status);
+
+CREATE TABLE election_entitlement_assignments (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  entitlement_id uuid NOT NULL REFERENCES election_entitlements(id) ON DELETE RESTRICT,
+  organisation_id uuid NOT NULL REFERENCES organisations(id) ON DELETE RESTRICT,
+  election_id uuid NOT NULL REFERENCES elections(id) ON DELETE RESTRICT,
+  status text NOT NULL DEFAULT 'reserved' CHECK (status IN ('reserved', 'consumed', 'released')),
+  reserved_at timestamptz NOT NULL DEFAULT now(),
+  consumed_at timestamptz,
+  released_at timestamptz,
+  release_reason text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX election_entitlement_assignments_election_uq ON election_entitlement_assignments (election_id);
+CREATE UNIQUE INDEX election_entitlement_assignments_active_entitlement_uq ON election_entitlement_assignments (entitlement_id) WHERE status IN ('reserved', 'consumed');
+CREATE INDEX election_entitlement_assignments_org_status_idx ON election_entitlement_assignments (organisation_id, status);
+
+-- Only real elections hold the organisation's active election-cycle slot.
+CREATE UNIQUE INDEX election_one_active_real_cycle_per_org_uq
+  ON elections (organisation_id)
+  WHERE election_kind = 'real' AND status IN ('draft', 'open', 'closed') AND organisation_id IS NOT NULL;
+
+-- Assignment/election ownership must agree. Enforced by application transactions until
+-- composite tenant keys are introduced in the existing schema.
