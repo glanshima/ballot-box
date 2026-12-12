@@ -145,15 +145,19 @@ async function resolvedOrganisationBranding(organisationId: string, departmentId
     : [null];
   if (departmentId && !department) throw new AppError('Department does not belong to this organisation.');
   const primary = department?.primaryLogoMode === 'hidden' ? null
-    : department?.primaryLogoMode === 'custom' ? department.primaryLogoUrl : organisation.logoUrl;
+    : department?.primaryLogoMode === 'custom' ? department.primaryLogoUrl
+    : organisation.brandingLogoLayout === 'right' ? null : organisation.logoUrl;
   const primaryPath = department?.primaryLogoMode === 'hidden' ? null
-    : department?.primaryLogoMode === 'custom' ? department.primaryLogoPath : organisation.logoPath;
+    : department?.primaryLogoMode === 'custom' ? department.primaryLogoPath
+    : organisation.brandingLogoLayout === 'right' ? null : organisation.logoPath;
   const secondary = department?.secondaryLogoMode === 'hidden' ? null
-    : department?.secondaryLogoMode === 'custom' ? department.secondaryLogoUrl : organisation.secondaryLogoUrl;
+    : department?.secondaryLogoMode === 'custom' ? department.secondaryLogoUrl
+    : organisation.brandingLogoLayout === 'left' ? null : organisation.secondaryLogoUrl;
   const secondaryPath = department?.secondaryLogoMode === 'hidden' ? null
-    : department?.secondaryLogoMode === 'custom' ? department.secondaryLogoPath : organisation.secondaryLogoPath;
-  const showPrimary = organisation.brandingLogoLayout !== 'right' && !!primary;
-  const showSecondary = organisation.brandingLogoLayout !== 'left' && !!secondary;
+    : department?.secondaryLogoMode === 'custom' ? department.secondaryLogoPath
+    : organisation.brandingLogoLayout === 'left' ? null : organisation.secondaryLogoPath;
+  const showPrimary = !!primary;
+  const showSecondary = !!secondary;
   const left = showPrimary ? primary : null;
   const leftPath = showPrimary ? primaryPath : null;
   const right = showSecondary ? secondary : null;
@@ -191,13 +195,11 @@ export async function refreshElectionBranding(electionId: string, _p: ActionStat
   });
 }
 
-/** Election managers can update report and nomination-form branding at any stage. */
 /** Super admin only. */
 export async function createElection(_p: ActionState, fd: FormData) {
   return run(async () => {
     const organisationId = getStr(fd, 'organisationId') ?? '';
     if (!isUuid(organisationId)) throw new AppError('Choose an organisation for this election.');
-    const db = getDb();
     const db = getDb();
     const [organisation] = await db.select({ id: organisations.id }).from(organisations).where(eq(organisations.id, organisationId)).limit(1);
     if (!organisation) throw new AppError('Choose a valid organisation.');
