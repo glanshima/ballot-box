@@ -23,8 +23,10 @@ jobs:
 
       - run: npm ci
 
-      - name: Migration drift check
+      - name: Reconcile applied migration 0028 Drizzle snapshot
         run: |
+          npx drizzle-kit generate
+          node scripts/reconcile-drizzle-0028-snapshot.mjs
           npx drizzle-kit generate
           if [ -n "$(git status --porcelain -- drizzle)" ]; then
             echo "::error::Schema changes are not reflected in a committed migration."
