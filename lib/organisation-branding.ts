@@ -46,8 +46,7 @@ export function resolveOrganisationBranding(
   // "both" displays both. Department overrides stay attached to their own logo slot.
   const brandingLeftLogoUrl = organisation.brandingLogoLayout === 'right' ? null : primaryUrl;
   const brandingLeftLogoPath = brandingLeftLogoUrl ? primaryPath : null;
-  const brandingRightLogoUrl = organisation.brandingLogoLayout === 'left' ? null
-    : organisation.brandingLogoLayout === 'right' ? secondaryUrl : secondaryUrl;
+  const brandingRightLogoUrl = organisation.brandingLogoLayout === 'left' ? null : secondaryUrl;
   const brandingRightLogoPath = brandingRightLogoUrl ? secondaryPath : null;
   const layout = brandingLeftLogoUrl && brandingRightLogoUrl ? 'both'
     : brandingRightLogoUrl ? 'right' : 'left';
