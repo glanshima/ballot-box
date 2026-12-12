@@ -6,7 +6,7 @@ import { OrganisationTabs } from '@/components/OrganisationTabs';
 import { OrganisationCreateForm } from '@/components/OrganisationCreateForm';
 import { OrganisationDirectory } from '@/components/OrganisationDirectory';
 import { StatusBadge } from '@/components/StatusBadge';
-import { createElectionAccount, resendAdminInvite } from '@/lib/actions/admins';
+import { createElectionAccount, resendAdminInvite, updatePendingAdminEmail } from '@/lib/actions/admins';
 import { assignLegacyElectionsBulk, createDepartment, createOrganisation, renameDepartment, saveDepartmentBranding, saveOrganisationBranding, setDelegatedAccountOrganisationAccess, setOrganisationStatus, setSystemAdminOrganisation } from '@/lib/actions/organisations';
 import { isSuper, requireAdminPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
@@ -20,12 +20,12 @@ export default async function OrganisationsPage() {
   const db = getDb();
   const [allOrgs, systemAdmins, assignments, unassignedElections, allDepartments, delegatedAccounts] = await Promise.all([
     db.select().from(organisations).orderBy(asc(organisations.name)),
-    db.select({ id: admins.id, name: admins.name, email: admins.email, status: admins.accountStatus }).from(admins).where(eq(admins.role, 'system_admin')).orderBy(asc(admins.name)),
+    db.select({ id: admins.id, name: admins.name, status: admins.accountStatus }).from(admins).where(eq(admins.role, 'system_admin')).orderBy(asc(admins.name)),
     db.select({ adminId: adminOrganisationAssignments.adminId, organisationId: adminOrganisationAssignments.organisationId, status: adminOrganisationAssignments.status })
       .from(adminOrganisationAssignments),
     db.select({ id: elections.id, title: elections.title }).from(elections).where(isNull(elections.organisationId)).orderBy(asc(elections.title)),
     db.select().from(departments).orderBy(asc(departments.name)),
-    db.select({ id: admins.id, name: admins.name, email: admins.email, role: admins.role, accountStatus: admins.accountStatus, organisationId: adminOrganisationAssignments.organisationId })
+    db.select({ id: admins.id, name: admins.name, role: admins.role, accountStatus: admins.accountStatus, organisationId: adminOrganisationAssignments.organisationId })
       .from(admins).innerJoin(adminOrganisationAssignments, eq(adminOrganisationAssignments.adminId, admins.id))
       .orderBy(asc(admins.name)),
   ]);
@@ -135,8 +135,21 @@ export default async function OrganisationsPage() {
                           <ActionForm action={setDelegatedAccountOrganisationAccess} submitLabel={assigned.has(`${account.id}:${org.id}`) ? 'Revoke organisation access' : 'Restore organisation access'} submitClass={assigned.has(`${account.id}:${org.id}`) ? 'btn btn-secondary btn-sm' : 'btn btn-primary btn-sm'}>
                             <input type="hidden" name="adminId" value={account.id} /><input type="hidden" name="organisationId" value={org.id} /><input type="hidden" name="assigned" value={String(!assigned.has(`${account.id}:${org.id}`))} />
                           </ActionForm>
-                          {account.accountStatus === 'invitation_pending' && assigned.has(`${account.id}:${org.id}`) && <ActionForm action={resendAdminInvite.bind(null, account.id)} submitLabel="Resend setup link" submitClass="btn btn-secondary btn-sm"
-                            shareLink={{ title: 'Ballot Box administrator setup', message: 'Use this new one-time link to complete your Ballot Box administrator account setup. Any earlier unused setup link has been invalidated.' }} />}
+                          {account.accountStatus === 'invitation_pending' && assigned.has(`${account.id}:${org.id}`) && <>
+                            <details className="rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2">
+                              <summary className="cursor-pointer text-xs font-semibold text-indigo-700">Correct invitation email</summary>
+                              <ActionForm action={updatePendingAdminEmail.bind(null, account.id)} className="mt-2 flex flex-wrap items-end gap-2"
+                                submitLabel="Update email & send new link" submitClass="btn btn-primary btn-sm"
+                                shareLink={{ title: 'Ballot Box administrator setup', message: 'Use this new one-time link to complete your Ballot Box administrator account setup. Any earlier unused setup link has been invalidated.', emailField: 'email' }}>
+                                <div className="min-w-48 flex-1">
+                                  <label className="label" htmlFor={`org-pending-email-${account.id}`}>Correct email address</label>
+                                  <input className="input" id={`org-pending-email-${account.id}`} name="email" type="email" required maxLength={254} />
+                                </div>
+                              </ActionForm>
+                            </details>
+                            <ActionForm action={resendAdminInvite.bind(null, account.id)} submitLabel="Resend setup link" submitClass="btn btn-secondary btn-sm"
+                              shareLink={{ title: 'Ballot Box administrator setup', message: 'Use this new one-time link to complete your Ballot Box administrator account setup. Any earlier unused setup link has been invalidated.' }} />
+                          </>}
                         </div>
                       </li>
                     ))}
