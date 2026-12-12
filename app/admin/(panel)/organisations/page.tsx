@@ -99,7 +99,8 @@ export default async function OrganisationsPage() {
                 ))}
                 {allDepartments.every((department) => department.organisationId !== org.id) && <p className="hint">No departments created yet.</p>}
               </div>
-            </div>} access={<div>
+            </div>} access={<>
+            <div>
               <h4 className="mb-2 text-sm font-semibold text-slate-800">System Admin access</h4>
               {superAdmin && (systemAdmins.length === 0 ? <p className="text-sm text-slate-600">Create a System Admin on the Admins page first.</p> : (
                 <ul className="divide-y divide-slate-100">
@@ -156,7 +157,8 @@ export default async function OrganisationsPage() {
                     ))}
                   </ul>}
               </div>
-            </div>} lifecycle={<div className="rounded-xl border border-slate-200 p-4">
+            </div>
+            </>} lifecycle={<div className="rounded-xl border border-slate-200 p-4">
               <h4 className="font-semibold text-slate-800">Organisation status</h4>
               <div className="mt-3 flex flex-wrap items-center gap-2"><StatusBadge value={org.status} /><span className="text-xs text-slate-500">Organisation ID: {org.id}</span></div>
               <p className="mt-3 text-sm text-slate-600">Suspending or deactivating an organisation blocks its assigned administrators from accessing its elections. Reactivate it to restore access. Existing elections and historical records are retained.</p>
