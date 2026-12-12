@@ -70,9 +70,9 @@ export default async function OrganisationsPage() {
                   <div><label className="label" htmlFor={`org-layout-${org.id}`}>Logo layout</label><select className="input" id={`org-layout-${org.id}`} name="brandingLogoLayout" defaultValue={org.brandingLogoLayout}><option value="left">Primary logo</option><option value="right">Secondary logo</option><option value="both">Both logos</option></select></div>
                 </div>
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <ImageUploader kind="branding" organisationId={org.id} label="Organisation banner" hint="JPEG/PNG, minimum 1600 × 400 px." urlName="bannerUrl" pathName="bannerPath" initialUrl={org.brandingBannerUrl} initialPath={org.brandingBannerPath} />
-                  <ImageUploader kind="branding" organisationId={org.id} label="Primary logo" hint="JPEG/PNG, minimum 120 × 60 px." urlName="primaryLogoUrl" pathName="primaryLogoPath" initialUrl={org.logoUrl} initialPath={org.logoPath} previewFit="contain" />
-                  <ImageUploader kind="branding" organisationId={org.id} label="Secondary logo" hint="JPEG/PNG, minimum 120 × 60 px." urlName="secondaryLogoUrl" pathName="secondaryLogoPath" initialUrl={org.secondaryLogoUrl} initialPath={org.secondaryLogoPath} previewFit="contain" />
+                  <ImageUploader kind="branding" organisationId={org.id} label="Organisation banner" hint="JPEG/PNG, minimum 1600 × 400 px." urlName="bannerUrl" pathName="bannerPath" clearName="clearBanner" initialUrl={org.brandingBannerUrl} initialPath={org.brandingBannerPath} />
+                  <ImageUploader kind="branding" organisationId={org.id} label="Primary logo" hint="JPEG/PNG, minimum 120 × 60 px." urlName="primaryLogoUrl" pathName="primaryLogoPath" clearName="clearPrimary" initialUrl={org.logoUrl} initialPath={org.logoPath} previewFit="contain" />
+                  <ImageUploader kind="branding" organisationId={org.id} label="Secondary logo" hint="JPEG/PNG, minimum 120 × 60 px." urlName="secondaryLogoUrl" pathName="secondaryLogoPath" clearName="clearSecondary" initialUrl={org.secondaryLogoUrl} initialPath={org.secondaryLogoPath} previewFit="contain" />
                 </div>
               </ActionForm>
             </div>
@@ -91,8 +91,8 @@ export default async function OrganisationsPage() {
                         <div><label className="label" htmlFor={`dept-secondary-mode-${department.id}`}>Secondary logo</label><select className="input" id={`dept-secondary-mode-${department.id}`} name="secondaryLogoMode" defaultValue={department.secondaryLogoMode}><option value="inherit">Use organisation logo</option><option value="custom">Use department logo</option><option value="hidden">Hide this logo</option></select></div>
                       </div>
                       <div className="grid gap-4 sm:grid-cols-2">
-                        <ImageUploader kind="branding" departmentId={department.id} organisationId={org.id} label="Department primary logo" urlName="primaryLogoUrl" pathName="primaryLogoPath" initialUrl={department.primaryLogoUrl} initialPath={department.primaryLogoPath} previewFit="contain" />
-                        <ImageUploader kind="branding" departmentId={department.id} organisationId={org.id} label="Department secondary logo" urlName="secondaryLogoUrl" pathName="secondaryLogoPath" initialUrl={department.secondaryLogoUrl} initialPath={department.secondaryLogoPath} previewFit="contain" />
+                        <ImageUploader kind="branding" departmentId={department.id} organisationId={org.id} label="Department primary logo" urlName="primaryLogoUrl" pathName="primaryLogoPath" clearName="clearPrimary" initialUrl={department.primaryLogoUrl} initialPath={department.primaryLogoPath} previewFit="contain" />
+                        <ImageUploader kind="branding" departmentId={department.id} organisationId={org.id} label="Department secondary logo" urlName="secondaryLogoUrl" pathName="secondaryLogoPath" clearName="clearSecondary" initialUrl={department.secondaryLogoUrl} initialPath={department.secondaryLogoPath} previewFit="contain" />
                       </div>
                     </ActionForm>
                   </div>
