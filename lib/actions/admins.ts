@@ -87,6 +87,7 @@ export async function createAdmin(_p: ActionState, fd: FormData) {
       // Account creation remains successful; the creator still receives a safe copy/share fallback link.
     }
     await logAudit({ actor: user.email, action: 'admin.invite', organisationId, targetType: 'admin', targetId: adminId, meta: { adminId, emailSent } });
+    await logAudit({ actor: user.email, actorId: user.id, action: 'organisation.admin.assign', organisationId, targetType: 'admin', targetId: adminId, meta: { role: 'system_admin', source: 'invitation' } });
     revalidatePath('/admin/admins');
     revalidatePath('/admin/organisations');
     return { message: emailSent
@@ -137,6 +138,7 @@ export async function createElectionAccount(organisationId: string, role: 'elect
       // Keep the newly provisioned account and expose a copy/share fallback to its creator.
     }
     await logAudit({ actor: user.email, actorId: user.id, action: 'admin.invite', organisationId, targetType: 'admin', targetId: created.id, meta: { role, emailSent } });
+    await logAudit({ actor: user.email, actorId: user.id, action: 'organisation.delegated_account.assign', organisationId, targetType: 'admin', targetId: created.id, meta: { role, source: 'invitation' } });
     return { message: emailSent
       ? `${roleLabel} created. The setup link was emailed directly to ${v.email}. You can also copy or share it below. The link expires in 30 minutes.`
       : `${roleLabel} created, but the setup email could not be delivered. Copy or share the one-time link below (valid for 30 minutes).`, link };
