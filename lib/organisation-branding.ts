@@ -29,23 +29,25 @@ export function resolveOrganisationBranding(
   department: DepartmentBrandingSource | null,
   departmentId: string | null,
 ) {
-  const primary = department?.primaryLogoMode === 'hidden' ? null
+  const primaryUrl = department?.primaryLogoMode === 'hidden' ? null
     : department?.primaryLogoMode === 'custom' ? department.primaryLogoUrl
-    : organisation.brandingLogoLayout === 'right' ? null : organisation.logoUrl;
+    : organisation.logoUrl;
   const primaryPath = department?.primaryLogoMode === 'hidden' ? null
     : department?.primaryLogoMode === 'custom' ? department.primaryLogoPath
-    : organisation.brandingLogoLayout === 'right' ? null : organisation.logoPath;
-  const secondary = department?.secondaryLogoMode === 'hidden' ? null
+    : organisation.logoPath;
+  const secondaryUrl = department?.secondaryLogoMode === 'hidden' ? null
     : department?.secondaryLogoMode === 'custom' ? department.secondaryLogoUrl
-    : organisation.brandingLogoLayout === 'left' ? null : organisation.secondaryLogoUrl;
+    : organisation.secondaryLogoUrl;
   const secondaryPath = department?.secondaryLogoMode === 'hidden' ? null
     : department?.secondaryLogoMode === 'custom' ? department.secondaryLogoPath
-    : organisation.brandingLogoLayout === 'left' ? null : organisation.secondaryLogoPath;
+    : organisation.secondaryLogoPath;
 
-  const brandingLeftLogoUrl = primary || null;
-  const brandingLeftLogoPath = primary ? primaryPath : null;
-  const brandingRightLogoUrl = secondary || null;
-  const brandingRightLogoPath = secondary ? secondaryPath : null;
+  // Preserve the organisation's configured slot placement. Department modes
+  // replace or hide the corresponding logical logo; they do not change layout.
+  const brandingLeftLogoUrl = organisation.brandingLogoLayout === 'right' ? null : primaryUrl;
+  const brandingLeftLogoPath = brandingLeftLogoUrl ? primaryPath : null;
+  const brandingRightLogoUrl = organisation.brandingLogoLayout === 'left' ? null : secondaryUrl;
+  const brandingRightLogoPath = brandingRightLogoUrl ? secondaryPath : null;
   const layout = brandingLeftLogoUrl && brandingRightLogoUrl ? 'both'
     : brandingRightLogoUrl ? 'right' : 'left';
 
