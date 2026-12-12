@@ -51,7 +51,7 @@ export async function POST(request: Request) {
             targetOrganisationId = department?.organisationId;
             if (organisationId && targetOrganisationId !== organisationId) throw new Error('Invalid department');
           }
-          if (!targetOrganisationId || !(await hasOrganisationPermission(user, targetOrganisationId, 'organisation.elections.create'))) throw new Error('Unauthorised');
+          if (!targetOrganisationId || !(await hasOrganisationPermission(user, targetOrganisationId, 'organisation.branding.manage'))) throw new Error('Unauthorised');
         } else {
           if (!electionId) throw new Error('Invalid election');
           const election = await getElection(electionId);
