@@ -28,17 +28,16 @@ function safeWebUrl(value: string | null | undefined): string | null {
   }
 }
 
-function logoImage(url: string, alt: string): string {
+function logoImage(url: string, alt: string, maxWidth = 96, maxHeight = 76): string {
   const safeUrl = safeWebUrl(url);
   if (!safeUrl) return '';
-  return `<img src="${esc(safeUrl)}" alt="${esc(alt)}" width="112" style="display:block;width:auto;height:auto;max-width:112px;max-height:76px;margin:0 auto;border:0;outline:none;text-decoration:none;" />`;
+  return `<img src="${esc(safeUrl)}" alt="${esc(alt)}" width="${maxWidth}" style="display:block;width:auto;height:auto;max-width:${maxWidth}px;max-height:${maxHeight}px;margin:0 auto;border:0;outline:none;text-decoration:none;" />`;
 }
 
 function contactLine(branding: ElectionEmailBranding): string {
   const items: string[] = [];
   if (branding.brandingOrgPhone) {
-    const phone = branding.brandingOrgPhone.trim();
-    items.push(`<span>${esc(phone)}</span>`);
+    items.push(`<span>${esc(branding.brandingOrgPhone.trim())}</span>`);
   }
   if (branding.brandingOrgEmail) {
     const email = branding.brandingOrgEmail.trim();
@@ -57,10 +56,18 @@ function organisationDetails(branding: ElectionEmailBranding): string {
   const address = branding.brandingOrgAddress?.trim();
   return [
     address
-      ? `<div style="font:13px/1.5 Arial,sans-serif;color:#64748b;text-align:center;white-space:pre-line;margin-top:3px;">${esc(address)}</div>`
+      ? `<div style="font:13px/1.5 Arial,sans-serif;color:#64748b;text-align:center;white-space:pre-line;overflow-wrap:anywhere;margin-top:3px;">${esc(address)}</div>`
       : '',
     contactLine(branding),
   ].join('');
+}
+
+function organisationIdentity(branding: ElectionEmailBranding): string {
+  const name = branding.brandingOrgName?.trim();
+  const title = name
+    ? `<div style="font:bold 18px/1.3 Arial,sans-serif;color:#172554;text-align:center;margin:0 0 3px;overflow-wrap:anywhere;">${esc(name)}</div>`
+    : '';
+  return `${title}${organisationDetails(branding)}`;
 }
 
 /**
@@ -80,43 +87,41 @@ export function renderElectionEmailBranding(branding: ElectionEmailBranding): st
     </td></tr>`;
   }
 
-  const name = branding.brandingOrgName?.trim();
-  const identity = name
-    ? `<div style="font:bold 20px/1.3 Arial,sans-serif;color:#172554;text-align:center;margin:0 0 3px;word-break:break-word;">${esc(name)}</div>`
-    : '';
-  const details = organisationDetails(branding);
+  const name = branding.brandingOrgName?.trim() || 'Organization';
+  const leftUrl = safeWebUrl(branding.brandingLeftLogoUrl);
+  const rightUrl = safeWebUrl(branding.brandingRightLogoUrl);
+  const identity = organisationIdentity(branding);
 
-  if (mode === 'letterhead') {
-    // Letterhead always uses one centered logo above a centered organisation identity.
-    const centeredLogo = safeWebUrl(branding.brandingLeftLogoUrl) || safeWebUrl(branding.brandingRightLogoUrl);
-    const logo = centeredLogo ? logoImage(centeredLogo, `${name || 'Organization'} logo`) : '';
+  // The two-logo letterhead keeps the organisation identity in the centre column.
+  // Fixed, conservative logo columns and a fluid centre column work in common email clients.
+  if (mode === 'letterhead' || (mode === 'logos' && branding.brandingLogoLayout === 'both' && leftUrl && rightUrl)) {
+    if (leftUrl && rightUrl) {
+      return `<tr><td align="center" style="padding:0 0 18px;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;table-layout:fixed;">
+          <tr>
+            <td width="20%" align="center" valign="middle" style="width:20%;padding:4px 2px;">${logoImage(leftUrl, `${name} primary logo`, 88, 72)}</td>
+            <td width="60%" align="center" valign="middle" style="width:60%;padding:4px 6px;text-align:center;overflow-wrap:anywhere;">${identity}</td>
+            <td width="20%" align="center" valign="middle" style="width:20%;padding:4px 2px;">${logoImage(rightUrl, `${name} secondary logo`, 88, 72)}</td>
+          </tr>
+        </table>
+        <div style="height:0;border-top:2px solid #4338ca;margin-top:16px;"></div>
+      </td></tr>`;
+    }
+
+    const singleLogo = leftUrl || rightUrl;
     return `<tr><td align="center" style="padding:0 0 18px;text-align:center;">
-      ${logo ? `<div style="margin:0 auto 12px;">${logo}</div>` : ''}
+      ${singleLogo ? `<div style="margin:0 auto 10px;">${logoImage(singleLogo, `${name} logo`, 112, 76)}</div>` : ''}
       ${identity}
-      ${details}
       <div style="height:0;border-top:2px solid #4338ca;margin-top:16px;"></div>
     </td></tr>`;
   }
 
-  // "logos" mode respects the chosen position exactly; it never substitutes an unselected logo.
   const layout = branding.brandingLogoLayout ?? 'left';
-  const selected = layout === 'both'
-    ? [branding.brandingLeftLogoUrl, branding.brandingRightLogoUrl]
-    : layout === 'right'
-      ? [branding.brandingRightLogoUrl]
-      : [branding.brandingLeftLogoUrl];
-  const logos = selected.filter((url): url is string => !!url).map((url, index) =>
-    logoImage(url, `${name || 'Organization'} logo ${index + 1}`),
-  ).filter(Boolean);
-  const logoMarkup = logos.length > 1
-    ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td width="50%" align="left" valign="middle">${logos[0]}</td><td width="50%" align="right" valign="middle">${logos[1]}</td></tr></table>`
-    : logos.length === 1
-      ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td align="center" valign="middle">${logos[0]}</td></tr></table>`
-      : '';
+  const selected = layout === 'right' ? [rightUrl] : [leftUrl];
+  const logo = selected[0] ? logoImage(selected[0], `${name} logo`, 112, 76) : '';
   return `<tr><td align="center" style="padding:0 0 18px;text-align:center;">
-    ${logoMarkup}
+    ${logo ? `<div style="margin:0 auto 10px;">${logo}</div>` : ''}
     ${identity}
-    ${details}
     <div style="height:0;border-top:2px solid #4338ca;margin-top:16px;"></div>
   </td></tr>`;
 }
