@@ -67,7 +67,7 @@ if (addedColumn && !/ADD COLUMN election_kind/.test(migrationSql)) {
 if (addedCheck && !migrationSql.includes('elections_election_kind_check')) {
   throw new Error('Generated election_kind check is not present in migration 0028.');
 }
-if (/\\b(DROP TABLE|DROP COLUMN|TRUNCATE|DELETE FROM)\\b/i.test(generatedSql)) {
+if (/\b(DROP TABLE|DROP COLUMN|TRUNCATE|DELETE FROM)\b/i.test(generatedSql)) {
   throw new Error('Generated migration contains destructive SQL; refusing snapshot reconciliation.');
 }
 if (createdTables.length !== 4 || createdIndexes.length !== 9 || !addedColumn || !addedCheck) {
@@ -75,7 +75,7 @@ if (createdTables.length !== 4 || createdIndexes.length !== 9 || !addedColumn ||
 }
 
 journal.entries = journal.entries.filter((entry) => entry.idx <= 28);
-await writeFile(journalPath, JSON.stringify(journal, null, 2) + '\\n');
+await writeFile(journalPath, JSON.stringify(journal, null, 2) + '\n');
 await rename(generatedSnapshotPath, targetSnapshotPath);
 await unlink(generatedSqlPath);
 
