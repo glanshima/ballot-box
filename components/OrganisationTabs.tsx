@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 
 type Props = {
   identity: ReactNode;
@@ -18,6 +18,7 @@ const tabs = [
 
 export function OrganisationTabs({ identity, departments, access, lifecycle }: Props) {
   const [active, setActive] = useState<(typeof tabs)[number]['id']>('identity');
+  const instanceId = useId();
   const panels = { identity, departments, access, lifecycle };
 
   return (
@@ -28,9 +29,9 @@ export function OrganisationTabs({ identity, departments, access, lifecycle }: P
             key={tab.id}
             type="button"
             role="tab"
-            id={`organisation-tab-${tab.id}`}
+            id={`${instanceId}-tab-${tab.id}`}
             aria-selected={active === tab.id}
-            aria-controls={`organisation-panel-${tab.id}`}
+            aria-controls={`${instanceId}-panel-${tab.id}`}
             onClick={() => setActive(tab.id)}
             className={`min-h-10 rounded-lg border px-3 py-2 text-left text-xs font-semibold transition sm:text-sm ${active === tab.id ? 'border-indigo-300 bg-indigo-50 text-indigo-800' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'}`}
           >
@@ -42,8 +43,8 @@ export function OrganisationTabs({ identity, departments, access, lifecycle }: P
         <section
           key={tab.id}
           role="tabpanel"
-          id={`organisation-panel-${tab.id}`}
-          aria-labelledby={`organisation-tab-${tab.id}`}
+          id={`${instanceId}-panel-${tab.id}`}
+          aria-labelledby={`${instanceId}-tab-${tab.id}`}
           hidden={active !== tab.id}
           className="min-w-0 space-y-4"
         >
