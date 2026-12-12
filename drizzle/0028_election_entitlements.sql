@@ -76,7 +76,7 @@ CREATE UNIQUE INDEX election_entitlement_assignments_active_entitlement_uq ON el
 CREATE INDEX election_entitlement_assignments_org_status_idx ON election_entitlement_assignments (organisation_id, status);
 
 -- Only real elections hold the organisation's active election-cycle slot.
-DO $
+DO $$
 BEGIN
   IF EXISTS (
     SELECT organisation_id FROM elections
@@ -86,7 +86,7 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'Migration 0028 blocked: at least one organisation already has multiple active real elections. Resolve the duplicate active cycles before retrying.';
   END IF;
-END $;
+END $$;
 
 CREATE UNIQUE INDEX election_one_active_real_cycle_per_org_uq
   ON elections (organisation_id)
