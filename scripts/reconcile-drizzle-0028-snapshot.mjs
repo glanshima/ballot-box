@@ -70,7 +70,7 @@ if (addedCheck && !migrationSql.includes('elections_election_kind_check')) {
 if (/\\b(DROP TABLE|DROP COLUMN|TRUNCATE|DELETE FROM)\\b/i.test(generatedSql)) {
   throw new Error('Generated migration contains destructive SQL; refusing snapshot reconciliation.');
 }
-if (createdTables.length !== 4 || createdIndexes.length !== 8 || !addedColumn || !addedCheck) {
+if (createdTables.length !== 4 || createdIndexes.length !== 9 || !addedColumn || !addedCheck) {
   throw new Error('Generated migration shape differs from the reviewed migration 0028 schema.');
 }
 
