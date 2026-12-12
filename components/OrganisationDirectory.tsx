@@ -42,7 +42,7 @@ export function OrganisationDirectory({ items }: { items: OrganisationItem[] }) 
             <option value="all">All statuses</option>
             <option value="active">Active</option>
             <option value="suspended">Suspended</option>
-            <option value="deactivated">Deactivated</option>
+            <option value="deactivated">Deactivated / archived</option>
           </select>
         </div>
         <div className="flex gap-2">
