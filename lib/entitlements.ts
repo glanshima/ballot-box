@@ -106,10 +106,7 @@ export async function publishElectionWithEntitlement(electionId: string, results
       SET status = 'published', results_public = ${resultsPublic}
       FROM target t
       WHERE e.id = t.id
-        AND (
-          NOT EXISTS (SELECT 1 FROM election_entitlement_assignments a WHERE a.election_id = e.id)
-          OR EXISTS (SELECT 1 FROM consumed_assignment)
-        )
+        AND EXISTS (SELECT 1 FROM consumed_assignment)
       RETURNING e.id
     )
     SELECT id FROM changed
