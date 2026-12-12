@@ -111,7 +111,7 @@ export function renderElectionEmailBranding(branding: ElectionEmailBranding): st
   const logoMarkup = logos.length > 1
     ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td width="50%" align="left" valign="middle">${logos[0]}</td><td width="50%" align="right" valign="middle">${logos[1]}</td></tr></table>`
     : logos.length === 1
-      ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td align="${layout === 'right' ? 'right' : 'left'}" valign="middle">${logos[0]}</td></tr></table>`
+      ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td align="center" valign="middle">${logos[0]}</td></tr></table>`
       : '';
   return `<tr><td align="center" style="padding:0 0 18px;text-align:center;">
     ${logoMarkup}
