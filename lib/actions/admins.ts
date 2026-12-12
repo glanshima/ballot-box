@@ -229,6 +229,96 @@ export async function resendAdminInvite(adminId: string, _p: ActionState, _fd: F
   });
 }
 
+/** Corrects a pending administrator email and issues a replacement setup link. */
+export async function updatePendingAdminEmail(adminId: string, _p: ActionState, fd: FormData) {
+  return run(async () => {
+    if (!isUuid(adminId)) throw new AppError('Administrator account not found.');
+    const actor = await requireAdminAction();
+    const db = getDb();
+    const [target] = await db.select({
+      id: admins.id, name: admins.name, email: admins.email, role: admins.role, accountStatus: admins.accountStatus,
+    }).from(admins).where(eq(admins.id, adminId)).limit(1);
+    if (!target || target.role === 'super_admin') throw new AppError('Administrator account not found.');
+    if (target.accountStatus !== 'invitation_pending') throw new AppError('Email can only be corrected before the invitation is accepted.');
+
+    let branding: ReturnType<typeof invitationBranding> | undefined;
+    let organisationId: string | undefined;
+    if (actor.role !== 'super_admin') {
+      if (!['election_manager', 'assistant_election_manager'].includes(target.role)) throw new AppError('Only Super Admins can edit this account.');
+      const assignments = await db.select({
+        organisationId: adminOrganisationAssignments.organisationId,
+        name: organisations.name, email: organisations.contactEmail, phone: organisations.contactPhone,
+        address: organisations.address, logoUrl: organisations.logoUrl,
+        secondaryLogoUrl: organisations.secondaryLogoUrl, brandingMode: organisations.brandingMode,
+        brandingLogoLayout: organisations.brandingLogoLayout, brandingBannerUrl: organisations.brandingBannerUrl,
+        website: organisations.brandingWebsite,
+      }).from(adminOrganisationAssignments)
+        .innerJoin(organisations, eq(organisations.id, adminOrganisationAssignments.organisationId))
+        .where(and(eq(adminOrganisationAssignments.adminId, adminId), eq(adminOrganisationAssignments.status, 'active')));
+      const allowed = await Promise.all(assignments.map(async (item) => ({
+        item, allowed: await hasOrganisationPermission(actor, item.organisationId, 'organisation.accounts.manage'),
+      })));
+      const selected = allowed.find((entry) => entry.allowed)?.item;
+      if (!selected) throw new AppError('This account is outside your organisation scope.');
+      organisationId = selected.organisationId;
+      branding = invitationBranding(selected);
+    } else {
+      const [assignment] = await db.select({
+        organisationId: adminOrganisationAssignments.organisationId,
+        name: organisations.name, email: organisations.contactEmail, phone: organisations.contactPhone,
+        address: organisations.address, logoUrl: organisations.logoUrl,
+        secondaryLogoUrl: organisations.secondaryLogoUrl, brandingMode: organisations.brandingMode,
+        brandingLogoLayout: organisations.brandingLogoLayout, brandingBannerUrl: organisations.brandingBannerUrl,
+        website: organisations.brandingWebsite,
+      }).from(adminOrganisationAssignments)
+        .innerJoin(organisations, eq(organisations.id, adminOrganisationAssignments.organisationId))
+        .where(and(eq(adminOrganisationAssignments.adminId, adminId), eq(adminOrganisationAssignments.status, 'active')))
+        .limit(1);
+      if (assignment) {
+        organisationId = assignment.organisationId;
+        branding = invitationBranding(assignment);
+      }
+    }
+
+    const parsed = adminCreateSchema.parse({ name: target.name, email: getStr(fd, 'email') });
+    if (parsed.email === target.email) throw new AppError('Enter a different email address, or use Resend setup link.');
+    const [duplicate] = await db.select({ id: admins.id }).from(admins).where(eq(admins.email, parsed.email)).limit(1);
+    if (duplicate) throw new AppError('Another administrator already uses that email address.');
+
+    const [updated] = await db.update(admins).set({ email: parsed.email }).where(and(
+      eq(admins.id, adminId), eq(admins.accountStatus, 'invitation_pending'),
+    )).returning({ id: admins.id });
+    if (!updated) throw new AppError('The invitation is no longer pending. Refresh and try again.');
+
+    const raw = await issuePasswordToken(adminId, 'invite');
+    const link = resetLink(raw);
+    let emailSent = false;
+    try {
+      await sendAdminSetupEmail({
+        to: parsed.email, name: target.name,
+        roleLabel: target.role === 'system_admin' ? 'System Admin' : target.role === 'election_manager' ? 'Election Manager' : 'Assistant Election Manager',
+        link, branding,
+      });
+      emailSent = true;
+    } catch {
+      // Keep the corrected address and return the new one-time link for a safe manual share.
+    }
+    await logAudit({
+      actor: actor.email, actorId: actor.id, action: 'admin.invite.email_correct',
+      organisationId, targetType: 'admin', targetId: adminId,
+      meta: { previousEmail: target.email, newEmail: parsed.email, emailSent },
+    });
+    revalidatePath('/admin/admins');
+    revalidatePath('/admin/organisations');
+    return {
+      message: emailSent
+        ? `Email updated to ${parsed.email}. A new setup link has been sent; all earlier unused links are invalid.`
+        : `Email updated to ${parsed.email}, but delivery failed. The new setup link is available below; all earlier unused links are invalid.`,
+      link,
+    };
+  });
+}
+
 /** Any admin changes their own password. Signs every session out, including this one. */
 export async function changeOwnPassword(_p: ActionState, fd: FormData) {
   return run(async () => {
