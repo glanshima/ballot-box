@@ -1,7 +1,8 @@
 import { and, count, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { DraftStepShell } from '@/components/DraftStepShell';
-import { ElectionBrandingForm } from '@/components/ElectionBrandingForm';
-import { isSuper, requireElectionPage } from '@/lib/authz';
+import { ActionForm } from '@/components/ActionForm';
+import { VoterHeader } from '@/components/VoterHeader';
+import { hasOrganisationPermission, isSuper, requireElectionPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
 import { auditLog, ballots, options, voters } from '@/lib/db/schema';
 import { getDatabaseNow } from '@/lib/db/server-time';
@@ -20,6 +21,7 @@ import { SuggestionsReviewSection } from './_sections/SuggestionsReviewSection';
 import { OverviewSection } from './_sections/OverviewSection';
 import { ReviewAndLaunchSection, type LifecycleEventRow } from './_sections/ReviewAndLaunchSection';
 import { NominationRulesForm } from '@/components/NominationRulesForm';
+import { refreshElectionBranding } from '@/lib/actions/elections';
 
 export const metadata = { title: 'Election workspace' };
 export const maxDuration = 60;
@@ -48,6 +50,7 @@ export default async function ElectionWorkspace({
   const { user, election } = await requireElectionPage(id);
   const db = getDb();
   const superAdmin = isSuper(user);
+  const canRefreshBranding = !!election.organisationId && await hasOrganisationPermission(user, election.organisationId, 'organisation.branding.manage');
 
   if (election.status === 'draft') {
     const step = parseDraftStep(query.step);
@@ -98,8 +101,19 @@ export default async function ElectionWorkspace({
                 <h2 className="text-lg font-bold">Election branding</h2>
                 <HelpTip label="Branding">Choose a banner, logos, or letterhead. Branding appears on supported public forms and reports.</HelpTip>
               </div>
-              <p className="mb-4 text-sm text-slate-600">Preview the saved association identity used on nomination forms and exported reports.</p>
-              <ElectionBrandingForm election={election} />
+              <p className="mb-4 text-sm text-slate-600">This election uses a saved branding snapshot from its organisation and optional department. Changes to organisation branding do not alter this election automatically.</p>
+              <div className="rounded-lg border border-slate-200 bg-white p-4">
+                <VoterHeader title={election.title} brandingMode={election.brandingMode} logoLayout={election.brandingLogoLayout}
+                  bannerUrl={election.brandingBannerUrl} leftLogoUrl={election.brandingLeftLogoUrl} rightLogoUrl={election.brandingRightLogoUrl}
+                  orgName={election.brandingOrgName} orgAddress={election.brandingOrgAddress} orgPhone={election.brandingOrgPhone}
+                  orgEmail={election.brandingOrgEmail} orgWebsite={election.brandingOrgWebsite} />
+              </div>
+              {canRefreshBranding && <div className="mt-4">
+                <ActionForm action={refreshElectionBranding.bind(null, election.id)} submitLabel="Refresh from organisation"
+                  submitClass="btn btn-secondary btn-sm"
+                  confirm="Replace this draft election's saved branding with the current organisation and department branding? This will not change the election schedule, voters, candidates, or other settings." />
+                <p className="hint mt-2">Available only while the election is a draft. This refresh is deliberate and audit-logged.</p>
+              </div>}
             </section>
           </div>
         )}
