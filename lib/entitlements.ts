@@ -69,14 +69,13 @@ export async function releaseUnassignedReservation(entitlementId: string) {
 }
 
 /** Consume a new real-election credit and publish in one database statement. */
+/** Consume a reserved real-election credit and publish atomically. */
 export async function publishElectionWithEntitlement(electionId: string, resultsPublic: boolean) {
   const result = await getDb().execute(sql`
     WITH target AS MATERIALIZED (
-      SELECT id, status
+      SELECT id
       FROM elections
-      WHERE id = ${electionId}::uuid
-        AND status = 'closed'
-        AND election_kind = 'real'
+      WHERE id = ${electionId}::uuid AND status = 'closed' AND election_kind = 'real'
       FOR UPDATE
     ), assignment AS MATERIALIZED (
       SELECT a.id, a.entitlement_id
@@ -84,18 +83,25 @@ export async function publishElectionWithEntitlement(electionId: string, results
       JOIN target e ON e.id = a.election_id
       WHERE a.status = 'reserved'
       FOR UPDATE
+    ), entitlement AS MATERIALIZED (
+      SELECT e.id
+      FROM election_entitlements e
+      JOIN assignment a ON a.entitlement_id = e.id
+      WHERE e.status = 'reserved'
+      FOR UPDATE
+    ), consumed_entitlement AS (
+      UPDATE election_entitlements e
+      SET status = 'consumed', updated_at = now()
+      FROM entitlement x
+      WHERE e.id = x.id
+      RETURNING e.id
     ), consumed_assignment AS (
       UPDATE election_entitlement_assignments a
       SET status = 'consumed', consumed_at = now(), updated_at = now()
       FROM assignment x
       WHERE a.id = x.id
-      RETURNING a.entitlement_id
-    ), consumed_entitlement AS (
-      UPDATE election_entitlements e
-      SET status = 'consumed', updated_at = now()
-      FROM consumed_assignment a
-      WHERE e.id = a.entitlement_id AND e.status = 'reserved'
-      RETURNING e.id
+        AND EXISTS (SELECT 1 FROM consumed_entitlement e WHERE e.id = a.entitlement_id)
+      RETURNING a.id
     ), changed AS (
       UPDATE elections e
       SET status = 'published', results_public = ${resultsPublic}
@@ -103,7 +109,7 @@ export async function publishElectionWithEntitlement(electionId: string, results
       WHERE e.id = t.id
         AND (
           NOT EXISTS (SELECT 1 FROM election_entitlement_assignments a WHERE a.election_id = e.id)
-          OR EXISTS (SELECT 1 FROM consumed_entitlement)
+          OR EXISTS (SELECT 1 FROM consumed_assignment)
         )
       RETURNING e.id
     )
