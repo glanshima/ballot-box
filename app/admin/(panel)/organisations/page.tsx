@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { ActionForm } from '@/components/ActionForm';
 import { ImageUploader } from '@/components/ImageUploader';
 import { OrganisationTabs } from '@/components/OrganisationTabs';
+import { OrganisationDirectory } from '@/components/OrganisationDirectory';
 import { StatusBadge } from '@/components/StatusBadge';
 import { createElectionAccount, resendAdminInvite } from '@/lib/actions/admins';
 import { assignLegacyElectionsBulk, createDepartment, createOrganisation, renameDepartment, saveDepartmentBranding, saveOrganisationBranding, setDelegatedAccountOrganisationAccess, setSystemAdminOrganisation } from '@/lib/actions/organisations';
@@ -51,7 +52,7 @@ export default async function OrganisationsPage() {
 
       <section className="space-y-4">
         <h2 className="text-lg font-bold text-slate-900">Organisations ({orgs.length})</h2>
-        {orgs.length === 0 ? <p className="card text-sm text-slate-600">No organisations created yet.</p> : orgs.map((org) => (
+        {orgs.length === 0 ? <p className="card text-sm text-slate-600">No organisations created yet.</p> : <OrganisationDirectory items={orgs.map((org) => ({ id: org.id, name: org.name, slug: org.slug, status: org.status, content: (
           <article className="card space-y-4" key={org.id}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div><h3 className="font-semibold text-slate-900">{org.name}</h3><p className="text-xs text-slate-500">/{org.slug}</p></div>
@@ -152,7 +153,7 @@ export default async function OrganisationsPage() {
               <p className="mt-3 text-sm text-slate-600">The existing status values are retained while lifecycle actions are reviewed against current access rules. No organisation status is changed from this view.</p>
             </div>} />
           </article>
-        ))}
+        ) }))} />
       </section>
 
       {superAdmin && <section className="card">
