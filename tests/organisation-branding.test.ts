@@ -77,4 +77,30 @@ describe('department-aware organisation branding', () => {
     expect(result.brandingBannerPath).toBe(organisation.brandingBannerPath);
     expect(result.brandingOrgEmail).toBe(organisation.contactEmail);
   });
+
+  it('respects a right-only organisation layout without moving the primary logo', () => {
+    const rightOnlyOrganisation = { ...organisation, brandingLogoLayout: 'right' as const };
+    const inherited = resolveOrganisationBranding(rightOnlyOrganisation, null, null);
+    expect(inherited.brandingLeftLogoUrl).toBeNull();
+    expect(inherited.brandingRightLogoUrl).toBe(organisation.secondaryLogoUrl);
+    expect(inherited.brandingLogoLayout).toBe('right');
+
+    const departmentPrimaryOverride = resolveOrganisationBranding(rightOnlyOrganisation, {
+      primaryLogoMode: 'custom', primaryLogoUrl: 'https://example.com/dept-primary.png', primaryLogoPath: 'dept/primary.png',
+      secondaryLogoMode: 'inherit', secondaryLogoUrl: null, secondaryLogoPath: null,
+    }, 'dept-1');
+    expect(departmentPrimaryOverride.brandingLeftLogoUrl).toBeNull();
+    expect(departmentPrimaryOverride.brandingRightLogoUrl).toBe(organisation.secondaryLogoUrl);
+  });
+
+  it('uses a department secondary logo in the right slot when the organisation layout is right-only', () => {
+    const rightOnlyOrganisation = { ...organisation, brandingLogoLayout: 'right' as const };
+    const result = resolveOrganisationBranding(rightOnlyOrganisation, {
+      primaryLogoMode: 'inherit', primaryLogoUrl: null, primaryLogoPath: null,
+      secondaryLogoMode: 'custom', secondaryLogoUrl: 'https://example.com/dept-secondary.png', secondaryLogoPath: 'dept/secondary.png',
+    }, 'dept-1');
+    expect(result.brandingLeftLogoUrl).toBeNull();
+    expect(result.brandingRightLogoUrl).toBe('https://example.com/dept-secondary.png');
+    expect(result.brandingRightLogoPath).toBe('dept/secondary.png');
+  });
 });
