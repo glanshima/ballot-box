@@ -162,7 +162,7 @@ async function resolvedOrganisationBranding(organisationId: string, departmentId
 
 export async function refreshElectionBranding(electionId: string, _p: ActionState, _fd: FormData) {
   return run(async () => {
-    const { user, election } = await requireElectionAction(electionId);
+    const { user, election } = await requireElectionAction(electionId, 'election.view');
     if (election.status !== 'draft') throw new AppError('Only draft elections can refresh their branding snapshot.');
     if (!election.organisationId) throw new AppError('This election has no organisation assigned.');
     await requireOrganisationAction(election.organisationId, 'organisation.branding.manage');
