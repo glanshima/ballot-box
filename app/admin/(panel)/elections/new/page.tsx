@@ -1,4 +1,4 @@
-import { asc } from 'drizzle-orm';
+import { asc, isNull } from 'drizzle-orm';
 import { ActionForm } from '@/components/ActionForm';
 import { ElectionFields } from '@/components/ElectionFields';
 import { OrganisationDepartmentSelector } from '@/components/OrganisationDepartmentSelector';
@@ -14,7 +14,7 @@ export default async function NewElection() {
   const db = getDb();
   const [orgs, departmentRows] = await Promise.all([
     db.select({ id: organisations.id, name: organisations.name }).from(organisations).orderBy(asc(organisations.name)),
-    db.select({ id: departments.id, organisationId: departments.organisationId, name: departments.name }).from(departments).orderBy(asc(departments.name)),
+    db.select({ id: departments.id, organisationId: departments.organisationId, name: departments.name }).from(departments).where(isNull(departments.archivedAt)).orderBy(asc(departments.name)),
   ]);
   const list = (await Promise.all(orgs.map(async (org) => await hasOrganisationPermission(user, org.id, 'organisation.elections.create') ? org : null))).filter((org): org is NonNullable<typeof org> => org !== null);
   return (
