@@ -4,7 +4,7 @@ import { ActionForm } from '@/components/ActionForm';
 import { ImageUploader } from '@/components/ImageUploader';
 import { StatusBadge } from '@/components/StatusBadge';
 import { createElectionAccount, resendAdminInvite } from '@/lib/actions/admins';
-import { assignLegacyElection, createDepartment, createOrganisation, renameDepartment, saveDepartmentBranding, saveOrganisationBranding, setDelegatedAccountOrganisationAccess, setSystemAdminOrganisation } from '@/lib/actions/organisations';
+import { assignLegacyElection, assignLegacyElectionsBulk, createDepartment, createOrganisation, renameDepartment, saveDepartmentBranding, saveOrganisationBranding, setDelegatedAccountOrganisationAccess, setSystemAdminOrganisation } from '@/lib/actions/organisations';
 import { isSuper, requireAdminPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
 import { adminOrganisationAssignments, admins, departments, elections, organisations } from '@/lib/db/schema';
@@ -154,18 +154,25 @@ export default async function OrganisationsPage() {
 
       {superAdmin && <section className="card">
         <h2 className="font-bold text-slate-900">Legacy elections without an organisation ({unassignedElections.length})</h2>
-        <p className="hint mt-1">These remain available to Super Admins only until you assign each election to the correct organisation.</p>
-        {unassignedElections.length > 0 && orgs.length === 0 ? <p className="mt-4 text-sm text-slate-600">Create an organisation before assigning elections.</p> : (
-          <ul className="mt-3 divide-y divide-slate-100">
-            {unassignedElections.map((election) => <li key={election.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-              <span className="text-sm font-medium text-slate-800">{election.title}</span>
-              {orgs.length > 0 && <ActionForm action={assignLegacyElection} className="flex flex-wrap items-end gap-2" submitLabel="Assign" submitClass="btn btn-primary btn-sm">
-                <input type="hidden" name="electionId" value={election.id} />
-                <div><label className="sr-only" htmlFor={`org-${election.id}`}>Organisation for {election.title}</label><select className="input min-w-52" id={`org-${election.id}`} name="organisationId" required defaultValue=""><option value="" disabled>Select organisation</option>{orgs.map((org) => <option key={org.id} value={org.id}>{org.name}</option>)}</select></div>
-              </ActionForm>}
-            </li>)}
-          </ul>
-        )}
+        <p className="hint mt-1">These records remain unassigned until a Super Admin places them in the correct organisation. Select multiple records to assign them together.</p>
+        {unassignedElections.length > 0 && orgs.length === 0 ? <p className="mt-4 text-sm text-slate-600">Create an organisation before assigning elections.</p> : unassignedElections.length > 0 ? (
+          <ActionForm action={assignLegacyElectionsBulk} className="mt-3 space-y-3" submitLabel="Assign selected elections" submitClass="btn btn-primary">
+            <div className="max-h-80 space-y-2 overflow-y-auto rounded-lg border border-slate-200 p-3">
+              {unassignedElections.map((election) => <label key={election.id} className="flex items-start gap-2 text-sm text-slate-800">
+                <input className="mt-1" type="checkbox" name="electionIds" value={election.id} />
+                <span>{election.title}</span>
+              </label>)}
+            </div>
+            <div className="max-w-md">
+              <label className="label" htmlFor="legacy-bulk-organisation">Destination organisation</label>
+              <select className="input" id="legacy-bulk-organisation" name="organisationId" required defaultValue="">
+                <option value="" disabled>Select organisation</option>
+                {orgs.filter((org) => org.status === 'active').map((org) => <option key={org.id} value={org.id}>{org.name}</option>)}
+              </select>
+            </div>
+            <p className="hint">The assignment is all-or-nothing. If any selected election has already been assigned, none of the selected records will be changed.</p>
+          </ActionForm>
+        ) : <p className="hint mt-3">There are no unassigned legacy elections.</p>}
       </section>}
     </div>
   );
