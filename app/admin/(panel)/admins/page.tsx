@@ -1,7 +1,7 @@
 import { asc, eq } from 'drizzle-orm';
 import { ActionForm } from '@/components/ActionForm';
 import { StatusBadge } from '@/components/StatusBadge';
-import { createAdmin, issueAdminResetLink, resendAdminInvite, setAdminActive } from '@/lib/actions/admins';
+import { createAdmin, issueAdminResetLink, resendAdminInvite, setAdminActive, updatePendingAdminEmail } from '@/lib/actions/admins';
 import { requireSuperPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
 import { adminOrganisationAssignments, admins, organisations } from '@/lib/db/schema';
@@ -95,9 +95,20 @@ export default async function AdminsPage() {
                   </div>
 
                   {a.accountStatus === 'invitation_pending' && (
-                    <div className="mt-3">
+                    <div className="mt-3 space-y-3">
+                      <details className="rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2">
+                        <summary className="cursor-pointer text-xs font-semibold text-indigo-700">Correct invitation email</summary>
+                        <ActionForm action={updatePendingAdminEmail.bind(null, a.id)} className="mt-2 flex flex-wrap items-end gap-2"
+                          submitLabel="Update email & send new link" submitClass="btn btn-primary btn-sm"
+                          shareLink={{ title: 'Ballot Box administrator setup', message: 'Use this new one-time link to complete your Ballot Box administrator account setup. Any earlier unused setup link has been invalidated.', emailField: 'email' }}>
+                          <div className="min-w-56 flex-1">
+                            <label className="label" htmlFor={`pending-admin-email-${a.id}`}>Correct email address</label>
+                            <input className="input" id={`pending-admin-email-${a.id}`} name="email" type="email" required maxLength={254} defaultValue={a.email} />
+                          </div>
+                        </ActionForm>
+                      </details>
                       <ActionForm action={resendAdminInvite.bind(null, a.id)} submitLabel="Resend setup link" submitClass="btn btn-secondary btn-sm"
-                        shareLink={{ title: 'Ballot Box administrator setup', message: 'Use this new one-time link to complete your Ballot Box administrator account setup. Any earlier unused setup link has been invalidated.' }} />
+                        shareLink={{ title: 'Ballot Box administrator setup', message: 'Use this new one-time link to complete your Ballot Box administrator account setup. Any earlier unused setup link has been invalidated.', email: a.email }} />
                     </div>
                   )}
                   <div className="mt-3 flex flex-wrap items-start gap-2">
