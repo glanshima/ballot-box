@@ -218,6 +218,7 @@ export const elections = pgTable('elections', {
   publicTokenVersion: integer('public_token_version').notNull().default(1),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
+  check('elections_election_kind_check', sql`${t.electionKind} IN ('real','demo')`),
   check('elections_member_number_length_check', sql`${t.membershipNumberMaxLength} BETWEEN 1 AND 64`),
   check('elections_nomination_cap_check', sql`${t.maxCandidatesPerNominator} IS NULL OR ${t.maxCandidatesPerNominator} BETWEEN 1 AND 100`),
   check('elections_shared_membership_mode_check', sql`${t.sharedMembershipVerificationMode} IN ('strict','relaxed')`),
