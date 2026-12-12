@@ -106,10 +106,12 @@ The code changes above were committed to development through GitHub. Implementat
 ### Account and invitation safeguards
 - Pending invitation resend now has the current invitation email as its direct share recipient in the organisation workspace.
 - System Admin assignment to an inactive organisation is rejected. A Super Admin must activate the organisation before granting a new assignment.
-- Organisation-scoped account creation, pending email correction, and resend continue to use server-side role, assignment, and pending-state checks. Invitation token replacement invalidates prior unused setup links.
+- Organisation-scoped account creation inserts the account and its organisation assignment in one database transaction, preventing an unassigned orphan account if assignment creation fails.
+- System Admin and delegated EM/AEM assignment restoration rejects inactive administrator accounts; new System Admin assignment also rejects inactive organisations.
+- Pending email correction and resend continue to use server-side role, assignment, and pending-state checks. Invitation token replacement invalidates prior unused setup links. The organisation workspace passes the existing invitation email into the resend share action so a manual email fallback is addressed to the correct recipient.
 
 ### Current implementation review notes
 - Organisation access checks include active organisation status and active, effective, non-expired assignments. Election access uses the same organisation boundary, so suspending/deactivating an organisation blocks delegated administrators without deleting election records.
 - Department IDs are globally unique UUIDs and server-side election creation verifies that the selected department belongs to the selected organisation.
 - Department branding is resolved independently for primary and secondary logo slots. Election branding is copied into an election snapshot; later organisation/department branding edits do not rewrite existing election snapshots.
-- The remaining pre-test implementation review is to finish checking every invitation and assignment edge case, ensure all workspace copy reflects the actual lifecycle behavior, and confirm the migration and deployment instructions. Automated tests, manual browser testing, lint, typecheck, and final production build remain deferred until implementation is complete.
+- The remaining pre-test implementation review is to finish checking every invitation and assignment edge case, ensure all workspace copy reflects the actual lifecycle behavior, and confirm the migration and deployment instructions. The organisation invitation and delegated-account creation transaction, resend recipient, and inactive-account assignment guards have now been reviewed and updated. Automated tests, manual browser testing, lint, typecheck, and final production build remain deferred until implementation is complete.
