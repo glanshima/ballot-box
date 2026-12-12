@@ -59,7 +59,7 @@ export async function saveOrganisationBranding(organisationId: string, _p: Actio
     const layout = getStr(fd, 'brandingLogoLayout') ?? 'left';
     if (!name || name.length > 120 || address.length > 300 || phone.length > 40 || email.length > 254 || website.length > 200) throw new AppError('Check the organisation branding fields and their maximum lengths.');
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new AppError('Enter a valid organisation email address.');
-    if (website && !/^https?:\\/\\//i.test(website)) throw new AppError('Website must begin with http:// or https://.');
+    if (website && !/^https?:\/\//i.test(website)) throw new AppError('Website must begin with http:// or https://.');
     if (!['none','banner','logos','letterhead'].includes(mode) || !['left','right','both'].includes(layout)) throw new AppError('Choose a valid branding style.');
     const asset = async (urlField: string, pathField: string, clearField: string, ownerId: string, existingUrl: string | null, existingPath: string | null, minWidth = 120, minHeight = 60) => {
       if (getStr(fd, clearField) === 'true') return null;
