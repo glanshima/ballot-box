@@ -83,7 +83,7 @@ describe('department-aware organisation branding', () => {
     const rightOnlyOrganisation = { ...organisation, brandingLogoLayout: 'right' as const };
     const inherited = resolveOrganisationBranding(rightOnlyOrganisation, null, null);
     expect(inherited.brandingLeftLogoUrl).toBeNull();
-    expect(inherited.brandingRightLogoUrl).toBe(organisation.logoUrl);
+    expect(inherited.brandingRightLogoUrl).toBe(organisation.secondaryLogoUrl);
     expect(inherited.brandingLogoLayout).toBe('right');
 
     const departmentPrimaryOverride = resolveOrganisationBranding(rightOnlyOrganisation, {
@@ -91,7 +91,7 @@ describe('department-aware organisation branding', () => {
       secondaryLogoMode: 'inherit', secondaryLogoUrl: null, secondaryLogoPath: null,
     }, 'dept-1');
     expect(departmentPrimaryOverride.brandingLeftLogoUrl).toBeNull();
-    expect(departmentPrimaryOverride.brandingRightLogoUrl).toBe('https://example.com/dept-primary.png');
+    expect(departmentPrimaryOverride.brandingRightLogoUrl).toBe(organisation.secondaryLogoUrl);
   });
 
   it('uses a department secondary logo in the right slot when the organisation layout is right-only', () => {
@@ -124,7 +124,7 @@ describe('department-aware organisation branding', () => {
       secondaryLogoMode: 'custom', secondaryLogoUrl: 'https://example.com/department-secondary.png', secondaryLogoPath: 'dept/secondary.png',
     }, 'dept-1');
     const html = renderElectionEmailBranding(resolved);
-    expect(html).toContain('https://example.com/org-primary.png');
-    expect(html).not.toContain('https://example.com/org-secondary.png');
+    expect(html).toContain('https://example.com/department-secondary.png');
+    expect(html).not.toContain('https://example.com/org-primary.png');
   });
 });
