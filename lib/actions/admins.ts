@@ -224,6 +224,7 @@ export async function resendAdminInvite(adminId: string, _p: ActionState, _fd: F
     await logAudit({ actor: actor.email, actorId: actor.id, action: 'admin.invite.resend',
       organisationId: assignment?.organisationId, targetType: 'admin', targetId: adminId, meta: { emailSent } });
     revalidatePath('/admin/admins');
+    revalidatePath('/admin/organisations');
     return { message: emailSent
       ? `A new setup link was emailed to ${target.email}. The previous unused link is now invalid.`
       : 'A new setup link was created, but email delivery failed. The previous unused link is now invalid; copy or share the new link below.',
