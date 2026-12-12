@@ -95,6 +95,10 @@ export async function requireSuperPage(): Promise<AdminUser> {
 }
 export const requireElectionPage = cache(async (electionId: string, permission: ElectionPermission = 'election.view') => {
   const user = await requireAdminPage();
+  // Keep a genuine missing/invalid election as a 404, but explain valid
+  // elections that the signed-in administrator is not assigned to.
+  const existingElection = isUuid(electionId) ? await getElection(electionId) : null;
+  if (!existingElection) notFound();
   const election = await electionFor(user, electionId);
   if (!election) redirect('/admin/access-denied?reason=assignment');
   if (!(await hasElectionPermission(user, election, permission))) {
