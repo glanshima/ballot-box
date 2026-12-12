@@ -42,6 +42,7 @@ jobs:
           path: |
             drizzle/0029_*.sql
             drizzle/meta/0029_snapshot.json
+            drizzle/meta/0028_snapshot.json
             drizzle/meta/_journal.json
           if-no-files-found: ignore
           retention-days: 1
