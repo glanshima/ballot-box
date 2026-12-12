@@ -157,6 +157,34 @@ export async function saveDepartmentBranding(departmentId: string, _p: ActionSta
   });
 }
 
+/** Archive or restore a department without deleting its historical election references. */
+export async function setDepartmentArchived(departmentId: string, _p: ActionState, fd: FormData) {
+  return run(async () => {
+    if (!isUuid(departmentId)) throw new AppError('Department not found.');
+    const db = getDb();
+    const [department] = await db.select().from(departments).where(eq(departments.id, departmentId)).limit(1);
+    if (!department) throw new AppError('Department not found.');
+    const actor = await requireOrganisationAction(department.organisationId, 'organisation.branding.manage');
+    const archived = getStr(fd, 'archived') === 'true';
+    if (archived === Boolean(department.archivedAt)) {
+      throw new AppError(archived ? 'This department is already archived.' : 'This department is already active.');
+    }
+    const changedAt = archived ? new Date() : null;
+    await db.update(departments).set({ archivedAt: changedAt, updatedAt: new Date() }).where(eq(departments.id, departmentId));
+    await logAudit({
+      actor: actor.email, actorId: actor.id,
+      action: archived ? 'department.archive' : 'department.restore',
+      organisationId: department.organisationId, targetType: 'department', targetId: departmentId,
+      meta: { name: department.name, archivedAt: changedAt?.toISOString() ?? null },
+    });
+    revalidatePath('/admin/organisations');
+    revalidatePath('/admin/elections/new');
+    return archived
+      ? 'Department archived. Existing elections keep their department reference and saved branding.'
+      : 'Department restored and available for new elections.';
+  });
+}
+
 export async function setOrganisationStatus(_p: ActionState, fd: FormData) {
   return run(async () => {
     const actor = await requireSuperAction();
