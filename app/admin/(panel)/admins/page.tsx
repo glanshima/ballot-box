@@ -52,11 +52,19 @@ export default async function AdminsPage() {
             </div>
             <div>
               <label htmlFor="admin-organisation" className="label">Initial organisation *</label>
-              <select id="admin-organisation" name="organisationId" className="input" required defaultValue="">
-                <option value="" disabled>Select an organisation</option>
-                {availableOrganisations.map((org) => <option key={org.id} value={org.id}>{org.name}</option>)}
-              </select>
-              {availableOrganisations.length === 0 && <p className="hint mt-1">Create an organisation before creating a System Admin.</p>}
+              {availableOrganisations.length === 1 ? (
+                <>
+                  <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-medium text-slate-800">{availableOrganisations[0].name}</p>
+                  <input type="hidden" name="organisationId" value={availableOrganisations[0].id} />
+                </>
+              ) : availableOrganisations.length > 1 ? (
+                <select id="admin-organisation" name="organisationId" className="input" required defaultValue="">
+                  <option value="" disabled>Select an organisation</option>
+                  {availableOrganisations.map((org) => <option key={org.id} value={org.id}>{org.name}</option>)}
+                </select>
+              ) : (
+                <p className="hint mt-1">Create an organisation before creating a System Admin.</p>
+              )}
             </div>
           </ActionForm>
           <p className="hint mt-3">
@@ -83,7 +91,6 @@ export default async function AdminsPage() {
                         <span className="font-semibold text-slate-900">{a.name}</span>
                         <StatusBadge value={a.accountStatus} />
                       </div>
-                      <p className="text-sm text-slate-600">{a.email}</p>
                       <p className="mt-1 text-xs text-slate-500">Organisations: {organisationNames.get(a.id)?.join(', ') || 'None assigned'}</p>
                     </div>
 
