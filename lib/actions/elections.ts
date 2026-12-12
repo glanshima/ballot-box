@@ -210,7 +210,7 @@ export async function createElection(_p: ActionState, fd: FormData) {
       SELECT inserted.id FROM inserted JOIN assigned ON assigned.election_id = inserted.id
     `);
     const row = rowsOf<{ id: string }>(result)[0];
-    if (!row) throw new AppError('No paid election entitlement is available, or this organisation already has an active real election. Purchase an entitlement or finish the current election first.', { code: 'ELECTION_ENTITLEMENT_REQUIRED' });
+    if (!row) throw new AppError('No paid election entitlement is available, or this organisation already has an active real election. Purchase an entitlement or finish the current election first.', { code: 'ELC_ENTITLEMENT_REQUIRED' });
 
     if (user.role === 'election_manager') {
       await db.insert(electionAdmins).values({ electionId: row.id, adminId: user.id, assignedRole: 'election_manager', assignedBy: user.id });
@@ -708,7 +708,7 @@ export async function cloneElectionTemplate(electionId: string, _p: ActionState,
       SELECT copied.id FROM copied CROSS JOIN recorded JOIN assigned ON assigned.election_id = copied.id
     `);
     const created = rowsOf<{ id: string }>(result)[0];
-    if (!created) throw new AppError('No paid election entitlement is available, or this organisation already has an active real election. The source must also be an organisation-owned real election.', { code: 'ELECTION_ENTITLEMENT_REQUIRED' });
+    if (!created) throw new AppError('No paid election entitlement is available, or this organisation already has an active real election. The source must also be an organisation-owned real election.', { code: 'ELC_ENTITLEMENT_REQUIRED' });
     revalidatePath('/admin');
     redirect(`/admin/elections/${created.id}`);
   });
