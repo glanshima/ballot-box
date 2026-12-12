@@ -17,6 +17,7 @@ import { DEFAULT_ELECTION_TIMEZONE, isValidTimeZone, localDateTimeInZone } from 
 import { parseElectionCloneSections, validateElectionCloneDependencies, validateElectionCloneSchedule } from '@/lib/election-clone';
 import { drainOutbox, queueLifecycleEmailNotice, queueMessages, type ElectionLifecycleNotice } from '@/lib/messaging/outbox';
 import { z } from 'zod';
+import { resolveOrganisationBranding } from '@/lib/organisation-branding';
 
 function electionInput(fd: FormData) {
   const positions = (getStr(fd, 'nominationPositions') ?? '')
@@ -123,41 +124,7 @@ async function resolvedOrganisationBranding(organisationId: string, departmentId
     ? await db.select().from(departments).where(and(eq(departments.id, departmentId), eq(departments.organisationId, organisationId))).limit(1)
     : [null];
   if (departmentId && !department) throw new AppError('Department does not belong to this organisation.');
-  const primary = department?.primaryLogoMode === 'hidden' ? null
-    : department?.primaryLogoMode === 'custom' ? department.primaryLogoUrl
-    : organisation.brandingLogoLayout === 'right' ? null : organisation.logoUrl;
-  const primaryPath = department?.primaryLogoMode === 'hidden' ? null
-    : department?.primaryLogoMode === 'custom' ? department.primaryLogoPath
-    : organisation.brandingLogoLayout === 'right' ? null : organisation.logoPath;
-  const secondary = department?.secondaryLogoMode === 'hidden' ? null
-    : department?.secondaryLogoMode === 'custom' ? department.secondaryLogoUrl
-    : organisation.brandingLogoLayout === 'left' ? null : organisation.secondaryLogoUrl;
-  const secondaryPath = department?.secondaryLogoMode === 'hidden' ? null
-    : department?.secondaryLogoMode === 'custom' ? department.secondaryLogoPath
-    : organisation.brandingLogoLayout === 'left' ? null : organisation.secondaryLogoPath;
-  const showPrimary = !!primary;
-  const showSecondary = !!secondary;
-  const left = showPrimary ? primary : null;
-  const leftPath = showPrimary ? primaryPath : null;
-  const right = showSecondary ? secondary : null;
-  const rightPath = showSecondary ? secondaryPath : null;
-  const layout = left && right ? 'both' : right ? 'right' : 'left';
-  return {
-    departmentId,
-    brandingMode: organisation.brandingMode,
-    brandingLogoLayout: layout as 'left' | 'right' | 'both',
-    brandingBannerUrl: organisation.brandingBannerUrl,
-    brandingBannerPath: organisation.brandingBannerPath,
-    brandingLeftLogoUrl: left,
-    brandingLeftLogoPath: leftPath,
-    brandingRightLogoUrl: right,
-    brandingRightLogoPath: rightPath,
-    brandingOrgName: organisation.name,
-    brandingOrgAddress: organisation.address,
-    brandingOrgPhone: organisation.contactPhone,
-    brandingOrgEmail: organisation.contactEmail,
-    brandingOrgWebsite: organisation.brandingWebsite,
-  };
+  return resolveOrganisationBranding(organisation, department, departmentId);
 }
 
 export async function refreshElectionBranding(electionId: string, _p: ActionState, _fd: FormData) {
