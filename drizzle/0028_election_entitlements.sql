@@ -60,7 +60,9 @@ CREATE TABLE election_entitlement_assignments (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   entitlement_id uuid NOT NULL REFERENCES election_entitlements(id) ON DELETE RESTRICT,
   organisation_id uuid NOT NULL REFERENCES organisations(id) ON DELETE RESTRICT,
-  election_id uuid NOT NULL REFERENCES elections(id) ON DELETE RESTRICT,
+  election_id uuid REFERENCES elections(id) ON DELETE SET NULL,
+  election_id_snapshot uuid NOT NULL,
+  election_title_snapshot text NOT NULL,
   status text NOT NULL DEFAULT 'reserved' CHECK (status IN ('reserved', 'consumed', 'released')),
   reserved_at timestamptz NOT NULL DEFAULT now(),
   consumed_at timestamptz,
@@ -74,6 +76,18 @@ CREATE UNIQUE INDEX election_entitlement_assignments_active_entitlement_uq ON el
 CREATE INDEX election_entitlement_assignments_org_status_idx ON election_entitlement_assignments (organisation_id, status);
 
 -- Only real elections hold the organisation's active election-cycle slot.
+DO $
+BEGIN
+  IF EXISTS (
+    SELECT organisation_id FROM elections
+    WHERE organisation_id IS NOT NULL AND election_kind = 'real'
+      AND status IN ('draft', 'open', 'closed')
+    GROUP BY organisation_id HAVING count(*) > 1
+  ) THEN
+    RAISE EXCEPTION 'Migration 0028 blocked: at least one organisation already has multiple active real elections. Resolve the duplicate active cycles before retrying.';
+  END IF;
+END $;
+
 CREATE UNIQUE INDEX election_one_active_real_cycle_per_org_uq
   ON elections (organisation_id)
   WHERE election_kind = 'real' AND status IN ('draft', 'open', 'closed') AND organisation_id IS NOT NULL;
@@ -86,20 +100,23 @@ CREATE UNIQUE INDEX election_one_active_real_cycle_per_org_uq
 INSERT INTO election_entitlements (organisation_id, source, status)
 SELECT id, 'demo', 'available'
 FROM organisations
+WHERE status = 'active'
 ON CONFLICT (organisation_id) WHERE source = 'demo' DO NOTHING;
 
 CREATE OR REPLACE FUNCTION provision_organisation_demo_entitlement()
 RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-  INSERT INTO election_entitlements (organisation_id, source, status)
-  VALUES (NEW.id, 'demo', 'available')
-  ON CONFLICT (organisation_id) WHERE source = 'demo' DO NOTHING;
+  IF NEW.status = 'active' THEN
+    INSERT INTO election_entitlements (organisation_id, source, status)
+    VALUES (NEW.id, 'demo', 'available')
+    ON CONFLICT (organisation_id) WHERE source = 'demo' DO NOTHING;
+  END IF;
   RETURN NEW;
 END;
 $$;
 
 CREATE TRIGGER organisations_provision_demo_entitlement
-AFTER INSERT ON organisations
+AFTER INSERT OR UPDATE OF status ON organisations
 FOR EACH ROW EXECUTE FUNCTION provision_organisation_demo_entitlement();
 
 -- Keep assignment tenant ownership and demo/real classification consistent even
@@ -110,11 +127,15 @@ DECLARE
   entitlement_org uuid;
   entitlement_source text;
   election_org uuid;
-  election_kind text;
+  v_election_kind text;
 BEGIN
   SELECT organisation_id, source INTO entitlement_org, entitlement_source
   FROM election_entitlements WHERE id = NEW.entitlement_id;
-  SELECT organisation_id, election_kind INTO election_org, election_kind
+  IF NEW.election_id IS NULL AND NEW.status = 'released' AND NEW.election_id_snapshot IS NOT NULL THEN
+    RETURN NEW;
+  END IF;
+
+  SELECT organisation_id, election_kind INTO election_org, v_election_kind
   FROM elections WHERE id = NEW.election_id;
 
   IF entitlement_org IS NULL OR election_org IS NULL
@@ -123,8 +144,8 @@ BEGIN
     RAISE EXCEPTION 'Entitlement, assignment and election must belong to the same organisation';
   END IF;
 
-  IF (entitlement_source = 'demo' AND election_kind <> 'demo')
-     OR (entitlement_source <> 'demo' AND election_kind <> 'real') THEN
+  IF (entitlement_source = 'demo' AND v_election_kind <> 'demo')
+     OR (entitlement_source <> 'demo' AND v_election_kind <> 'real') THEN
     RAISE EXCEPTION 'Demo and real election entitlements cannot be interchanged';
   END IF;
 
@@ -133,6 +154,6 @@ END;
 $$;
 
 CREATE TRIGGER election_entitlement_assignment_tenant_check
-BEFORE INSERT OR UPDATE OF entitlement_id, organisation_id, election_id
+BEFORE INSERT OR UPDATE OF entitlement_id, organisation_id, election_id, status
 ON election_entitlement_assignments
 FOR EACH ROW EXECUTE FUNCTION validate_election_entitlement_assignment();
