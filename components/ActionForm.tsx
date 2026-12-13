@@ -4,6 +4,7 @@ import { startTransition, useActionState, useEffect, useId, useRef, useState, ty
 import type { ActionState } from '@/lib/action-utils';
 import { CopyButton } from './CopyButton';
 import { ShareLinkButton } from './ShareLinkButton';
+import { ErrorMessage } from './ErrorMessage';
 
 type Props = {
   action: (prev: ActionState, fd: FormData) => Promise<ActionState>;
@@ -89,8 +90,8 @@ export function ActionForm({ action, children, className, submitLabel, submitCla
           </button>
         )}
         {visible?.error && (
-          <div role="alert" className="mt-2 flex items-start gap-2 rounded-md bg-red-50 px-3 py-2 text-sm text-red-800">
-            <p className="flex-1">{visible.error}</p>
+          <div className="mt-2 flex items-start gap-2">
+            <div className="flex-1"><ErrorMessage message={visible.error} title={visible.title} nextStep={visible.nextStep} referenceId={visible.referenceId} severity={visible.severity} operationMayHaveChanged={visible.operationMayHaveChanged} /></div>
             <button type="button" onClick={() => setDismissed(true)} className="text-red-800/70 hover:text-red-900" aria-label="Dismiss">×</button>
           </div>
         )}
@@ -120,14 +121,14 @@ export function ActionForm({ action, children, className, submitLabel, submitCla
 
       {pendingFd && confirm && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm"
+          className="motion-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
           aria-labelledby={dialogTitleId}
           onClick={() => setPendingFd(null)}
         >
           <div
-            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl"
+            className="motion-modal-panel w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
             <h3 id={dialogTitleId} className="text-lg font-bold text-slate-900">

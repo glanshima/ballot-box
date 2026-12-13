@@ -7,6 +7,7 @@ import { HelpTip } from '@/components/HelpTip';
 import { PinCodeInput } from '@/components/PinCodeInput';
 import { LocalTimeWindow } from '@/components/LocalTimeWindow';
 import { ElectionVotingWindow } from '@/components/ElectionVotingWindow';
+import { ErrorMessage } from '@/components/ErrorMessage';
 
 type Channel = 'email' | 'sms' | 'whatsapp';
 const LABEL: Record<Channel, string> = { email: 'Email', sms: 'SMS', whatsapp: 'WhatsApp' };
@@ -28,6 +29,7 @@ export function ClaimFlow({ token, title, venueNotice, setupBeforeOpen = false, 
   const [code, setCode] = useState('');
   const [sent, setSent] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [errorDetails, setErrorDetails] = useState<{ title?: string; nextStep?: string; referenceId?: string; operationMayHaveChanged?: boolean }>({});
   const [busy, setBusy] = useState(false);
   const [pin, setPin] = useState('');
   const [pinConfirm, setPinConfirm] = useState('');
@@ -40,13 +42,19 @@ export function ClaimFlow({ token, title, venueNotice, setupBeforeOpen = false, 
   const localWindow = windowStart && windowEnd ? <LocalTimeWindow opensAt={windowStart} closesAt={windowEnd} /> : null;
   const votingSchedule = windowStart && windowEnd ? <ElectionVotingWindow opensAt={windowStart} closesAt={windowEnd} status={setupBeforeOpen ? 'draft' : 'open'} /> : null;
 
-  const fail = (status: number, data: Record<string, unknown>, fallback: string) =>
-    setError(status === 429 ? 'Too many attempts. Please wait a few minutes and try again.' : ((data.error as string) ?? fallback));
+  const clearError = () => { setError(null); setErrorDetails({}); };
+  const fail = (status: number, data: Record<string, unknown>, fallback: string, operationMayHaveChanged = false) => {
+    setError(status === 0 ? 'The connection ended before we could confirm the request.' : status === 429 ? 'Too many attempts. Please wait a few minutes and try again.' : ((data.error as string) ?? fallback));
+    setErrorDetails({ title: typeof data.title === 'string' ? data.title : undefined,
+      nextStep: status === 0 ? 'Check the current PIN or verification status before trying again.' : typeof data.nextStep === 'string' ? data.nextStep : undefined,
+      referenceId: typeof data.referenceId === 'string' ? data.referenceId : undefined,
+      operationMayHaveChanged: operationMayHaveChanged || data.operationMayHaveChanged === true });
+  };
 
   async function identify(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
-    setError(null);
+    clearError();
     const { status, data } = await post('/api/vote/claim/start', { token, identifier, action: 'options' });
     setBusy(false);
     if (status !== 200) return fail(status, data, 'This link is not available.');
@@ -60,7 +68,7 @@ export function ClaimFlow({ token, title, venueNotice, setupBeforeOpen = false, 
   async function sendOtp() {
     if (!channel) return;
     setBusy(true);
-    setError(null);
+    clearError();
     const { status, data } = await post('/api/vote/claim/start', { token, identifier, action: 'send_otp', channel });
     setBusy(false);
     if (status !== 200) return fail(status, data, 'Could not send a code. Please try again.');
@@ -70,7 +78,7 @@ export function ClaimFlow({ token, title, venueNotice, setupBeforeOpen = false, 
   async function verify(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
-    setError(null);
+    clearError();
     const { status, data } = await post('/api/vote/claim/verify', { token, identifier, method, code });
     setBusy(false);
     if (status === 200 && data.alreadyVoted) return setError('You have already voted in this election.');
@@ -82,19 +90,19 @@ export function ClaimFlow({ token, title, venueNotice, setupBeforeOpen = false, 
     e.preventDefault();
     if (pin !== pinConfirm) return setError('The PIN entries do not match.');
     setBusy(true);
-    setError(null);
+    clearError();
     const body = setupBeforeOpen
       ? { mode: 'grant', token, pin: pin.replace(/\s/g, '') }
       : { token, identifier, otp: code, pin: pin.replace(/\s/g, ''), intent: 'change' };
     const { status, data } = await post('/api/vote/claim/pin', body);
     setBusy(false);
-    if (status !== 200) return fail(status, data, 'Could not set your PIN. Check the code and try again.');
+    if (status !== 200) return fail(status, data, 'Could not set your PIN. Check the code and try again.', true);
     setPinSet(true);
   }
 
   async function checkPinOtp(e: React.FormEvent) {
     e.preventDefault();
-    setBusy(true); setError(null);
+    setBusy(true); clearError();
     const { status, data } = await post('/api/vote/claim/pin/check', { token, identifier, otp: code, intent: pinIntent });
     setBusy(false);
     if (status !== 200) return fail(status, data, 'Could not verify the code. Please try again.');
@@ -123,10 +131,10 @@ export function ClaimFlow({ token, title, venueNotice, setupBeforeOpen = false, 
         ) : pinMode && pinSet ? (
           <div className="mt-4 space-y-3 rounded bg-green-50 p-3 text-sm text-green-900" role="status"><p>Your PIN is set. Keep it private. {setupBeforeOpen ? <>Come back to this same link when voting opens{localWindow ? <> between {localWindow}</> : ''}.</> : 'Continue with your PIN to enter the ballot.'}</p>{setupBeforeOpen ? <button type="button" className="btn btn-secondary w-full" onClick={() => { setPinSet(false); setPinIntent('change'); setPinAuthorized(false); setCode(''); setPin(''); setPinConfirm(''); setSent(null); }}>Change PIN</button> : <button type="button" className="btn btn-primary w-full" onClick={() => { setPinSet(false); setMethod('code'); setCode(''); setPin(''); setPinConfirm(''); setSent(null); }}>Continue with my PIN</button>}</div>
         ) : setupBeforeOpen && pinAlreadySet ? (
-          <div className="mt-4 space-y-3 rounded bg-green-50 p-3" role="status"><h2 className="font-semibold text-green-950">PIN setup complete</h2><p className="text-sm text-green-900">Your PIN is already set. Come back to this same link when voting opens{localWindow ? <> between {localWindow}</> : ''}.</p><button type="button" className="btn btn-secondary w-full" onClick={() => { setPinAlreadySet(false); setPinAuthorized(false); setPinIntent('change'); setCode(''); setPin(''); setPinConfirm(''); setSent(null); setError(null); }}>Change PIN</button></div>
+          <div className="mt-4 space-y-3 rounded bg-green-50 p-3" role="status"><h2 className="font-semibold text-green-950">PIN setup complete</h2><p className="text-sm text-green-900">Your PIN is already set. Come back to this same link when voting opens{localWindow ? <> between {localWindow}</> : ''}.</p><button type="button" className="btn btn-secondary w-full" onClick={() => { setPinAlreadySet(false); setPinAuthorized(false); setPinIntent('change'); setCode(''); setPin(''); setPinConfirm(''); setSent(null); clearError(); }}>Change PIN</button></div>
         ) : pinMode && step === 'verify' && (setupBeforeOpen || method === 'otp') ? (
           <form onSubmit={setupBeforeOpen && !pinAuthorized ? checkPinOtp : setupPin} className="mt-4 space-y-3">
-            {!setupBeforeOpen && <label className="flex items-center gap-2 text-sm"><input type="radio" checked={method === 'code'} onChange={() => { setMethod('code'); setError(null); }} /> I already have a PIN</label>}
+            {!setupBeforeOpen && <label className="flex items-center gap-2 text-sm"><input type="radio" checked={method === 'code'} onChange={() => { setMethod('code'); clearError(); }} /> I already have a PIN</label>}
             <p className="text-sm text-slate-700">{setupBeforeOpen ? 'Verify your registered contact first. If your PIN is already set, we will show a reminder instead of asking you to set it again.' : 'Enter a verification code sent to your registered contact, then choose a replacement PIN.'}</p>
             {!setupBeforeOpen && otpChannels.length > 1 && <div className="flex gap-3 text-sm">{otpChannels.map((c) => <label key={c} className="flex items-center gap-1"><input type="radio" checked={channel === c} onChange={() => setChannel(c)} />{LABEL[c]}</label>)}</div>}
               {setupBeforeOpen && !pinAuthorized && <>
@@ -140,8 +148,8 @@ export function ClaimFlow({ token, title, venueNotice, setupBeforeOpen = false, 
               <fieldset><legend className="label">Confirm your PIN</legend><PinCodeInput value={pinConfirm} onChange={setPinConfirm} length={pinLength} pattern={pinPattern} label="Confirm PIN" masked /></fieldset>
             </>}
             <button className="btn btn-primary w-full" disabled={busy}>{busy ? (setupBeforeOpen && !pinAuthorized ? 'Checking code…' : 'Saving securely…') : setupBeforeOpen && !pinAuthorized ? 'Verify code' : 'Save PIN'}</button>
-            {error && <p role="alert" className="text-sm font-medium text-red-700">{error}</p>}
-            <button type="button" className="btn btn-secondary w-full" onClick={() => { setStep('identify'); setCode(''); setPin(''); setPinConfirm(''); setPinAuthorized(false); setError(null); }}>Back</button>
+            {error && <ErrorMessage message={error} {...errorDetails} />}
+            <button type="button" className="btn btn-secondary w-full" onClick={() => { setStep('identify'); setCode(''); setPin(''); setPinConfirm(''); setPinAuthorized(false); clearError(); }}>Back</button>
           </form>
         ) : pinMode && step === 'verify' ? (
           <form onSubmit={verify} className="mt-4 space-y-3">
@@ -149,14 +157,14 @@ export function ClaimFlow({ token, title, venueNotice, setupBeforeOpen = false, 
             {memberMode && <p className="text-sm text-slate-700">Membership verified. Enter your private PIN to continue.</p>}
             <span className="label">Your {pinLength}-character PIN</span>
               <PinCodeInput value={code.replace(/\s/g, '')} onChange={(next) => setCode(next.replace(/\s/g, ''))} length={pinLength} pattern={pinPattern} label="Your PIN" autoComplete="one-time-code" masked />
-            {error && <p role="alert" className="text-sm font-medium text-red-700">{error}</p>}
-              <div className="flex gap-2">{!memberMode && <button type="button" className="btn btn-secondary" onClick={() => { setStep('identify'); setPinIntent('setup'); setPinAlreadySet(false); setPinAuthorized(false); setSent(null); setCode(''); setPin(''); setPinConfirm(''); setPinSet(false); setError(null); }}>Back</button>}<button className="btn btn-primary flex-1" disabled={busy}>{busy ? 'Checking…' : 'Continue to vote'}</button></div>
+            {error && <ErrorMessage message={error} {...errorDetails} />}
+              <div className="flex gap-2">{!memberMode && <button type="button" className="btn btn-secondary" onClick={() => { setStep('identify'); setPinIntent('setup'); setPinAlreadySet(false); setPinAuthorized(false); setSent(null); setCode(''); setPin(''); setPinConfirm(''); setPinSet(false); clearError(); }}>Back</button>}<button className="btn btn-primary flex-1" disabled={busy}>{busy ? 'Checking…' : 'Continue to vote'}</button></div>
             {memberMode && <button type="button" className="btn btn-secondary w-full" onClick={() => setResetPin(true)}>Forgot PIN? Reset it</button>}
           </form>
         ) : pinMode ? (
           <form onSubmit={identify} className="mt-4 space-y-3">
             <div><label htmlFor="identifier" className="label">Registered email or phone number</label><input id="identifier" className="input" autoComplete="username" value={identifier} onChange={(e) => setIdentifier(e.target.value)} required /><p className="mt-1 text-xs text-slate-600">We will send a verification code to the registered contact. Your PIN is private and cannot be viewed by election administrators.</p></div>
-            {error && <p role="alert" className="text-sm font-medium text-red-700">{error}</p>}
+            {error && <ErrorMessage message={error} {...errorDetails} />}
             <button className="btn btn-primary w-full" disabled={busy}>{busy ? 'Please wait…' : 'Continue to PIN setup'}</button>
           </form>
         ) : (
@@ -167,7 +175,7 @@ export function ClaimFlow({ token, title, venueNotice, setupBeforeOpen = false, 
               <input id="identifier" className="input" autoComplete="username" inputMode="email" value={identifier} onChange={(e) => setIdentifier(e.target.value)} required />
               <p className="mt-1 text-xs text-slate-600">Use the one your election officer registered.</p>
             </div>
-            {error && <p role="alert" className="text-sm font-medium text-red-700">{error}</p>}
+            {error && <ErrorMessage message={error} {...errorDetails} />}
             <button className="btn btn-primary w-full" disabled={busy}>{busy ? 'Please wait…' : 'Continue'}</button>
           </form>
         ) : (
@@ -200,9 +208,9 @@ export function ClaimFlow({ token, title, venueNotice, setupBeforeOpen = false, 
               <label htmlFor="code" className="label">{method === 'otp' ? '6-digit code' : 'Access code'}</label>
               <input id="code" className="input tracking-widest" autoComplete="one-time-code" inputMode={method === 'otp' ? 'numeric' : 'text'} value={code} onChange={(e) => setCode(e.target.value)} required />
             </div>
-            {error && <p role="alert" className="text-sm font-medium text-red-700">{error}</p>}
+            {error && <ErrorMessage message={error} {...errorDetails} />}
             <div className="flex gap-2">
-              <button type="button" className="btn btn-secondary" onClick={() => { setStep('identify'); setError(null); setSent(null); setCode(''); }}>Back</button>
+              <button type="button" className="btn btn-secondary" onClick={() => { setStep('identify'); clearError(); setSent(null); setCode(''); }}>Back</button>
               <button className="btn btn-primary flex-1" disabled={busy}>{busy ? 'Checking…' : 'Verify'}</button>
             </div>
           </form>

@@ -5,6 +5,7 @@ import { getElection } from '@/lib/db/queries';
 import { checkLimitProd, getClientIp } from '@/lib/ratelimit';
 import { presenceSchema } from '@/lib/validators';
 import { geofenceCheck, makePresenceCookie, PRESENCE_COOKIE, PRESENCE_TTL_SECONDS, readPresenceCookie } from '@/lib/venue';
+import { unexpectedApiError } from '@/lib/errors/api';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,8 +39,7 @@ export async function POST(request: Request) {
     const res = NextResponse.json({ ok: true }, { headers: NO_STORE });
     res.cookies.set(PRESENCE_COOKIE, makePresenceCookie(key, election.id, true), { httpOnly: true, secure: true, sameSite: 'strict', path: '/', maxAge: PRESENCE_TTL_SECONDS });
     return res;
-  } catch {
-    console.error('[presence] unexpected error');
-    return json({ error: 'Something went wrong.' }, 500);
+  } catch (error) {
+    return json(unexpectedApiError('vote.presence', error), 500);
   }
 }

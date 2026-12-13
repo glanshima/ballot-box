@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { unexpectedApiError } from '@/lib/errors/api';
 import { makeClaimSession, sessionCookieHeaders } from '@/lib/claim-session';
 import { cookieFrom, forbidden, NO_STORE, json, originOk, tooMany } from '@/lib/claim-http';
 import { identifierHash } from '@/lib/crypto';
@@ -59,8 +60,7 @@ export async function POST(request: Request) {
     const res2 = NextResponse.json({ ok: true, alreadyVoted: false }, { headers: NO_STORE });
     for (const h of sessionCookieHeaders(makeClaimSession(election.id, res.voterId, election.publicTokenVersion))) res2.headers.append('Set-Cookie', h);
     return res2;
-  } catch {
-    console.error('[claim/verify] unexpected error');
-    return json({ error: 'Something went wrong. Please try again.' }, 500);
+  } catch (error) {
+    return json(unexpectedApiError('vote.claim.verify', error), 500);
   }
 }

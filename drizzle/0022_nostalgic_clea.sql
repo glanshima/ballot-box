@@ -1,0 +1,2 @@
+ALTER TABLE "elections" ADD CONSTRAINT "elections_shared_membership_voter_verification_check" CHECK (NOT "elections"."shared_membership_ids_enabled" OR "elections"."voter_verification_method" = 'membership_number');--> statement-breakpoint
+ALTER TABLE "membership_records" ADD CONSTRAINT "membership_records_spouse_contacts_check" CHECK ("membership_records"."member_role" <> 'spouse' OR ("membership_records"."email" IS NOT NULL AND "membership_records"."phone" IS NOT NULL));

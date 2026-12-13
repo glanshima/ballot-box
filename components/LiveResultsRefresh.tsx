@@ -2,10 +2,9 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { MONITORING_REFRESH_MS } from '@/lib/monitoring-config';
 
-const DEFAULT_REFRESH_SECONDS = 30;
-
-export function LiveResultsRefresh({ label = 'Live results refresh in', intervalSeconds = DEFAULT_REFRESH_SECONDS }: { label?: string; intervalSeconds?: number }) {
+export function LiveResultsRefresh({ label = 'Live results refresh in', intervalSeconds = MONITORING_REFRESH_MS.statusAndParticipation / 1000 }: { label?: string; intervalSeconds?: number }) {
   const router = useRouter();
   const [secondsLeft, setSecondsLeft] = useState(intervalSeconds);
 

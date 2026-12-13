@@ -93,7 +93,7 @@ export default async function NominatePage({ params, searchParams }: { params: P
           closesAt={e.nominationsCloseAt ? e.nominationsCloseAt.toISOString() : null}
           initialEmail={verifiedEmail}
           alreadyVerified={membershipVerified}
-        /> : <MembershipVerification electionId={e.id} participant="nominator" method={e.nominatorVerificationMethod as 'email' | 'phone' | 'membership_number'} phoneCheck={e.membershipPhoneCheck} numberFormat={e.membershipNumberFormat} maxLength={e.membershipNumberMaxLength} />
+        /> : <MembershipVerification electionId={e.id} participant="nominator" method={e.nominatorVerificationMethod as 'email' | 'phone' | 'membership_number'} phoneCheck={e.membershipPhoneCheck} numberFormat={e.membershipNumberFormat} maxLength={e.membershipNumberMaxLength} sharedMembershipIdsEnabled={e.sharedMembershipIdsEnabled} />
       ) : memberMode ? (
         membershipVerified || e.nominatorVerificationMethod === 'legacy' ? <MemberNominationFlow
           electionId={e.id}
@@ -104,7 +104,7 @@ export default async function NominatePage({ params, searchParams }: { params: P
           contactRequirement={e.nomineeContactRequirement}
           initialEmail={verifiedEmail}
           alreadyVerified={membershipVerified}
-        /> : <MembershipVerification electionId={e.id} participant="nominator" method={e.nominatorVerificationMethod as 'email' | 'phone' | 'membership_number'} phoneCheck={e.membershipPhoneCheck} numberFormat={e.membershipNumberFormat} maxLength={e.membershipNumberMaxLength} />
+        /> : <MembershipVerification electionId={e.id} participant="nominator" method={e.nominatorVerificationMethod as 'email' | 'phone' | 'membership_number'} phoneCheck={e.membershipPhoneCheck} numberFormat={e.membershipNumberFormat} maxLength={e.membershipNumberMaxLength} sharedMembershipIdsEnabled={e.sharedMembershipIdsEnabled} />
       ) : (
         <CandidateNominationContent election={e} candidateChoice={candidate} memberVerified={membershipVerified} memberId={verifiedMemberId} />
       )}
@@ -129,7 +129,7 @@ async function CandidateNominationContent({ election, candidateChoice, memberVer
   if (candidateType === 'member' && !memberVerified) return <div>
     {!memberOnly && <p className="mt-4 text-sm">Applying as a registered member. <a className="text-indigo-700 underline" href={`/nominate/${election.id}?candidate=external`}>Apply as an external candidate</a>.</p>}
     {memberOnly && <p className="mt-4 text-sm text-slate-700">Enter your member ID number below. We verify it against this election’s register before you continue.</p>}
-    <MembershipVerification electionId={election.id} participant="contestant" method={election.contestantVerificationMethod as 'email' | 'phone' | 'membership_number'} phoneCheck={election.membershipPhoneCheck} numberFormat={election.membershipNumberFormat} maxLength={election.membershipNumberMaxLength} />
+    <MembershipVerification electionId={election.id} participant="contestant" method={election.contestantVerificationMethod as 'email' | 'phone' | 'membership_number'} phoneCheck={election.membershipPhoneCheck} numberFormat={election.membershipNumberFormat} maxLength={election.membershipNumberMaxLength} sharedMembershipIdsEnabled={election.sharedMembershipIdsEnabled} />
   </div>;
   return <div className="space-y-4">
     {candidateType === 'member' && memberVerified && memberId && <p className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-950" role="status">Membership ID verified. This nomination will be linked to your verified member record.</p>}

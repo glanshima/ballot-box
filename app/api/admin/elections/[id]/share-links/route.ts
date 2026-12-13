@@ -3,6 +3,7 @@ import { requireElectionAction } from '@/lib/authz';
 import { logAudit } from '@/lib/audit';
 import { appUrl } from '@/lib/env';
 import { decrypt } from '@/lib/crypto';
+import { nominationLinkAvailability } from '@/lib/public-link-state';
 
 export const dynamic = 'force-dynamic';
 const labels = { announcement: 'Election announcement', voting: 'General voting link', nomination: 'Nomination link', contestants: 'Contestant information', results: 'Published results', outcome: 'Election outcome' } as const;
@@ -17,7 +18,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       if (enabled[category] !== true) continue;
       let url: string | null = null;
       if (category === 'voting' && election.sharedVotingEnabled && election.publicVoteTokenEnc) url = `${appUrl()}/vote/s/${decrypt(election.publicVoteTokenEnc)}`;
-      if (category === 'nomination' && election.nominationsEnabled) url = `${appUrl()}/nominate/${id}`;
+      if (category === 'nomination' && nominationLinkAvailability(election) === 'available') url = `${appUrl()}/nominate/${id}`;
       if ((category === 'results' || category === 'outcome') && election.status === 'published' && election.resultsPublic) url = `${appUrl()}/results/${id}?view=${category}`;
       if (category === 'contestants') url = `${appUrl()}/election/${id}?view=contestants`;
       if (category === 'announcement') url = `${appUrl()}/election/${id}`;

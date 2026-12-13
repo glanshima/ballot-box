@@ -1,0 +1,36 @@
+import { describe, expect, it } from 'vitest';
+import { errorPayload, ERROR_CATALOGUE } from '@/lib/errors/catalogue';
+import { AppError } from '@/lib/app-error';
+
+describe('error catalogue', () => {
+  it('provides user guidance and severity for every stable code', () => {
+    for (const [code, details] of Object.entries(ERROR_CATALOGUE)) {
+      expect(details.title, code).toBeTruthy();
+      expect(details.message, code).toBeTruthy();
+      expect(details.nextStep, code).toBeTruthy();
+      expect(['error', 'warning', 'info']).toContain(details.severity);
+    }
+  });
+
+  it('keeps API error text compatible and includes stable metadata', () => {
+    const response = errorPayload('VOT_NOT_OPEN');
+    expect(response.error).toBe('The scheduled voting period has not started.');
+    expect(response.errorCode).toBe('VOT_NOT_OPEN');
+    expect(response.nextStep).toContain('Return to this link');
+  });
+
+  it('marks unknown operation outcomes as unsafe to repeat blindly', () => {
+    const response = errorPayload('SYS_UNEXPECTED', { referenceId: 'ref-123' });
+    expect(response.operationMayHaveChanged).toBe(true);
+    expect(response.retryable).toBe(false);
+    expect(response.referenceId).toBe('ref-123');
+    expect(response.error).not.toContain('database');
+  });
+
+  it('preserves existing AppError message-only call sites', () => {
+    expect(new AppError('Election is locked.').message).toBe('Election is locked.');
+    const coded = new AppError('Voting is closed.', { code: 'VOT_CLOSED' });
+    expect(coded.code).toBe('VOT_CLOSED');
+    expect(coded.nextStep).toBe(ERROR_CATALOGUE.VOT_CLOSED.nextStep);
+  });
+});

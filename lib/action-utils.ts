@@ -1,10 +1,17 @@
 import { unstable_rethrow } from 'next/navigation';
 import { ZodError } from 'zod';
 import { AppError } from './app-error';
+import { errorPayload, type ErrorCode, type ErrorSeverity } from './errors/catalogue';
+import { logUnexpectedError } from './errors/diagnostics';
 
 export { AppError };
 
-export type ActionState = { ok: boolean; error?: string; message?: string; link?: string } | null;
+export type ActionState = {
+  ok: boolean; error?: string; message?: string; link?: string;
+  code?: ErrorCode; errorCode?: ErrorCode; title?: string; nextStep?: string;
+  severity?: ErrorSeverity; retryable?: boolean; referenceId?: string;
+  operationMayHaveChanged?: boolean;
+} | null;
 
 /** Wrap a server action body: returns {ok,error|message|link}, rethrows redirects/notFound. */
 export async function run(fn: () => Promise<string | { message: string; link?: string } | void>): Promise<ActionState> {
@@ -15,10 +22,20 @@ export async function run(fn: () => Promise<string | { message: string; link?: s
     return { ok: true };
   } catch (e) {
     unstable_rethrow(e);
-    if (e instanceof AppError) return { ok: false, error: e.message };
-    if (e instanceof ZodError) return { ok: false, error: e.issues[0]?.message ?? 'Invalid input.' };
-    console.error('[action] unexpected error:', e instanceof Error ? `${e.name}: ${e.message}` : 'unknown');
-    return { ok: false, error: 'Something went wrong. Please try again.' };
+    if (e instanceof AppError) return {
+      ok: false, error: e.message,
+      ...(e.code ? { code: e.code, errorCode: e.code } : {}),
+      ...(e.title ? { title: e.title } : {}), ...(e.nextStep ? { nextStep: e.nextStep } : {}),
+      ...(e.severity ? { severity: e.severity } : {}), ...(e.retryable !== undefined ? { retryable: e.retryable } : {}),
+      ...(e.operationMayHaveChanged ? { operationMayHaveChanged: true } : {}),
+    };
+    if (e instanceof ZodError) {
+      const details = errorPayload('SYS_VALIDATION', { message: e.issues[0]?.message ?? 'Some information is missing or invalid.' });
+      return { ...details, errorCode: details.code };
+    }
+    const referenceId = logUnexpectedError('server_action', e);
+    const details = errorPayload('SYS_UNEXPECTED', { referenceId });
+    return { ...details, errorCode: details.code };
   }
 }
 

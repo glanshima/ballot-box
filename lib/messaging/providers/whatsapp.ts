@@ -6,12 +6,13 @@ import type { MessageProvider } from '../types';
  * template names come from env. No free-form messages.
  * NOT verified against a live account in this build.
  */
-const TEMPLATE_ENV: Record<string, 'WHATSAPP_OTP_TEMPLATE' | 'WHATSAPP_INVITE_TEMPLATE'> = {
+const TEMPLATE_ENV: Record<string, 'WHATSAPP_OTP_TEMPLATE' | 'WHATSAPP_INVITE_TEMPLATE' | 'WHATSAPP_SCHEDULE_UPDATE_TEMPLATE'> = {
   otp: 'WHATSAPP_OTP_TEMPLATE',
   invitation: 'WHATSAPP_INVITE_TEMPLATE',
   reminder: 'WHATSAPP_INVITE_TEMPLATE',
   access_code_notice: 'WHATSAPP_INVITE_TEMPLATE',
   blind_code: 'WHATSAPP_INVITE_TEMPLATE',
+  schedule_update: 'WHATSAPP_SCHEDULE_UPDATE_TEMPLATE',
 };
 
 export const whatsappProvider = (env: Record<string, string | undefined> = process.env): MessageProvider => ({

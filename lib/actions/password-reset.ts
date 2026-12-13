@@ -53,13 +53,13 @@ export async function requestPasswordReset(_p: ActionState, fd: FormData): Promi
 export async function resetPassword(_p: ActionState, fd: FormData) {
   return run(async () => {
     const ip = getClientIp(await headers());
-    if (!(await checkLimit('passwordSubmit', ip))) throw new AppError('Too many attempts. Please try again later.');
+    if (!(await checkLimit('passwordSubmit', ip))) throw new AppError('Too many attempts. Please try again later.', { code: 'AUTH_TOO_MANY_ATTEMPTS' });
 
     const next = passwordSchema.parse(fd.get('password'));
     if (next !== String(fd.get('confirm') ?? '')) throw new AppError('Passwords do not match.');
 
     const adminId = await consumePasswordToken(String(fd.get('token') ?? ''));
-    if (!adminId) throw new AppError('This link is invalid or has expired. Ask a super admin for a new one.');
+    if (!adminId) throw new AppError('This link is invalid or has expired. Ask a super admin for a new one.', { code: 'AUTH_RESET_LINK_INVALID' });
 
     const [row] = await getDb()
       .select({ email: admins.email, isActive: admins.isActive })

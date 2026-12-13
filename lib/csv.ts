@@ -112,6 +112,10 @@ export function parseMembershipCsv(
     requireEmail: boolean;
     requirePhone: boolean;
     defaultCode?: string;
+    sharedEnabled?: boolean;
+    relationshipMode?: 'strict' | 'relaxed';
+    existingGroups?: Map<string, { memberId?: string; hasMember: boolean; hasSpouse: boolean }>;
+    existingContacts?: Set<string>;
   },
 ): MembershipImportRow[] {
   const rows = parseCsv(csv);
@@ -127,44 +131,88 @@ export function parseMembershipCsv(
   const nameCol = col(['fullname', 'full_name', 'full name', 'name'], 1);
   const emailCol = col(['email'], 2);
   const phoneCol = col(['phone', 'mobile'], 3);
+  const roleCol = hasHeader ? header.findIndex((h) => ['memberstatus', 'member_status', 'member status', 'relationship'].includes(h)) : -1;
   if (body.length > MAX_VOTER_ROWS) throw new Error(`Too many rows (maximum ${MAX_VOTER_ROWS} per import).`);
-  const seen = new Set<string>();
-  return body.map((row, i): MembershipImportRow => {
+  const seenContacts = new Set<string>();
+  const parsed = body.map((row, i): { result: MembershipImportRow; key?: string } => {
     const line = i + (hasHeader ? 2 : 1);
     const rawNumber = (row[numberCol] ?? '').trim();
     const rawName = (row[nameCol] ?? '').trim();
     const emailValue = (row[emailCol] ?? '').trim().toLowerCase();
     const rawPhone = (row[phoneCol] ?? '').trim();
+    const rawRole = roleCol >= 0 ? (row[roleCol] ?? '').trim().toLowerCase() : 'member';
     const base = {
       line,
       membershipNumber: rawNumber || null,
       fullName: rawName ? rawName.slice(0, 200) : null,
       email: emailValue || null,
       phone: rawPhone || null,
+      memberRole: rawRole === 'spouse' ? 'spouse' as const : 'member' as const,
     };
     const invalid = (reason: string): MembershipImportRow => ({ ...base, status: 'invalid', reason });
-    if (!rawNumber) return invalid('Membership number is required.');
-    if (!rawName || rawName.length > 200) return invalid('Full name is required (maximum 200 characters).');
+    if (roleCol >= 0 && !rawRole) return { result: invalid('Member Status is required: use Member or Spouse.') };
+    if (rawRole && rawRole !== 'member' && rawRole !== 'spouse') return { result: invalid('Member Status must be Member or Spouse.') };
+    if (rawRole === 'spouse' && !opts.sharedEnabled) return { result: invalid('Enable shared membership IDs in the election settings before importing Spouse rows.') };
+    if (!rawNumber) return { result: invalid('Membership number is required.') };
+    if (!rawName || rawName.length > 200) return { result: invalid('Full name is required (maximum 200 characters).') };
     let number: string;
     try {
       number = normalizeMembershipNumber(rawNumber, opts.format, opts.maxLength);
     } catch (e) {
-      return invalid(e instanceof Error ? e.message : 'Invalid membership number.');
+      return { result: invalid(e instanceof Error ? e.message : 'Invalid membership number.') };
     }
-    if (emailValue && !emailSchema.safeParse(emailValue).success) return invalid('Invalid email.');
-    if (opts.requireEmail && !emailValue) return invalid('Email is required by this election’s verification settings.');
+    if (emailValue && !emailSchema.safeParse(emailValue).success) return { result: invalid('Invalid email.') };
+    if (opts.requireEmail && !emailValue) return { result: invalid('Email is required by this election’s verification settings.') };
     let phone: string | null = null;
     if (rawPhone) {
       const parsed = normaliseCsvPhone(rawPhone, opts.defaultCode);
-      if (!parsed.ok) return invalid(parsed.error);
+      if (!parsed.ok) return { result: invalid(parsed.error) };
       phone = parsed.e164;
     }
-    if (opts.requirePhone && !phone) return invalid('Phone is required by this election’s verification settings.');
+    if (opts.requirePhone && !phone) return { result: invalid('Phone is required by this election’s verification settings.') };
+    if (opts.sharedEnabled && rawRole === 'spouse' && (!emailValue || !phone)) return { result: invalid('A spouse must have both a unique email and a unique phone number.') };
     const key = membershipNumberKey(number, opts.format);
     const result: MembershipImportRow = { ...base, membershipNumber: number, phone, status: 'valid' };
-    if (seen.has(key)) return { ...result, status: 'duplicate', reason: 'Duplicate membership number in this file.' };
-    seen.add(key);
-    if (opts.existing.has(key)) return { ...result, status: 'existing', reason: 'Membership number is already in this election’s register.' };
-    return result;
+    const contacts = [emailValue && `email:${emailValue}`, phone && `phone:${phone}`].filter((v): v is string => !!v);
+    if (contacts.some((contact) => opts.existingContacts?.has(contact) || seenContacts.has(contact))) {
+      return { result: { ...result, status: 'invalid', reason: 'Email or phone is already used by another register record.' }, key };
+    }
+    contacts.forEach((contact) => seenContacts.add(contact));
+    return { result, key };
   });
+
+  const groups = new Map<string, number[]>();
+  parsed.forEach((entry, index) => { if (entry.key && entry.result.status === 'valid') groups.set(entry.key, [...(groups.get(entry.key) ?? []), index]); });
+  for (const [key, indexes] of groups) {
+    const existing = opts.existingGroups?.get(key);
+    const legacyExists = opts.existing.has(key) && !existing;
+    const rowsForKey = indexes.map((i) => parsed[i]!.result);
+    if (!opts.sharedEnabled) {
+      if (legacyExists || existing?.hasMember || existing?.hasSpouse) {
+        for (const i of indexes) parsed[i]!.result = { ...parsed[i]!.result, status: 'existing', reason: 'Membership number is already in this election’s register.' };
+      } else if (indexes.length > 1) {
+        for (const i of indexes.slice(1)) parsed[i]!.result = { ...parsed[i]!.result, status: 'duplicate', reason: 'Duplicate membership number in this file.' };
+      }
+      continue;
+    }
+    const members = rowsForKey.filter((r) => r.memberRole === 'member');
+    const spouses = rowsForKey.filter((r) => r.memberRole === 'spouse');
+    const orphanSpouse = members.length === 0 && spouses.length === 1 && (!existing?.hasMember || existing.hasSpouse);
+    let reason: string | null = null;
+    if (legacyExists) reason = 'Membership number is already in this election’s register.';
+    else if (indexes.length > 2 || members.length > 1 || spouses.length > 1) reason = 'A shared membership number allows one Member and one Spouse only.';
+    else if (members.length === 1 && spouses.length === 1 && (existing?.hasMember || existing?.hasSpouse)) reason = 'This membership number already has a register record.';
+    else if (members.length === 1 && spouses.length === 0 && (existing?.hasMember || existing?.hasSpouse)) reason = 'Membership number is already in this election’s register.';
+    else if (orphanSpouse) reason = 'Spouse must be paired with a matching primary Member and there can only be one Spouse.';
+    else if (!((members.length === 1 && spouses.length === 1 && !existing?.hasMember && !existing?.hasSpouse)
+      || (members.length === 1 && spouses.length === 0 && !existing?.hasMember && !existing?.hasSpouse)
+      || (members.length === 0 && spouses.length === 1 && !!existing?.hasMember && !existing.hasSpouse))) reason = 'Use one Member record and at most one Spouse record for this membership number.';
+    if (reason) {
+      const errorStatus = existing?.hasMember || existing?.hasSpouse || legacyExists ? 'existing' : orphanSpouse ? 'invalid' : 'duplicate';
+      for (const i of indexes) parsed[i]!.result = { ...parsed[i]!.result, status: errorStatus, reason };
+    } else {
+      for (const i of indexes) if (parsed[i]!.result.memberRole === 'spouse') parsed[i]!.result = { ...parsed[i]!.result, relationshipPending: opts.relationshipMode !== 'relaxed' };
+    }
+  }
+  return parsed.map((entry) => entry.result);
 }

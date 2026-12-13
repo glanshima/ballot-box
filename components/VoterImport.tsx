@@ -5,11 +5,12 @@ import { previewVoters, type PreviewResult } from '@/lib/actions/voters';
 import { postCsvWithProgress, type CsvUploadProgress } from '@/lib/csv-upload-progress';
 import { ProgressBar } from './ProgressBar';
 import { COUNTRY_CALLING_CODES } from './CountryPhoneInput';
+import { ErrorMessage } from './ErrorMessage';
 
 export function VoterImport({ electionId, defaultCountryCode = '234' }: { electionId: string; defaultCountryCode?: string }) {
   const [csv, setCsv] = useState('');
   const [preview, setPreview] = useState<Extract<PreviewResult, { ok: true }> | null>(null);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string; errorCode?: string; referenceId?: string; importedCount?: number; totalCount?: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<CsvUploadProgress | null>(null);
   const [countryCode, setCountryCode] = useState(defaultCountryCode || '234');
@@ -40,11 +41,11 @@ export function VoterImport({ electionId, defaultCountryCode = '234' }: { electi
     setMsg(null);
     setProgress({ percentage: 0, stage: 'sending' });
     try {
-      const res = await postCsvWithProgress<{ ok: boolean; message: string }>(`/api/admin/elections/${electionId}/voter-import`, csv, setProgress, { countryCode });
-      setMsg({ ok: res.ok, text: res.message });
+      const res = await postCsvWithProgress<{ ok: boolean; message: string; errorCode?: string; referenceId?: string; importedCount?: number; totalCount?: number }>(`/api/admin/elections/${electionId}/voter-import`, csv, setProgress, { countryCode });
+      setMsg({ ok: res.ok, text: res.message, errorCode: res.errorCode, referenceId: res.referenceId, importedCount: res.importedCount, totalCount: res.totalCount });
       if (res.ok) { setPreview(null); setCsv(''); }
     } catch (e) {
-      setMsg({ ok: false, text: e instanceof Error ? e.message : 'Import failed. Please try again.' });
+      setMsg({ ok: false, text: e instanceof Error ? `${e.message} The server may have saved some rows. Refresh the voter list, then preview this CSV again; records already imported are skipped.` : 'We could not confirm the import result. Refresh the voter list, then preview this CSV again; records already imported are skipped.' });
     } finally {
       setBusy(false);
       setProgress(null);
@@ -95,7 +96,8 @@ export function VoterImport({ electionId, defaultCountryCode = '234' }: { electi
           {busy && progress && <div className="mt-3"><ProgressBar percentage={progress.percentage} label={progress.stage === 'sending' ? 'Uploading voter CSV' : 'Saving voter records'} /></div>}
         </div>
       )}
-      {msg && <p role={msg.ok ? 'status' : 'alert'} className={`mt-3 rounded-md px-3 py-2 text-sm ${msg.ok ? 'bg-green-50 text-green-900' : 'bg-red-50 text-red-800'}`}>{msg.text}</p>}
+      {msg?.ok && <p role="status" className="mt-3 rounded-md bg-green-50 px-3 py-2 text-sm text-green-900">{msg.text}</p>}
+      {msg && !msg.ok && <div className="mt-3"><ErrorMessage severity={msg.errorCode === 'FILE_IMPORT_PARTIAL' ? 'warning' : 'error'} title={msg.errorCode === 'FILE_IMPORT_PARTIAL' ? 'Import stopped before all rows were saved' : 'Import not completed'} message={msg.text} nextStep={msg.errorCode === 'FILE_IMPORT_PARTIAL' ? 'Refresh the voter list to confirm saved rows, then preview the same CSV again to import any missing rows.' : undefined} referenceId={msg.referenceId} operationMayHaveChanged={msg.errorCode === 'FILE_IMPORT_PARTIAL'} /></div>}
     </div>
   );
 }

@@ -3,6 +3,9 @@
 import { AuthError } from 'next-auth';
 import { signIn, signOut } from '@/auth';
 import type { ActionState } from '@/lib/action-utils';
+import { errorPayload } from '@/lib/errors/catalogue';
+import { logUnexpectedError } from '@/lib/errors/diagnostics';
+import { unstable_rethrow } from 'next/navigation';
 
 export async function login(_prev: ActionState, fd: FormData): Promise<ActionState> {
   try {
@@ -13,8 +16,10 @@ export async function login(_prev: ActionState, fd: FormData): Promise<ActionSta
     });
     return null;
   } catch (e) {
-    if (e instanceof AuthError) return { ok: false, error: 'Invalid email or password, or too many attempts.' };
-    throw e; // the success redirect is thrown by Auth.js and must propagate
+    unstable_rethrow(e); // keep successful redirects intact
+    if (e instanceof AuthError) return { ...errorPayload('AUTH_INVALID_CREDENTIALS') };
+    const referenceId = logUnexpectedError('admin.login', e);
+    return { ...errorPayload('SYS_UNEXPECTED', { referenceId }) };
   }
 }
 

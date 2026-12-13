@@ -1,6 +1,6 @@
 import { and, desc, eq, gt, isNull, sql } from 'drizzle-orm';
 import { getDb } from '@/lib/db/client';
-import { elections, membershipOtps, membershipRecords, voters, type Election } from '@/lib/db/schema';
+import { membershipOtps, membershipRecords, voters, type Election } from '@/lib/db/schema';
 import { generateOtp, identifierHash, otpHash, safeEqual } from '@/lib/crypto';
 import { membershipNumberHash, normalizeMembershipNumber, maskPhone } from './identity';
 import { normaliseEmail, normalisePhone } from '@/lib/phone';
@@ -24,6 +24,7 @@ export async function resolveMembershipIdentity(
   election: Election,
   method: MembershipMethod,
   credential: string,
+  contact?: string,
 ): Promise<VerificationIdentity | null> {
   const db = getDb();
   let row: typeof membershipRecords.$inferSelect | undefined;
@@ -34,8 +35,12 @@ export async function resolveMembershipIdentity(
     try { number = normalizeMembershipNumber(credential, election.membershipNumberFormat, election.membershipNumberMaxLength); }
     catch { return null; }
     const hash = membershipNumberHash(election.id, number, election.membershipNumberFormat);
-    const [found] = await db.select().from(membershipRecords).where(and(eq(membershipRecords.electionId, election.id), eq(membershipRecords.membershipNumberHash, hash), eq(membershipRecords.status, 'active'))).limit(1);
-    row = found;
+    const found = await db.select().from(membershipRecords).where(and(eq(membershipRecords.electionId, election.id), eq(membershipRecords.membershipNumberHash, hash), eq(membershipRecords.status, 'active'))).limit(2);
+    if (election.sharedMembershipIdsEnabled) {
+      const parsedContact = contact ? normalisePhone(contact, getEnv().DEFAULT_COUNTRY_CALLING_CODE) : null;
+      if (!parsedContact?.ok) return null;
+      row = found.find((candidate) => candidate.phone === parsedContact.e164);
+    } else if (found.length === 1) row = found[0];
     target = row?.phone ?? null;
     channel = 'sms';
   } else if (method === 'email') {
@@ -116,9 +121,11 @@ export async function consumeMembershipOtp(args: {
 }
 
 export async function eligibleForParticipant(election: Election, participant: MembershipParticipant, memberId: string): Promise<boolean> {
-  const [record] = await getDb().select({ id: membershipRecords.id, updatedAt: membershipRecords.updatedAt, status: membershipRecords.status })
+  const [record] = await getDb().select({ id: membershipRecords.id, updatedAt: membershipRecords.updatedAt, status: membershipRecords.status,
+    memberRole: membershipRecords.memberRole, relationshipStatus: membershipRecords.relationshipStatus })
     .from(membershipRecords).where(and(eq(membershipRecords.id, memberId), eq(membershipRecords.electionId, election.id), eq(membershipRecords.status, 'active'))).limit(1);
   if (!record) return false;
+  if (record.memberRole === 'spouse' && record.relationshipStatus !== 'approved') return false;
   if (participant === 'voter') {
     const [voter] = await getDb().select({ id: voters.id, hasVoted: voters.hasVoted })
       .from(voters).where(and(eq(voters.electionId, election.id), eq(voters.membershipRecordId, memberId))).limit(1);

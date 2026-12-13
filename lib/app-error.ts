@@ -1,2 +1,32 @@
-/** An error whose message is safe to show to the user. */
-export class AppError extends Error {}
+import { ERROR_CATALOGUE, type ErrorCode, type ErrorSeverity } from './errors/catalogue';
+
+export type AppErrorOptions = {
+  code?: ErrorCode;
+  title?: string;
+  nextStep?: string;
+  severity?: ErrorSeverity;
+  retryable?: boolean;
+  operationMayHaveChanged?: boolean;
+};
+
+/** A business-rule failure whose message is safe to show to the user. */
+export class AppError extends Error {
+  readonly code?: ErrorCode;
+  readonly title?: string;
+  readonly nextStep?: string;
+  readonly severity?: ErrorSeverity;
+  readonly retryable?: boolean;
+  readonly operationMayHaveChanged?: boolean;
+
+  constructor(message: string, options: AppErrorOptions = {}) {
+    super(message);
+    this.name = 'AppError';
+    this.code = options.code;
+    const catalogueEntry = options.code ? ERROR_CATALOGUE[options.code] : undefined;
+    this.title = options.title ?? catalogueEntry?.title;
+    this.nextStep = options.nextStep ?? catalogueEntry?.nextStep;
+    this.severity = options.severity ?? catalogueEntry?.severity;
+    this.retryable = options.retryable ?? catalogueEntry?.retryable;
+    this.operationMayHaveChanged = options.operationMayHaveChanged ?? false;
+  }
+}

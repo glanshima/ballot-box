@@ -29,11 +29,14 @@ export default async function InvitationsTab({ params, searchParams }: { params:
   const count = (s: string) => summary.filter((v) => v.inviteStatus === s && !v.hasVoted).length;
   const waiting = count('pending') + count('failed');
 
-  const queued = (await outboxStats(id)).filter((r) => r.status === 'queued').reduce((n, r) => n + r.n, 0);
+  const stats = await outboxStats(id);
+  const queued = stats.filter((r) => r.status === 'queued').reduce((n, r) => n + r.n, 0);
+  const queuedLifecycleEmails = stats.filter((r) => r.status === 'queued' && r.channel === 'email' && ['election_launched', 'voting_closed', 'results_published'].includes(r.type)).reduce((n, r) => n + r.n, 0);
 
   return (
     <div className="space-y-6">
       {can && <SendingPanel electionId={id} queued={queued} />}
+      {!can && queuedLifecycleEmails > 0 && <SendingPanel electionId={id} queued={queuedLifecycleEmails} lifecycleOnly />}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {(['pending', 'sent', 'failed', 'exported'] as const).map((s) => (
           <div key={s} className="card !p-4">

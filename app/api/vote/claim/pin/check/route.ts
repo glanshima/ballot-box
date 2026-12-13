@@ -9,6 +9,7 @@ import { identifierHash } from '@/lib/crypto';
 import { presenceOk, PRESENCE_COOKIE, resolveSharedElectionForPinSetup, verifyOtp } from '@/lib/vote-claim';
 import { makePinSetupGrant, pinSetupCookieHeader } from '@/lib/pin-setup-session';
 import { and, eq } from 'drizzle-orm';
+import { unexpectedApiError } from '@/lib/errors/api';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,8 +41,7 @@ export async function POST(request: Request) {
     const response = NextResponse.json({ ok: true, alreadySet: !!voter.voterPinHash }, { headers: { 'Cache-Control': 'no-store' } });
     response.headers.append('Set-Cookie', pinSetupCookieHeader(makePinSetupGrant(election.id, voter.id, mode)));
     return response;
-  } catch {
-    console.error('[claim/pin/check] unexpected error');
-    return json({ error: 'Something went wrong. Please try again.' }, 500);
+  } catch (error) {
+    return json(unexpectedApiError('vote.pin.verify', error), 500);
   }
 }

@@ -43,6 +43,7 @@ Sign in at `/` with your admin email and password — the landing page is the on
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Rate limiting |
 | `BLOB_READ_WRITE_TOKEN` | Image storage |
 | `CRON_SECRET` | Protects `/api/cron/close-elections` |
+| `WHATSAPP_SCHEDULE_UPDATE_TEMPLATE` | Optional pre-approved Meta template for schedule-change notices; required when WhatsApp is the only reachable delivery channel |
 
 ## Email (Resend)
 

@@ -2,19 +2,22 @@ import { NextResponse } from 'next/server';
 import { logAudit } from '@/lib/audit';
 import { electionFor, getAdminUser } from '@/lib/authz';
 import { loadResultsForViewer, resultsToCsv, sha256Hex } from '@/lib/results';
+import { errorPayload } from '@/lib/errors/catalogue';
+import { unexpectedApiError } from '@/lib/errors/api';
 
 export const dynamic = 'force-dynamic';
 
 /** Results CSV + SHA-256 of the exact bytes returned (header + audit log). Read-only. */
 export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
-  const { id } = await ctx.params;
-  const user = await getAdminUser();
-  if (!user) return NextResponse.json({ error: 'Unauthorised' }, { status: 401 });
-  const election = await electionFor(user, id);
-  if (!election) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  try {
+    const { id } = await ctx.params;
+    const user = await getAdminUser();
+    if (!user) return NextResponse.json({ error: 'Unauthorised' }, { status: 401, headers: { 'Cache-Control': 'no-store' } });
+    const election = await electionFor(user, id);
+    if (!election) return NextResponse.json({ error: 'Not found' }, { status: 404, headers: { 'Cache-Control': 'no-store' } });
 
   const res = await loadResultsForViewer(id, 'admin');
-  if (!res.ok) return NextResponse.json({ error: 'Results are not available yet.' }, { status: res.status });
+  if (!res.ok) return NextResponse.json(errorPayload('RES_NOT_AVAILABLE'), { status: res.status, headers: { 'Cache-Control': 'no-store' } });
 
   const csv = resultsToCsv(res.election, res.results);
   const hash = sha256Hex(csv);
@@ -28,4 +31,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       'Cache-Control': 'no-store',
     },
   });
+  } catch (error) {
+    return NextResponse.json(unexpectedApiError('results.export.csv', error), { status: 500, headers: { 'Cache-Control': 'no-store' } });
+  }
 }

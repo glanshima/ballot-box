@@ -72,11 +72,9 @@ export async function lookupByRef(ref: VoterRef): Promise<VoterState> {
   const now = new Date(row.now);
   const schedule = { title: row.title, opensAt: row.opensAt, closesAt: row.closesAt, status: row.status };
   if (row.hasVoted) return { status: 'voted', election: schedule };
-  // The personal-token expiry only applies to the personal path; a claim session has its own TTL.
-  // Election schedule is authoritative: when an open election's close time was extended,
-  // an older expiry timestamp must not make its still-current (unrotated) link expire early.
-  const tokenExpiresAt = row.expiresAt && row.expiresAt < row.closesAt ? row.closesAt : row.expiresAt;
-  if ('tokenHash' in ref && (!tokenExpiresAt || tokenExpiresAt <= now)) return { status: 'expired', election: schedule };
+  // Personal links have their own expiry. Schedule-extension actions update that expiry
+  // alongside the election close time; an expired link must not be revived implicitly.
+  if ('tokenHash' in ref && (!row.expiresAt || row.expiresAt <= now)) return { status: 'expired', election: schedule };
   if (row.status === 'closed' || row.status === 'published' || now >= row.closesAt) return { status: 'closed', election: schedule };
   if (row.status !== 'open' || now < row.opensAt) return {
     status: 'not_open',

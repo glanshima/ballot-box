@@ -16,7 +16,7 @@ type E = {
 /** Options, voters and timings may only be edited while the election is a draft. */
 export function assertDraft(e: Pick<E, 'status'>) {
   if (e.status !== 'draft') {
-    throw new AppError('This election is locked: it can no longer be edited once it has been launched.');
+    throw new AppError('This election is locked: it can no longer be edited once it has been launched.', { code: 'ELC_SETTINGS_LOCKED' });
   }
 }
 
