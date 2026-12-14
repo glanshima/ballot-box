@@ -10,6 +10,8 @@ export function electionEntitlementPrice(): { amountMinor: number; currency: str
 }
 
 export function formatMoney(amountMinor: number, currency: string): string {
-  const digits = new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits;
-  return new Intl.NumberFormat('en', { style: 'currency', currency }).format(amountMinor / (10 ** digits));
+  const locale = currency.toUpperCase() === 'NGN' ? 'en-NG' : 'en';
+  const formatter = new Intl.NumberFormat(locale, { style: 'currency', currency: currency.toUpperCase(), currencyDisplay: 'symbol' });
+  const digits = formatter.resolvedOptions().maximumFractionDigits ?? 2;
+  return formatter.format(amountMinor / (10 ** digits));
 }
