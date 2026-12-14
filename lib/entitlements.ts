@@ -25,7 +25,7 @@ export async function reserveRealElectionEntitlement(organisationId: string): Pr
   `);
   const claimed = rowsOf<ClaimedEntitlement>(result)[0];
   if (!claimed) {
-    throw new AppError('No paid election entitlement is available. Purchase an election entitlement before creating a real election.', { code: 'ELECTION_ENTITLEMENT_REQUIRED' });
+    throw new AppError('No paid election entitlement is available. Purchase an election entitlement before creating a real election.', { code: 'ELC_ENTITLEMENT_REQUIRED' });
   }
   return claimed.id;
 }

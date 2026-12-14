@@ -7,6 +7,8 @@ const schema = z.object({
   ADMIN_EMAIL: z.string().email().optional(),
   ADMIN_PASSWORD_HASH: z.string().min(20).optional(),
   APP_URL: z.string().url(),
+  ELECTION_ENTITLEMENT_AMOUNT_MINOR: z.string().optional(),
+  ELECTION_ENTITLEMENT_CURRENCY: z.string().optional(),
   RESEND_API_KEY: z.string().optional(),
   EMAIL_FROM: z.string().optional(),
   EMAIL_FROM_NAME: z.string().optional(),

@@ -29,7 +29,7 @@ function validMinorAmount(value: number) {
 }
 
 export async function initializePaystackCheckout(input: PaystackCheckoutInput) {
-  if (!/^[^\s@]+@[^\s@]+\\.[^\s@]+$/.test(input.email)) throw new Error('Enter a valid billing email.');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email)) throw new Error('Enter a valid billing email.');
   if (!validMinorAmount(input.amountMinor)) throw new Error('Payment amount must be a positive whole number in minor units.');
   if (!/^[A-Z]{3}$/.test(input.currency)) throw new Error('Use a valid three-letter currency code.');
   if (!/^[A-Za-z0-9._=-]{8,100}$/.test(input.reference)) throw new Error('Payment reference is invalid.');
@@ -54,10 +54,14 @@ export async function initializePaystackCheckout(input: PaystackCheckoutInput) {
     message?: string;
     data?: { authorization_url?: string; access_code?: string; reference?: string };
   } | null;
-  if (!response.ok || !payload?.status || !payload.data?.authorization_url || !payload.data.reference) {
+  if (!response.ok || !payload?.status || !payload.data?.authorization_url || payload.data.reference !== input.reference) {
     throw new Error(payload?.message || 'Paystack could not initialize this payment.');
   }
-  return { authorizationUrl: payload.data.authorization_url, accessCode: payload.data.access_code ?? null, reference: payload.data.reference };
+  const authorizationUrl = new URL(payload.data.authorization_url);
+  if (authorizationUrl.protocol !== 'https:' || !['paystack.com', 'checkout.paystack.com'].some((host) => authorizationUrl.hostname === host || authorizationUrl.hostname.endsWith(`.${host}`))) {
+    throw new Error('Paystack returned an invalid checkout URL.');
+  }
+  return { authorizationUrl: authorizationUrl.toString(), accessCode: payload.data.access_code ?? null, reference: payload.data.reference };
 }
 
 export async function verifyPaystackTransaction(reference: string): Promise<PaystackVerifiedTransaction> {
