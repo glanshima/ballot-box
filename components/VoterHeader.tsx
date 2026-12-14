@@ -1,4 +1,4 @@
-import { BrandMark } from '@/components/landing/BrandMark';
+import { BallotBoxBrand } from '@/components/BallotBoxBrand';
 
 /* Election branding is stored in the existing blob store; keep native img rendering for those remote URLs. */
 /* eslint-disable @next/next/no-img-element */
@@ -48,8 +48,6 @@ export function VoterHeader({
     <div className="min-w-0 text-center">
       {brandingMode !== 'none' && orgName ? (
         <p className="text-xl font-bold leading-tight text-indigo-950 sm:text-2xl">{orgName}</p>
-      ) : !hasBranding ? (
-        <p className="text-sm font-bold text-indigo-950">BallotBox</p>
       ) : null}
       {showIdentityDetails ? (
         <>
@@ -92,7 +90,7 @@ export function VoterHeader({
           ) : null}
           {!hasBranding ? (
             <div className="mb-2 flex justify-center">
-              <BrandMark className="h-16 w-16 rounded-xl bg-indigo-950 p-2" />
+              <BallotBoxBrand variant="voter" />
             </div>
           ) : null}
           {identityBlock}
