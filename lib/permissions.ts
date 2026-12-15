@@ -7,6 +7,7 @@ export const ORGANISATION_PERMISSIONS = [
   'organisation.accounts.create_aem',
   'organisation.accounts.manage',
   'organisation.elections.create',
+  'organisation.payments.manage',
   'organisation.elections.view',
   'organisation.reports.view',
   'organisation.activity.view',
