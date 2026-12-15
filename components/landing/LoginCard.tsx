@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import { startTransition, useActionState, useEffect, useState, type FormEvent } from 'react';
 import { login } from '@/lib/actions/login';
-import { BrandMark } from './BrandMark';
+import { BallotBoxBrand } from '@/components/BallotBoxBrand';
+import { useChristmasBranding } from '@/components/SeasonalBrandingProvider';
 import { ArrowRightIcon, EyeIcon, EyeOffIcon, LockIcon, ShieldCheckIcon, UserIcon } from './icons';
 
 /** Only the email is kept on this device — never the password. */
@@ -20,6 +21,7 @@ const fieldClass =
   'login-field w-full rounded-xl border border-slate-200 bg-white pl-12 pr-4 text-base text-slate-900 shadow-[0_1px_2px_rgba(10,42,102,0.05)] transition-[border-color,box-shadow] duration-200 ease-out placeholder:text-slate-400 focus:border-brand-azure focus:outline-none focus:ring-4 focus:ring-brand-azure/15 motion-reduce:transition-none';
 
 export function LoginCard({ notice }: { notice: LoginNotice }) {
+  const christmas = useChristmasBranding();
   const [state, formAction, pending] = useActionState(login, null);
   const [email, setEmail] = useState('');
   const [remember, setRemember] = useState(false);
@@ -66,8 +68,8 @@ export function LoginCard({ notice }: { notice: LoginNotice }) {
       aria-labelledby="login-heading"
       className="login-card w-full max-w-[29rem] rounded-[1.75rem] bg-white shadow-card ring-1 ring-white/70 xl:flex xl:flex-col xl:justify-center"
     >
-      <div className="login-badge mx-auto grid place-items-center rounded-full bg-gradient-to-b from-[#f2f7ff] to-[#dbe8ff] ring-1 ring-brand-sky">
-        <BrandMark className="h-10 w-10" />
+      <div className={christmas ? 'mx-auto mb-4 flex min-h-16 max-w-full items-center justify-center' : 'login-badge mx-auto grid place-items-center rounded-full bg-gradient-to-b from-[#f2f7ff] to-[#dbe8ff] ring-1 ring-brand-sky'}>
+        <BallotBoxBrand variant="login" />
       </div>
 
       <h2 id="login-heading" className="text-center font-display text-[1.6rem] font-extrabold tracking-[-0.02em] text-brand-navy">

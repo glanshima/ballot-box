@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Image from 'next/image';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { BrandMark } from '@/components/landing/BrandMark';
+import { BallotBoxBrand } from '@/components/BallotBoxBrand';
 import { LoginCard, type LoginNotice } from '@/components/landing/LoginCard';
 import { ChevronRightIcon, MailIcon, PhoneIcon, WhatsAppIcon } from '@/components/landing/icons';
 import { getAdminUser } from '@/lib/authz';
@@ -62,12 +62,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
       />
 
       <header className={`landing-header relative z-10 flex items-center ${gutter}`}>
-        <Link href="/" aria-label="BallotBox home" className="inline-flex items-center gap-3 rounded-xl focus-visible:outline-brand-royal">
-          <BrandMark className="h-12 w-12 drop-shadow-[0_6px_10px_rgba(10,42,102,0.18)] sm:h-14 sm:w-14" />
-          <span className="font-display text-[1.9rem] font-extrabold tracking-[-0.04em] sm:text-[2.4rem]">
-            <span className="text-brand-navy">Ballot</span>
-            <span className="text-brand-royal">Box</span>
-          </span>
+        <Link href="/" aria-label="BallotBox home" className="inline-flex max-w-full items-center rounded-xl focus-visible:outline-brand-royal">
+          <BallotBoxBrand variant="landing" />
         </Link>
       </header>
 
