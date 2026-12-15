@@ -1,31 +1,35 @@
-import { asc, eq, inArray, sql } from 'drizzle-orm';
+import { asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { redirect } from 'next/navigation';
 import { BillingCheckoutForm } from '@/components/BillingCheckoutForm';
 import { requireAdminPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
-import { electionEntitlements, electionOrders, paymentTransactions } from '@/lib/db/schema';
-import { startElectionEntitlementCheckout, billingOrganisationsForUser } from '@/lib/actions/billing';
+import { auditLog, electionEntitlements, electionOrders, organisations, paymentTransactions } from '@/lib/db/schema';
+import { startElectionEntitlementCheckout } from '@/lib/actions/billing';
+import { billingOrganisationsForSystemAdmin } from '@/lib/payments/queries';
+import { billingSurfaceForRole } from '@/lib/payments/access';
 import { electionEntitlementPrice, formatMoney } from '@/lib/payments/pricing';
 
 export const metadata = { title: 'Billing' };
 
 export default async function BillingPage() {
   const user = await requireAdminPage();
-  const canManageBilling = user.role === 'super_admin' || user.role === 'system_admin';
-  if (!canManageBilling) return <div className="card"><h1 className="text-xl font-bold">Billing</h1><p className="hint mt-2">Billing is available to your organisation’s System Admin.</p></div>;
+  const surface = billingSurfaceForRole(user.role);
+  if (surface === 'platform') return <PlatformBilling />;
+  if (surface === 'denied') redirect('/admin');
 
   const db = getDb();
-  const orgs = await billingOrganisationsForUser(user.id, user.role);
+  const orgs = await billingOrganisationsForSystemAdmin(user);
   const orgIds = orgs.map((org) => org.id);
   const [orders, credits] = orgIds.length ? await Promise.all([
     db.select({ id: electionOrders.id, organisationId: electionOrders.organisationId, amountMinor: electionOrders.amountMinor, currency: electionOrders.currency, paymentMethod: electionOrders.paymentMethod, status: electionOrders.status, createdAt: electionOrders.createdAt, reference: paymentTransactions.providerReference, paymentStatus: paymentTransactions.status })
-      .from(electionOrders).leftJoin(paymentTransactions, eq(paymentTransactions.orderId, electionOrders.id)).where(inArray(electionOrders.organisationId, orgIds)).orderBy(asc(electionOrders.createdAt)),
+      .from(electionOrders).leftJoin(paymentTransactions, eq(paymentTransactions.orderId, electionOrders.id)).where(inArray(electionOrders.organisationId, orgIds)).orderBy(desc(electionOrders.createdAt)),
     db.select({ organisationId: electionEntitlements.organisationId, status: electionEntitlements.status, count: sql<number>`count(*)::int` }).from(electionEntitlements)
       .where(inArray(electionEntitlements.organisationId, orgIds)).groupBy(electionEntitlements.organisationId, electionEntitlements.status),
   ]) : [[], []];
   const price = electionEntitlementPrice();
 
   return <div className="space-y-6">
-    <header><h1 className="text-2xl font-bold tracking-tight text-slate-900">Billing</h1><p className="mt-1 text-sm text-slate-600">Purchase and track election entitlements for your organisation.</p></header>
+    <header><h1 className="text-2xl font-bold tracking-tight text-slate-900">Organisation Billing</h1><p className="mt-1 text-sm text-slate-600">Purchase and track election entitlements for your assigned organisation{orgs.length === 1 ? '' : 's'}.</p></header>
     {!price && <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">Online purchase is not available yet. BallotBox has not configured the entitlement price and currency.</p>}
     {orgs.length === 0 ? <p className="card text-sm text-slate-600">No active organisations are assigned to your account.</p> : orgs.map((org) => {
       const summary = credits.filter((credit) => credit.organisationId === org.id);
@@ -43,15 +47,86 @@ export default async function BillingPage() {
         </dl>
         <BillingCheckoutForm action={startElectionEntitlementCheckout} organisationId={org.id} email={user.email} disabled={!price} />
         <div className="mt-6 border-t border-slate-100 pt-4">
-          <h3 className="text-sm font-semibold text-slate-800">Order history</h3>
+          <h3 className="text-sm font-semibold text-slate-800">Order and payment history</h3>
           {orgOrders.length === 0 ? <p className="hint mt-2">No orders yet.</p> : <ul className="mt-2 divide-y divide-slate-100">
             {orgOrders.map((order) => <li className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm" key={order.id}>
-              <span>{formatMoney(order.amountMinor, order.currency)} · {order.paymentMethod === 'paystack' ? 'Paystack' : order.paymentMethod} · {order.createdAt.toLocaleString()}</span>
-              <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">{order.status === 'paid' ? 'Paid' : order.paymentStatus === 'rejected' ? 'Checkout failed' : 'Awaiting payment'}</span>
+              <span>{formatMoney(order.amountMinor, order.currency)} · Paystack · {order.createdAt.toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}{order.reference && <> · Ref <code>{order.reference}</code></>}</span>
+              <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">Order: {order.status} · Payment: {order.paymentStatus ?? 'not started'}</span>
             </li>)}
           </ul>}
         </div>
       </section>;
     })}
+  </div>;
+}
+
+async function PlatformBilling() {
+  const db = getDb();
+  const [orgs, orders, orderCounts, entitlementCounts, credits, audit] = await Promise.all([
+    db.select({ id: organisations.id, name: organisations.name, status: organisations.status }).from(organisations).orderBy(asc(organisations.name)),
+    db.select({ id: electionOrders.id, organisationId: electionOrders.organisationId, organisationName: organisations.name, amountMinor: electionOrders.amountMinor, currency: electionOrders.currency, paymentMethod: electionOrders.paymentMethod, orderStatus: electionOrders.status, createdAt: electionOrders.createdAt, reference: paymentTransactions.providerReference, provider: paymentTransactions.provider, paymentStatus: paymentTransactions.status, verifiedAt: paymentTransactions.verifiedAt })
+      .from(electionOrders).innerJoin(organisations, eq(electionOrders.organisationId, organisations.id)).leftJoin(paymentTransactions, eq(paymentTransactions.orderId, electionOrders.id)).orderBy(desc(electionOrders.createdAt)),
+    db.select({ status: electionOrders.status, count: sql<number>`count(*)::int` }).from(electionOrders).groupBy(electionOrders.status),
+    db.select({ organisationId: electionEntitlements.organisationId, source: electionEntitlements.source, status: electionEntitlements.status, count: sql<number>`count(*)::int` }).from(electionEntitlements).groupBy(electionEntitlements.organisationId, electionEntitlements.source, electionEntitlements.status),
+    db.select({ id: electionEntitlements.id, organisationId: electionEntitlements.organisationId, source: electionEntitlements.source, status: electionEntitlements.status, issuedAt: electionEntitlements.issuedAt, orderId: electionEntitlements.orderId, organisationName: organisations.name })
+      .from(electionEntitlements).innerJoin(organisations, eq(electionEntitlements.organisationId, organisations.id)).orderBy(desc(electionEntitlements.issuedAt)),
+    db.select({ actor: auditLog.actor, action: auditLog.action, organisationId: auditLog.organisationId, targetId: auditLog.targetId, createdAt: auditLog.createdAt })
+      .from(auditLog).where(sql`${auditLog.action} LIKE 'billing.%'`).orderBy(desc(auditLog.createdAt)).limit(100),
+  ]);
+  const countEntitlements = (status: string) => entitlementCounts.reduce((sum, row) => sum + (row.status === status ? row.count : 0), 0);
+  const available = countEntitlements('available');
+  const reserved = countEntitlements('reserved');
+  const consumed = countEntitlements('consumed');
+  const paid = orderCounts.find((row) => row.status === 'paid')?.count ?? 0;
+  const pending = orderCounts.find((row) => row.status === 'pending')?.count ?? 0;
+
+  return <div className="space-y-6">
+    <header><h1 className="text-2xl font-bold tracking-tight text-slate-900">Platform Billing</h1><p className="mt-1 text-sm text-slate-600">Read-only overview of organisation orders, payment attempts, and election entitlements.</p></header>
+    <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+      {[['Organisations', orgs.length], ['Paid orders', paid], ['Pending orders', pending], ['Available credits', available], ['Reserved / consumed', `${reserved} / ${consumed}`]].map(([label, value]) => <div key={label} className="card p-4"><dt className="text-xs text-slate-500">{label}</dt><dd className="mt-1 text-xl font-bold text-slate-900">{value}</dd></div>)}
+    </dl>
+
+    <section className="card overflow-x-auto">
+      <h2 className="text-lg font-bold text-slate-900">Organisations and entitlement balances</h2>
+      <table className="mt-3 w-full min-w-[640px] text-left text-sm">
+        <thead><tr className="border-b text-xs text-slate-500"><th className="py-2 pr-3">Organisation</th><th className="py-2 pr-3">Status</th><th className="py-2 pr-3">Available</th><th className="py-2 pr-3">Reserved</th><th className="py-2 pr-3">Consumed</th><th className="py-2">Entitlement sources</th></tr></thead>
+        <tbody>{orgs.map((org) => {
+          const rows = entitlementCounts.filter((credit) => credit.organisationId === org.id);
+          const count = (status: string) => rows.filter((credit) => credit.status === status).reduce((sum, credit) => sum + credit.count, 0);
+          const sources = [...new Set(rows.map((credit) => credit.source))].join(', ') || '—';
+          return <tr key={org.id} className="border-b border-slate-100"><td className="py-2 pr-3 font-medium"><a className="text-indigo-700 underline" href={`#billing-${org.id}`}>{org.name}</a></td><td className="py-2 pr-3">{org.status}</td><td className="py-2 pr-3">{count('available')}</td><td className="py-2 pr-3">{count('reserved')}</td><td className="py-2 pr-3">{count('consumed')}</td><td className="py-2">{sources}</td></tr>;
+        })}</tbody>
+      </table>
+      {orgs.length === 0 && <p className="hint mt-3">No organisations found.</p>}
+      <div className="mt-4 space-y-2">{orgs.map((org) => <details id={`billing-${org.id}`} key={org.id} className="rounded-lg border border-slate-200 px-3 py-2">
+        <summary className="cursor-pointer text-sm font-semibold text-slate-800">{org.name} billing record</summary>
+        <h3 className="mt-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Orders</h3>
+        {orders.filter((order) => order.organisationId === org.id).length === 0 ? <p className="hint mt-1">No orders recorded.</p> : <ul className="divide-y divide-slate-100">{orders.filter((order) => order.organisationId === org.id).map((order) => <li key={order.id} className="py-2 text-sm">{formatMoney(order.amountMinor, order.currency)} · order {order.orderStatus} · payment {order.paymentStatus ?? 'not started'} · <code>{order.reference ?? '—'}</code></li>)}</ul>}
+        <h3 className="mt-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Entitlements</h3>
+        {credits.filter((credit) => credit.organisationId === org.id).length === 0 ? <p className="hint mt-1">No entitlements recorded in the latest 500 entries.</p> : <ul className="divide-y divide-slate-100">{credits.filter((credit) => credit.organisationId === org.id).map((credit) => <li key={credit.id} className="py-2 text-sm">{credit.source} · {credit.status} · order <code>{credit.orderId ?? '—'}</code> · {credit.issuedAt.toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}</li>)}</ul>}
+      </details>)}</div>
+    </section>
+
+    <section className="card overflow-x-auto">
+      <h2 className="text-lg font-bold text-slate-900">Orders and payment transactions</h2>
+      {orders.length === 0 ? <p className="hint mt-2">No orders recorded.</p> : <table className="mt-3 w-full min-w-[900px] text-left text-sm">
+        <thead><tr className="border-b text-xs text-slate-500"><th className="py-2 pr-3">Organisation</th><th className="py-2 pr-3">Amount</th><th className="py-2 pr-3">Method / provider</th><th className="py-2 pr-3">Order</th><th className="py-2 pr-3">Payment</th><th className="py-2 pr-3">Reference</th><th className="py-2">Created</th></tr></thead>
+        <tbody>{orders.map((order) => <tr key={order.id} className="border-b border-slate-100"><td className="py-2 pr-3">{order.organisationName}</td><td className="py-2 pr-3">{formatMoney(order.amountMinor, order.currency)}</td><td className="py-2 pr-3">{order.paymentMethod}{order.provider ? ` / ${order.provider}` : ''}</td><td className="py-2 pr-3">{order.orderStatus}</td><td className="py-2 pr-3">{order.paymentStatus ?? 'not started'}{order.verifiedAt ? ` · verified ${order.verifiedAt.toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}` : ''}</td><td className="py-2 pr-3"><code>{order.reference ?? '—'}</code></td><td className="py-2">{order.createdAt.toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}</td></tr>)}</tbody>
+      </table>}
+    </section>
+
+    <section className="card overflow-x-auto">
+      <h2 className="text-lg font-bold text-slate-900">Entitlement history</h2>
+      {credits.length === 0 ? <p className="hint mt-2">No entitlements recorded.</p> : <table className="mt-3 w-full min-w-[640px] text-left text-sm">
+        <thead><tr className="border-b text-xs text-slate-500"><th className="py-2 pr-3">Organisation</th><th className="py-2 pr-3">Source</th><th className="py-2 pr-3">Status</th><th className="py-2 pr-3">Order ID</th><th className="py-2">Issued</th></tr></thead>
+        <tbody>{credits.map((credit) => <tr key={credit.id} className="border-b border-slate-100"><td className="py-2 pr-3">{credit.organisationName}</td><td className="py-2 pr-3">{credit.source}</td><td className="py-2 pr-3">{credit.status}</td><td className="py-2 pr-3"><code>{credit.orderId ?? '—'}</code></td><td className="py-2">{credit.issuedAt.toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}</td></tr>)}</tbody>
+      </table>}
+      {credits.length === 500 && <p className="hint mt-2">Showing the 500 most recently issued entitlements.</p>}
+    </section>
+
+    <section className="card">
+      <h2 className="text-lg font-bold text-slate-900">Recent billing audit history</h2>
+      {audit.length === 0 ? <p className="hint mt-2">No billing audit events recorded.</p> : <ul className="mt-3 divide-y divide-slate-100">{audit.map((event, index) => <li key={`${event.action}-${event.targetId}-${index}`} className="flex flex-wrap justify-between gap-2 py-2 text-sm"><span><strong>{event.action}</strong> · {event.actor} · Organisation {event.organisationId ?? '—'} · Target {event.targetId ?? '—'}</span><time>{event.createdAt.toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}</time></li>)}</ul>}
+    </section>
   </div>;
 }

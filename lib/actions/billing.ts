@@ -1,21 +1,21 @@
 'use server';
 
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, gt, lte, or, isNull } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { AppError, getStr, run, type ActionState } from '@/lib/action-utils';
 import { logAudit } from '@/lib/audit';
-import { requireOrganisationAction } from '@/lib/authz';
+import { requireSystemAdminOrganisationAction } from '@/lib/authz';
 import { appUrl } from '@/lib/env';
 import { getDb } from '@/lib/db/client';
-import { adminOrganisationAssignments, electionOrders, organisations, paymentTransactions } from '@/lib/db/schema';
+import { electionOrders, organisations, paymentTransactions } from '@/lib/db/schema';
 import { initializePaystackCheckout } from '@/lib/payments/paystack';
 import { electionEntitlementPrice } from '@/lib/payments/pricing';
 
 export async function startElectionEntitlementCheckout(_prev: ActionState, fd: FormData): Promise<ActionState> {
   return run(async () => {
     const organisationId = getStr(fd, 'organisationId') ?? '';
-    const actor = await requireOrganisationAction(organisationId, 'organisation.payments.manage');
+    const actor = await requireSystemAdminOrganisationAction(organisationId, 'organisation.payments.manage');
     const email = (getStr(fd, 'email') ?? actor.email).trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) throw new AppError('Enter a valid billing email.');
     const price = electionEntitlementPrice();
@@ -52,18 +52,4 @@ export async function startElectionEntitlementCheckout(_prev: ActionState, fd: F
     revalidatePath('/admin/billing');
     return { message: 'Checkout is ready. Continue to Paystack to complete payment.', link: checkout.authorizationUrl };
   });
-}
-
-export async function billingOrganisationsForUser(adminId: string, role: string) {
-  const db = getDb();
-  const now = new Date();
-  if (role === 'super_admin') return db.select({ id: organisations.id, name: organisations.name })
-    .from(organisations).where(eq(organisations.status, 'active')).orderBy(asc(organisations.name));
-  return db.select({ id: organisations.id, name: organisations.name })
-    .from(organisations).innerJoin(adminOrganisationAssignments, eq(adminOrganisationAssignments.organisationId, organisations.id))
-    .where(and(
-      eq(adminOrganisationAssignments.adminId, adminId), eq(adminOrganisationAssignments.status, 'active'),
-      eq(organisations.status, 'active'), lte(adminOrganisationAssignments.effectiveAt, now),
-      or(isNull(adminOrganisationAssignments.expiresAt), gt(adminOrganisationAssignments.expiresAt, now)),
-    )).orderBy(asc(organisations.name));
 }
