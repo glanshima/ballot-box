@@ -10,7 +10,7 @@ import { appUrl } from '@/lib/env';
 import { getDb } from '@/lib/db/client';
 import { electionOrders, organisations, paymentTransactions } from '@/lib/db/schema';
 import { initializePaystackCheckout } from '@/lib/payments/paystack';
-import { electionEntitlementPrice } from '@/lib/payments/pricing';
+import { getBillingSettings } from '@/lib/payments/settings';
 
 export async function startElectionEntitlementCheckout(_prev: ActionState, fd: FormData): Promise<ActionState> {
   return run(async () => {
@@ -18,7 +18,7 @@ export async function startElectionEntitlementCheckout(_prev: ActionState, fd: F
     const actor = await requireSystemAdminOrganisationAction(organisationId, 'organisation.payments.manage');
     const email = (getStr(fd, 'email') ?? actor.email).trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) throw new AppError('Enter a valid billing email.');
-    const price = electionEntitlementPrice();
+    const price = await getBillingSettings();
     if (!price) throw new AppError('Online checkout is not configured yet. Please contact BallotBox support.');
     const db = getDb();
     const [organisation] = await db.select({ id: organisations.id, name: organisations.name, status: organisations.status })
@@ -33,7 +33,7 @@ export async function startElectionEntitlementCheckout(_prev: ActionState, fd: F
     });
     await db.insert(paymentTransactions).values({
       orderId, provider: 'paystack', providerReference: reference, amountMinor: price.amountMinor,
-      currency: price.currency, status: 'awaiting_payment', submittedByAdminId: actor.id,
+      currency: price.currency, status: 'awaiting_payment', submittedByAdminId: actor.id, verificationMetadata: { billingEmail: email },
     });
 
     let checkout;

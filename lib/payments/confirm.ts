@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { getDb, rowsOf } from '@/lib/db/client';
 import { verifyPaystackTransaction } from './paystack';
+import { queueBillingNotice } from './notices';
 
 type PaymentMatch = {
   id: string; order_id: string; amount_minor: number; currency: string;
@@ -58,5 +59,7 @@ export async function confirmPaystackPayment(reference: string): Promise<'accept
     )
     SELECT EXISTS (SELECT 1 FROM paid_order) AS accepted
   `);
-  return rowsOf<{ accepted: boolean }>(result)[0]?.accepted ? 'accepted' : 'mismatch';
+  const accepted = rowsOf<{ accepted: boolean }>(result)[0]?.accepted;
+  if (accepted) await queueBillingNotice(payment.order_id, 'payment.confirmed', 'Payment confirmed', 'Your payment was confirmed and your election entitlement is available.');
+  return accepted ? 'accepted' : 'mismatch';
 }

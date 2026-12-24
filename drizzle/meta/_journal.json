@@ -204,6 +204,13 @@
       "when": 1797091000000,
       "tag": "0028_election_entitlements",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1798138642057,
+      "tag": "0029_old_living_mummy",
+      "breakpoints": true
     }
   ]
 }

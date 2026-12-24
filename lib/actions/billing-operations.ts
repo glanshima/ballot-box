@@ -1,0 +1,205 @@
+'use server';
+
+import { randomUUID } from 'node:crypto';
+import { eq, sql } from 'drizzle-orm';
+import { revalidatePath } from 'next/cache';
+import { AppError, getStr, run, type ActionState } from '@/lib/action-utils';
+import { requireSuperAction, requireSystemAdminOrganisationAction } from '@/lib/authz';
+import { logAudit } from '@/lib/audit';
+import { getDb, rowsOf } from '@/lib/db/client';
+import { billingSettings, billingRefunds, organisations } from '@/lib/db/schema';
+
+import { getBillingSettings } from '@/lib/payments/settings';
+import { queueBillingNotice } from '@/lib/payments/notices';
+import { initiateFullRefund, fetchRefund } from '@/lib/payments/refunds';
+import { completeBillingRefund, failBillingRefund } from '@/lib/payments/refund-reconciliation';
+
+function refresh() { revalidatePath('/admin/billing'); }
+function reason(fd: FormData) {
+  const value = getStr(fd, 'reason') ?? '';
+  if (value.length < 5 || value.length > 500) throw new AppError('Enter a reason between 5 and 500 characters.');
+  return value;
+}
+function uuidField(fd: FormData, key: string) {
+  const id = getStr(fd, key) ?? '';
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw new AppError('Invalid record.');
+  return id;
+}
+async function audit(actor: { id: string; email: string }, action: string, organisationId: string | null, targetId: string, meta: Record<string, unknown>) {
+  await logAudit({ actor: actor.email, actorId: actor.id, action: 'billing.' + action, organisationId, targetType: 'billing', targetId, meta });
+}
+
+export async function saveBillingSettings(_prev: ActionState, fd: FormData) {
+  return run(async () => {
+    const actor = await requireSuperAction();
+    const amountMinor = Number(getStr(fd, 'amountMinor'));
+    const currency = (getStr(fd, 'currency') ?? '').toUpperCase();
+    if (!Number.isSafeInteger(amountMinor) || amountMinor < 1 || amountMinor > 2147483647 || !/^[A-Z]{3}$/.test(currency)) throw new AppError('Enter a positive price in minor units and a three-letter currency.');
+    const bankInstructions = getStr(fd, 'bankInstructions') ?? null;
+    const cashInstructions = getStr(fd, 'cashInstructions') ?? null;
+    if ((bankInstructions?.length ?? 0) > 1000 || (cashInstructions?.length ?? 0) > 1000) throw new AppError('Payment instructions must be at most 1000 characters.');
+    await getDb().insert(billingSettings).values({ id: 'platform', amountMinor, currency, bankInstructions, cashInstructions, updatedByAdminId: actor.id })
+      .onConflictDoUpdate({ target: billingSettings.id, set: { amountMinor, currency, bankInstructions, cashInstructions, updatedByAdminId: actor.id, updatedAt: new Date() } });
+    await audit(actor, 'settings.update', null, 'platform', { amountMinor, currency });
+    refresh();
+    return 'Platform billing settings saved. Existing orders retain their original price.';
+  });
+}
+
+export async function submitManualPayment(_prev: ActionState, fd: FormData) {
+  return run(async () => {
+    const organisationId = uuidField(fd, 'organisationId');
+    const actor = await requireSystemAdminOrganisationAction(organisationId, 'organisation.payments.manage');
+    const method = getStr(fd, 'method');
+    if (method !== 'bank_transfer' && method !== 'cash') throw new AppError('Choose a payment method.');
+    const config = await getBillingSettings();
+    if (!config || !(method === 'cash' ? config.cashInstructions : config.bankInstructions)) throw new AppError('This payment method is not configured.');
+    const reference = (getStr(fd, 'reference') ?? '').slice(0, 100);
+    if (reference.length < 4) throw new AppError('Enter the payment reference or receipt number.');
+    const id = randomUUID();
+    await getDb().execute(sql`
+      WITH o AS (
+        INSERT INTO election_orders (id, organisation_id, amount_minor, currency, payment_method, created_by_admin_id)
+        VALUES (${id}::uuid, ${organisationId}::uuid, ${config.amountMinor}, ${config.currency}, ${method}, ${actor.id}::uuid) RETURNING id
+      )
+      INSERT INTO payment_transactions (order_id, provider, provider_reference, amount_minor, currency, status, submitted_by_admin_id)
+      SELECT id, ${method}, ${reference}, ${config.amountMinor}, ${config.currency}, 'awaiting_verification', ${actor.id}::uuid FROM o
+    `);
+    await audit(actor, 'manual.submit', organisationId, id, { method });
+    await queueBillingNotice(id, 'manual.submitted', 'Payment submitted', 'Your payment reference has been submitted for review.');
+    refresh();
+    return 'Payment submitted for review.';
+  });
+}
+
+export async function reviewManualPayment(_prev: ActionState, fd: FormData) {
+  return run(async () => {
+    const actor = await requireSuperAction();
+    const orderId = uuidField(fd, 'orderId');
+    const decision = getStr(fd, 'decision');
+    if (decision !== 'approve' && decision !== 'reject') throw new AppError('Choose a review decision.');
+    const note = reason(fd);
+    const result = rowsOf<{ organisation_id: string }>(await getDb().execute(sql`
+      WITH target AS MATERIALIZED (
+        SELECT o.id, o.organisation_id, p.id AS payment_id FROM election_orders o
+        JOIN payment_transactions p ON p.order_id = o.id
+        WHERE o.id = ${orderId}::uuid AND o.status = 'pending'
+          AND p.provider IN ('bank_transfer','cash') AND p.status = 'awaiting_verification'
+          AND p.amount_minor = o.amount_minor AND p.currency = o.currency
+        FOR UPDATE OF o, p
+      ), payment AS (
+        UPDATE payment_transactions p SET status = ${decision === 'approve' ? 'confirmed' : 'rejected'},
+          verified_by_admin_id = ${actor.id}::uuid, verified_at = now(), updated_at = now(),
+          verification_metadata = p.verification_metadata || jsonb_build_object('reviewNote', ${note}::text)
+        FROM target t WHERE p.id = t.payment_id RETURNING p.order_id
+      ), changed AS (
+        UPDATE election_orders o SET status = ${decision === 'approve' ? 'paid' : 'failed'}, updated_at = now()
+        FROM payment p WHERE o.id = p.order_id RETURNING o.id, o.organisation_id
+      ), issued AS (
+        INSERT INTO election_entitlements (organisation_id, source, order_id, status)
+        SELECT organisation_id, 'purchase', id, 'available' FROM changed WHERE ${decision === 'approve'}
+        ON CONFLICT (order_id) DO NOTHING RETURNING id
+      )
+      SELECT organisation_id FROM changed
+    `));
+    if (!result.length) throw new AppError('This payment is no longer awaiting review.');
+    await audit(actor, 'manual.' + decision, result[0]!.organisation_id, orderId, { note });
+    await queueBillingNotice(orderId, 'manual.' + decision, 'Payment review completed', decision === 'approve' ? 'Your payment was confirmed and your election entitlement is available.' : 'Your payment was not confirmed. Contact BallotBox support for details.');
+    refresh();
+    return decision === 'approve' ? 'Payment confirmed and entitlement issued.' : 'Payment rejected.';
+  });
+}
+
+export async function grantBillingEntitlement(_prev: ActionState, fd: FormData) {
+  return run(async () => {
+    const actor = await requireSuperAction();
+    const organisationId = uuidField(fd, 'organisationId');
+    const source = getStr(fd, 'source');
+    if (source !== 'promotion' && source !== 'manual_grant') throw new AppError('Choose a grant type.');
+    const note = reason(fd);
+    const [org] = await getDb().select({ id: organisations.id }).from(organisations).where(eq(organisations.id, organisationId)).limit(1);
+    if (!org) throw new AppError('Organisation not found.');
+
+    const id = randomUUID();
+    await getDb().insert((await import('@/lib/db/schema')).electionEntitlements).values({ id, organisationId, source, status: 'available', issuedByAdminId: actor.id });
+    await audit(actor, 'entitlement.grant', organisationId, id, { source, reason: note });
+    refresh();
+    return 'One election entitlement granted.';
+  });
+}
+
+/** Hold an unused purchased entitlement while its full refund is processed. */
+export async function requestBillingRefund(_prev: ActionState, fd: FormData) {
+  return run(async () => {
+    const actor = await requireSuperAction();
+    const orderId = uuidField(fd, 'orderId');
+    const note = reason(fd);
+    const reference = 'bbx-refund-' + randomUUID().replaceAll('-', '');
+    const result = rowsOf<{ organisation_id: string; provider: string; provider_reference: string }>(await getDb().execute(sql`
+      WITH target AS MATERIALIZED (
+        SELECT o.id, o.organisation_id, e.id AS entitlement_id, p.provider, p.provider_reference
+        FROM election_orders o JOIN election_entitlements e ON e.order_id = o.id
+        JOIN payment_transactions p ON p.order_id = o.id
+        WHERE o.id = ${orderId}::uuid AND o.status = 'paid' AND e.status = 'available'
+          AND e.source = 'purchase' AND p.status = 'confirmed'
+        FOR UPDATE OF o, e, p
+      ), held AS (
+        UPDATE election_entitlements e SET status = 'refund_pending', updated_at = now()
+        FROM target t WHERE e.id = t.entitlement_id RETURNING e.order_id
+      ), created AS (
+        INSERT INTO billing_refunds (order_id, reference, reason, requested_by_admin_id)
+        SELECT order_id, ${reference}, ${note}, ${actor.id}::uuid FROM held RETURNING order_id
+      )
+      SELECT t.organisation_id, t.provider, t.provider_reference FROM target t JOIN created c ON c.order_id = t.id
+    `));
+    const target = result[0];
+    if (!target) throw new AppError('Only an unused, paid purchase can be refunded.');
+    await audit(actor, 'refund.request', target.organisation_id, orderId, { reference, reason: note });
+    await queueBillingNotice(orderId, 'refund.request', 'Refund requested', 'A refund has been requested for your election entitlement.');
+    if (target.provider === 'paystack') {
+      try {
+        await initiateFullRefund(target.provider_reference, reference, note);
+        await getDb().update(billingRefunds).set({ status: 'processing', updatedAt: new Date() }).where(eq(billingRefunds.reference, reference));
+      } catch {
+        refresh();
+        return 'Refund request saved. Check its provider status before retrying.';
+      }
+    }
+
+    refresh();
+    return target.provider === 'paystack' ? 'Refund submitted to Paystack.' : 'Manual refund requested. Record completion after returning the funds.';
+  });
+}
+
+export async function updateBillingRefund(_prev: ActionState, fd: FormData) {
+  return run(async () => {
+    const actor = await requireSuperAction();
+    const orderId = uuidField(fd, 'orderId');
+    const [row] = rowsOf<{ reference: string; reason: string; provider: string; provider_reference: string; amount_minor: number; currency: string }>(await getDb().execute(sql`
+      SELECT r.reference, r.reason, p.provider, p.provider_reference, o.amount_minor, o.currency
+      FROM billing_refunds r JOIN election_orders o ON o.id = r.order_id
+      JOIN payment_transactions p ON p.order_id = o.id
+      WHERE o.id = ${orderId}::uuid AND r.status IN ('requested','processing') LIMIT 1
+    `));
+    if (!row) throw new AppError('No pending refund found.');
+    if (row.provider !== 'paystack') {
+      const receipt = getStr(fd, 'receipt') ?? '';
+      if (receipt.length < 5 || receipt.length > 100) throw new AppError('Enter the external refund receipt reference.');
+      if (!await completeBillingRefund(orderId, actor, receipt)) throw new AppError('This refund cannot be completed.');
+    } else {
+      let remote = await fetchRefund(row.reference);
+      if (!remote) remote = await initiateFullRefund(row.provider_reference, row.reference, row.reason);
+      if (!remote || remote.amount !== row.amount_minor || remote.currency !== row.currency) throw new AppError('Paystack refund details could not be matched.');
+      if (remote.status === 'processed') {
+        if (!await completeBillingRefund(orderId, actor)) throw new AppError('This refund cannot be completed.');
+      } else if (remote.status === 'failed' || remote.status === 'rejected') {
+        await failBillingRefund(orderId);
+        await audit(actor, 'refund.failed', null, orderId, {});
+      } else {
+        await getDb().update(billingRefunds).set({ status: 'processing', updatedAt: new Date() }).where(eq(billingRefunds.reference, row.reference));
+      }
+    }
+    refresh();
+    return 'Refund status updated.';
+  });
+}

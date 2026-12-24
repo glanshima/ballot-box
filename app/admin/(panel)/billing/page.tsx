@@ -7,7 +7,11 @@ import { auditLog, electionEntitlements, electionOrders, organisations, paymentT
 import { startElectionEntitlementCheckout } from '@/lib/actions/billing';
 import { billingOrganisationsForSystemAdmin } from '@/lib/payments/queries';
 import { billingSurfaceForRole } from '@/lib/payments/access';
-import { electionEntitlementPrice, formatMoney } from '@/lib/payments/pricing';
+import { getBillingSettings } from '@/lib/payments/settings';
+import { billingRefunds } from '@/lib/db/schema';
+import { ManualBillingForm } from '@/components/ManualBillingForm';
+import { PlatformBillingControls } from '@/components/PlatformBillingControls';
+import { formatMoney } from '@/lib/payments/pricing';
 
 export const metadata = { title: 'Billing' };
 
@@ -26,7 +30,7 @@ export default async function BillingPage() {
     db.select({ organisationId: electionEntitlements.organisationId, status: electionEntitlements.status, count: sql<number>`count(*)::int` }).from(electionEntitlements)
       .where(inArray(electionEntitlements.organisationId, orgIds)).groupBy(electionEntitlements.organisationId, electionEntitlements.status),
   ]) : [[], []];
-  const price = electionEntitlementPrice();
+  const price = await getBillingSettings();
 
   return <div className="space-y-6">
     <header><h1 className="text-2xl font-bold tracking-tight text-slate-900">Organisation Billing</h1><p className="mt-1 text-sm text-slate-600">Purchase and track election entitlements for your assigned organisation{orgs.length === 1 ? '' : 's'}.</p></header>
@@ -46,11 +50,12 @@ export default async function BillingPage() {
           <div className="rounded-lg bg-slate-100 p-3"><dt className="text-slate-600">Used</dt><dd className="mt-1 text-xl font-bold text-slate-900">{consumed}</dd></div>
         </dl>
         <BillingCheckoutForm action={startElectionEntitlementCheckout} organisationId={org.id} email={user.email} disabled={!price} />
+        <ManualBillingForm organisationId={org.id} bank={price?.bankInstructions ?? null} cash={price?.cashInstructions ?? null} />
         <div className="mt-6 border-t border-slate-100 pt-4">
           <h3 className="text-sm font-semibold text-slate-800">Order and payment history</h3>
           {orgOrders.length === 0 ? <p className="hint mt-2">No orders yet.</p> : <ul className="mt-2 divide-y divide-slate-100">
             {orgOrders.map((order) => <li className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm" key={order.id}>
-              <span>{formatMoney(order.amountMinor, order.currency)} · Paystack · {order.createdAt.toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}{order.reference && <> · Ref <code>{order.reference}</code></>}</span>
+              <span>{formatMoney(order.amountMinor, order.currency)} · {order.paymentMethod.replaceAll('_', ' ')} · {order.createdAt.toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}{order.reference && <> · Ref <code>{order.reference}</code></>}</span>
               <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">Order: {order.status} · Payment: {order.paymentStatus ?? 'not started'}</span>
             </li>)}
           </ul>}
@@ -64,8 +69,8 @@ async function PlatformBilling() {
   const db = getDb();
   const [orgs, orders, orderCounts, entitlementCounts, credits, audit] = await Promise.all([
     db.select({ id: organisations.id, name: organisations.name, status: organisations.status }).from(organisations).orderBy(asc(organisations.name)),
-    db.select({ id: electionOrders.id, organisationId: electionOrders.organisationId, organisationName: organisations.name, amountMinor: electionOrders.amountMinor, currency: electionOrders.currency, paymentMethod: electionOrders.paymentMethod, orderStatus: electionOrders.status, createdAt: electionOrders.createdAt, reference: paymentTransactions.providerReference, provider: paymentTransactions.provider, paymentStatus: paymentTransactions.status, verifiedAt: paymentTransactions.verifiedAt })
-      .from(electionOrders).innerJoin(organisations, eq(electionOrders.organisationId, organisations.id)).leftJoin(paymentTransactions, eq(paymentTransactions.orderId, electionOrders.id)).orderBy(desc(electionOrders.createdAt)),
+    db.select({ id: electionOrders.id, organisationId: electionOrders.organisationId, organisationName: organisations.name, amountMinor: electionOrders.amountMinor, currency: electionOrders.currency, paymentMethod: electionOrders.paymentMethod, orderStatus: electionOrders.status, createdAt: electionOrders.createdAt, reference: paymentTransactions.providerReference, provider: paymentTransactions.provider, paymentStatus: paymentTransactions.status, entitlementStatus: electionEntitlements.status, verifiedAt: paymentTransactions.verifiedAt })
+      .from(electionOrders).innerJoin(organisations, eq(electionOrders.organisationId, organisations.id)).leftJoin(paymentTransactions, eq(paymentTransactions.orderId, electionOrders.id)).leftJoin(electionEntitlements, eq(electionEntitlements.orderId, electionOrders.id)).orderBy(desc(electionOrders.createdAt)),
     db.select({ status: electionOrders.status, count: sql<number>`count(*)::int` }).from(electionOrders).groupBy(electionOrders.status),
     db.select({ organisationId: electionEntitlements.organisationId, source: electionEntitlements.source, status: electionEntitlements.status, count: sql<number>`count(*)::int` }).from(electionEntitlements).groupBy(electionEntitlements.organisationId, electionEntitlements.source, electionEntitlements.status),
     db.select({ id: electionEntitlements.id, organisationId: electionEntitlements.organisationId, source: electionEntitlements.source, status: electionEntitlements.status, issuedAt: electionEntitlements.issuedAt, orderId: electionEntitlements.orderId, organisationName: organisations.name })
@@ -74,6 +79,7 @@ async function PlatformBilling() {
       .from(auditLog).where(sql`${auditLog.action} LIKE 'billing.%'`).orderBy(desc(auditLog.createdAt)).limit(100),
   ]);
   const countEntitlements = (status: string) => entitlementCounts.reduce((sum, row) => sum + (row.status === status ? row.count : 0), 0);
+  const [settings, refunds] = await Promise.all([getBillingSettings(), db.select().from(billingRefunds)]);
   const available = countEntitlements('available');
   const reserved = countEntitlements('reserved');
   const consumed = countEntitlements('consumed');
@@ -103,7 +109,7 @@ async function PlatformBilling() {
         <h3 className="mt-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Orders</h3>
         {orders.filter((order) => order.organisationId === org.id).length === 0 ? <p className="hint mt-1">No orders recorded.</p> : <ul className="divide-y divide-slate-100">{orders.filter((order) => order.organisationId === org.id).map((order) => <li key={order.id} className="py-2 text-sm">{formatMoney(order.amountMinor, order.currency)} · order {order.orderStatus} · payment {order.paymentStatus ?? 'not started'} · <code>{order.reference ?? '—'}</code></li>)}</ul>}
         <h3 className="mt-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Entitlements</h3>
-        {credits.filter((credit) => credit.organisationId === org.id).length === 0 ? <p className="hint mt-1">No entitlements recorded in the latest 500 entries.</p> : <ul className="divide-y divide-slate-100">{credits.filter((credit) => credit.organisationId === org.id).map((credit) => <li key={credit.id} className="py-2 text-sm">{credit.source} · {credit.status} · order <code>{credit.orderId ?? '—'}</code> · {credit.issuedAt.toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}</li>)}</ul>}
+        {credits.filter((credit) => credit.organisationId === org.id).length === 0 ? <p className="hint mt-1">No entitlements recorded.</p> : <ul className="divide-y divide-slate-100">{credits.filter((credit) => credit.organisationId === org.id).map((credit) => <li key={credit.id} className="py-2 text-sm">{credit.source} · {credit.status} · order <code>{credit.orderId ?? '—'}</code> · {credit.issuedAt.toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}</li>)}</ul>}
       </details>)}</div>
     </section>
 
@@ -121,8 +127,10 @@ async function PlatformBilling() {
         <thead><tr className="border-b text-xs text-slate-500"><th className="py-2 pr-3">Organisation</th><th className="py-2 pr-3">Source</th><th className="py-2 pr-3">Status</th><th className="py-2 pr-3">Order ID</th><th className="py-2">Issued</th></tr></thead>
         <tbody>{credits.map((credit) => <tr key={credit.id} className="border-b border-slate-100"><td className="py-2 pr-3">{credit.organisationName}</td><td className="py-2 pr-3">{credit.source}</td><td className="py-2 pr-3">{credit.status}</td><td className="py-2 pr-3"><code>{credit.orderId ?? '—'}</code></td><td className="py-2">{credit.issuedAt.toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}</td></tr>)}</tbody>
       </table>}
-      {credits.length === 500 && <p className="hint mt-2">Showing the 500 most recently issued entitlements.</p>}
+
     </section>
+
+    <PlatformBillingControls settings={settings} organisations={orgs} orders={orders} refunds={refunds} />
 
     <section className="card">
       <h2 className="text-lg font-bold text-slate-900">Recent billing audit history</h2>
