@@ -23,6 +23,7 @@ import {
   type ElectionPermission,
   type OrganisationPermission,
 } from './permissions';
+import { assertCustomerCheckoutRole } from './payments/access';
 
 export type AdminUser = { id: string; email: string; name: string; role: AdminRole };
 
@@ -201,6 +202,14 @@ export async function hasOrganisationPermission(user: AdminUser, organisationId:
 
 export async function requireOrganisationAction(organisationId: string, permission: OrganisationPermission) {
   const user = await requireAdminAction();
+  if (!(await hasOrganisationPermission(user, organisationId, permission))) throw new AppError('You do not have permission for this organisation.');
+  return user;
+}
+
+/** Billing checkout is a customer action: Super Admin access never implies purchase authority. */
+export async function requireSystemAdminOrganisationAction(organisationId: string, permission: OrganisationPermission) {
+  const user = await requireAdminAction();
+  assertCustomerCheckoutRole(user.role);
   if (!(await hasOrganisationPermission(user, organisationId, permission))) throw new AppError('You do not have permission for this organisation.');
   return user;
 }

@@ -140,6 +140,7 @@ export const elections = pgTable('elections', {
   title: text('title').notNull(),
   description: text('description'),
   type: text('type', { enum: ['candidate', 'poll'] }).notNull(),
+  electionKind: text('election_kind', { enum: ['real', 'demo'] }).notNull().default('real'),
   requireImages: boolean('require_images').notNull().default(false),
   opensAt: timestamp('opens_at', { withTimezone: true }).notNull(),
   closesAt: timestamp('closes_at', { withTimezone: true }).notNull(),
@@ -217,6 +218,7 @@ export const elections = pgTable('elections', {
   publicTokenVersion: integer('public_token_version').notNull().default(1),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
+  check('elections_election_kind_check', sql`${t.electionKind} IN ('real','demo')`),
   check('elections_member_number_length_check', sql`${t.membershipNumberMaxLength} BETWEEN 1 AND 64`),
   check('elections_nomination_cap_check', sql`${t.maxCandidatesPerNominator} IS NULL OR ${t.maxCandidatesPerNominator} BETWEEN 1 AND 100`),
   check('elections_shared_membership_mode_check', sql`${t.sharedMembershipVerificationMode} IN ('strict','relaxed')`),
@@ -449,6 +451,121 @@ export const auditLog = pgTable('audit_log', {
   meta: jsonb('meta').notNull().default({}),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** One immutable purchase request for one real-election entitlement. */
+export const electionOrders = pgTable('election_orders', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  organisationId: uuid('organisation_id').notNull().references(() => organisations.id, { onDelete: 'restrict' }),
+  productDescription: text('product_description').notNull().default('One real-election entitlement'),
+  amountMinor: integer('amount_minor').notNull(),
+  currency: text('currency').notNull(),
+  paymentMethod: text('payment_method', { enum: ['paystack', 'bank_transfer', 'cash'] }).notNull(),
+  status: text('status', { enum: ['pending', 'paid', 'failed', 'cancelled', 'refunded'] }).notNull().default('pending'),
+  createdByAdminId: uuid('created_by_admin_id').notNull().references(() => admins.id, { onDelete: 'restrict' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index('election_orders_org_created_idx').on(t.organisationId, t.createdAt),
+  check('election_orders_amount_positive_check', sql`${t.amountMinor} > 0`),
+  check('election_orders_currency_check', sql`length(${t.currency}) = 3 AND ${t.currency} = upper(${t.currency})`),
+]);
+
+/** Provider-neutral payment attempts and manual payment verification records. */
+export const paymentTransactions = pgTable('payment_transactions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  orderId: uuid('order_id').notNull().references(() => electionOrders.id, { onDelete: 'restrict' }),
+  provider: text('provider', { enum: ['paystack', 'bank_transfer', 'cash'] }).notNull(),
+  providerReference: text('provider_reference').notNull(),
+  amountMinor: integer('amount_minor').notNull(),
+  currency: text('currency').notNull(),
+  status: text('status', { enum: ['awaiting_payment', 'awaiting_verification', 'confirmed', 'rejected', 'refunded', 'partially_refunded'] }).notNull().default('awaiting_payment'),
+  verificationMetadata: jsonb('verification_metadata').$type<Record<string, unknown>>().notNull().default({}),
+  submittedByAdminId: uuid('submitted_by_admin_id').references(() => admins.id, { onDelete: 'set null' }),
+  verifiedByAdminId: uuid('verified_by_admin_id').references(() => admins.id, { onDelete: 'set null' }),
+  verifiedAt: timestamp('verified_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('payment_transactions_provider_reference_uq').on(t.provider, t.providerReference),
+  index('payment_transactions_order_idx').on(t.orderId, t.createdAt),
+  check('payment_transactions_amount_positive_check', sql`${t.amountMinor} > 0`),
+  check('payment_transactions_currency_check', sql`length(${t.currency}) = 3 AND ${t.currency} = upper(${t.currency})`),
+]);
+
+/** One row per paid, demo, promotional, or authorised manual entitlement. */
+export const electionEntitlements = pgTable('election_entitlements', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  organisationId: uuid('organisation_id').notNull().references(() => organisations.id, { onDelete: 'restrict' }),
+  source: text('source', { enum: ['purchase', 'demo', 'promotion', 'manual_grant'] }).notNull(),
+  orderId: uuid('order_id').references(() => electionOrders.id, { onDelete: 'restrict' }),
+  status: text('status', { enum: ['pending_payment', 'available', 'reserved', 'consumed', 'released', 'refund_pending', 'refunded'] }).notNull().default('pending_payment'),
+  issuedAt: timestamp('issued_at', { withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }),
+  issuedByAdminId: uuid('issued_by_admin_id').references(() => admins.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('election_entitlements_order_uq').on(t.orderId),
+  uniqueIndex('election_entitlements_one_demo_per_org_uq').on(t.organisationId).where(sql`${t.source} = 'demo'`),
+  index('election_entitlements_org_status_idx').on(t.organisationId, t.status),
+  check('election_entitlements_status_check', sql`${t.status} IN ('pending_payment','available','reserved','consumed','released','refund_pending','refunded')`),
+  check('election_entitlements_source_order_check', sql`(${t.source} = 'purchase' AND ${t.orderId} IS NOT NULL) OR (${t.source} <> 'purchase' AND ${t.orderId} IS NULL)`),
+]);
+
+
+export const billingSettings = pgTable('billing_settings', {
+  id: text('id').primaryKey(),
+  amountMinor: integer('amount_minor').notNull(),
+  currency: text('currency').notNull(),
+  bankInstructions: text('bank_instructions'),
+  cashInstructions: text('cash_instructions'),
+  updatedByAdminId: uuid('updated_by_admin_id').references(() => admins.id, { onDelete: 'set null' }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [check('billing_settings_amount_check', sql`${t.amountMinor} > 0`), check('billing_settings_currency_check', sql`${t.currency} ~ '^[A-Z]{3}$'`)]);
+
+export const billingRefunds = pgTable('billing_refunds', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  orderId: uuid('order_id').notNull().references(() => electionOrders.id, { onDelete: 'restrict' }),
+  reference: text('reference').notNull().unique(),
+  status: text('status', { enum: ['requested', 'processing', 'completed', 'failed'] }).notNull().default('requested'),
+  reason: text('reason').notNull(),
+  requestedByAdminId: uuid('requested_by_admin_id').notNull().references(() => admins.id, { onDelete: 'restrict' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex('billing_refunds_active_order_uq').on(t.orderId).where(sql`${t.status} <> 'failed'`)]);
+
+export const billingNotices = pgTable('billing_notices', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  eventKey: text('event_key').notNull().unique(),
+  recipient: text('recipient').notNull(),
+  subject: text('subject').notNull(),
+  message: text('message').notNull(),
+  sentAt: timestamp('sent_at', { withTimezone: true }),
+  attempts: integer('attempts').notNull().default(0),
+  nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).notNull().defaultNow(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index('billing_notices_pending_idx').on(t.sentAt, t.nextAttemptAt)]);
+
+/** Immutable history of an entitlement's association with an election. */
+export const electionEntitlementAssignments = pgTable('election_entitlement_assignments', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  entitlementId: uuid('entitlement_id').notNull().references(() => electionEntitlements.id, { onDelete: 'restrict' }),
+  organisationId: uuid('organisation_id').notNull().references(() => organisations.id, { onDelete: 'restrict' }),
+  electionId: uuid('election_id').references(() => elections.id, { onDelete: 'set null' }),
+  electionIdSnapshot: uuid('election_id_snapshot').notNull(),
+  electionTitleSnapshot: text('election_title_snapshot').notNull(),
+  status: text('status', { enum: ['reserved', 'consumed', 'released'] }).notNull().default('reserved'),
+  reservedAt: timestamp('reserved_at', { withTimezone: true }).notNull().defaultNow(),
+  consumedAt: timestamp('consumed_at', { withTimezone: true }),
+  releasedAt: timestamp('released_at', { withTimezone: true }),
+  releaseReason: text('release_reason'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('election_entitlement_assignments_election_uq').on(t.electionId),
+  uniqueIndex('election_entitlement_assignments_active_entitlement_uq').on(t.entitlementId).where(sql`${t.status} IN ('reserved','consumed')`),
+  index('election_entitlement_assignments_org_status_idx').on(t.organisationId, t.status),
+]);
 
 // ---------- Member nominations (nomination_mode = 'member') ----------
 
@@ -836,6 +953,10 @@ export const presenceOverrides = pgTable('presence_overrides', {
 });
 
 export type Admin = typeof admins.$inferSelect;
+export type ElectionOrder = typeof electionOrders.$inferSelect;
+export type PaymentTransaction = typeof paymentTransactions.$inferSelect;
+export type ElectionEntitlement = typeof electionEntitlements.$inferSelect;
+export type ElectionEntitlementAssignment = typeof electionEntitlementAssignments.$inferSelect;
 export type Election = typeof elections.$inferSelect;
 export type TieResolution = typeof tieResolutions.$inferSelect;
 export type RunoffRound = typeof runoffRounds.$inferSelect;

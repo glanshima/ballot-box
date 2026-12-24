@@ -8,6 +8,8 @@ import { elections } from '@/lib/db/schema';
 import { revokeCodeGrants } from '@/lib/grants';
 import { drainOutbox, queueLifecycleEmailNotice } from '@/lib/messaging/outbox';
 import { purgeExpiredOtps } from '@/lib/vote-claim';
+import { drainBillingNotices } from '@/lib/payments/notices';
+import { reconcileBillingRefunds } from '@/lib/payments/refund-reconciliation';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -56,5 +58,7 @@ export async function GET(request: Request) {
 
   // 3. Backup drain of the outbox.
   const drained = await drainOutbox({ batch: 40 });
-  return NextResponse.json({ closed: closed.length, drained });
+  const billingRefunds = await reconcileBillingRefunds();
+  const billingNotices = await drainBillingNotices();
+  return NextResponse.json({ closed: closed.length, drained, billingNotices, billingRefunds });
 }

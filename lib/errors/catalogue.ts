@@ -37,6 +37,12 @@ export const ERROR_CATALOGUE = {
     nextStep: 'Contact an election manager if you think you need this access.',
     severity: 'error', retryable: false,
   },
+  ELC_ENTITLEMENT_REQUIRED: {
+    title: 'An election entitlement is required',
+    message: 'This organisation has no available paid election entitlement, or already has an active real election.',
+    nextStep: 'Purchase an election entitlement or complete the organisation’s active real election before creating another.',
+    severity: 'warning', retryable: false,
+  },
   ELC_SETTINGS_LOCKED: {
     title: 'Election settings are locked', message: 'This election can no longer be changed in its current state.',
     nextStep: 'Check the election status. Ask an election manager about any approved lifecycle action.', severity: 'warning', retryable: false,

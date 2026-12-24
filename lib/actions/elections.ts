@@ -147,46 +147,76 @@ export async function createElection(_p: ActionState, fd: FormData) {
     const organisationId = getStr(fd, 'organisationId') ?? '';
     if (!isUuid(organisationId)) throw new AppError('Choose an organisation for this election.');
     const db = getDb();
-    const [organisation] = await db.select({ id: organisations.id }).from(organisations).where(eq(organisations.id, organisationId)).limit(1);
-    if (!organisation) throw new AppError('Choose a valid organisation.');
+    const [organisation] = await db.select({ id: organisations.id, status: organisations.status }).from(organisations).where(eq(organisations.id, organisationId)).limit(1);
+    if (!organisation || organisation.status !== 'active') throw new AppError('Choose an active organisation.');
     const departmentId = getStr(fd, 'departmentId') || null;
     const user = await requireOrganisationAction(organisationId, 'organisation.elections.create');
     const v = electionSchema.parse(electionInput(fd));
     const branding = await resolvedOrganisationBranding(organisationId, departmentId);
-    const [row] = await db
-      .insert(elections)
-      .values({
-        organisationId,
-        ...branding,
-        title: v.title,
-        description: v.description ?? null,
-        type: v.type,
-        requireImages: v.requireImages,
-        opensAt: v.opensAt,
-        closesAt: v.closesAt,
-        timezone: v.timezone,
-        liveResults: v.liveResults ?? false,
-        nominationsEnabled: v.nominationsEnabled,
-        nominationsCloseAt: v.nominationsCloseAt ?? null,
-        nomineeContactRequirement: v.nomineeContactRequirement,
-        nominationPositions: v.nominationPositions,
-        positionSeats: v.positionSeats,
-        requirePurchaseEvidence: v.requirePurchaseEvidence,
-        nominationInstructions: v.nominationInstructions ?? null,
-        nominationMode: v.nominationMode,
-        minNominators: v.minNominators,
-        maxNominators: v.maxNominators,
-        consentHours: v.consentHours,
-        maxOptionSuggestions: v.maxOptionSuggestions,
-      })
-      .returning({ id: elections.id });
-    if (!row) throw new AppError('Could not create the election.');
+
+    // Claim one credit, create the election and record its assignment atomically.
+    const result = await db.execute(sql`
+      WITH candidate AS MATERIALIZED (
+        SELECT credit.id
+        FROM election_entitlements credit
+        WHERE credit.organisation_id = ${organisationId}::uuid
+          AND credit.source <> 'demo'
+          AND credit.status = 'available'
+          AND (credit.expires_at IS NULL OR credit.expires_at > now())
+          AND NOT EXISTS (
+            SELECT 1 FROM elections active
+            WHERE active.organisation_id = ${organisationId}::uuid
+              AND active.election_kind = 'real'
+              AND active.status IN ('draft', 'open', 'closed')
+          )
+        ORDER BY credit.issued_at, credit.id
+        FOR UPDATE SKIP LOCKED
+        LIMIT 1
+      ), claimed AS (
+        UPDATE election_entitlements credit
+        SET status = 'reserved', updated_at = now()
+        FROM candidate
+        WHERE credit.id = candidate.id
+        RETURNING credit.id, credit.organisation_id
+      ), inserted AS (
+        INSERT INTO elections (
+          organisation_id, department_id, election_kind,
+          branding_mode, branding_logo_layout, branding_banner_url, branding_banner_path,
+          branding_left_logo_url, branding_left_logo_path, branding_right_logo_url, branding_right_logo_path,
+          branding_org_name, branding_org_address, branding_org_phone, branding_org_email, branding_org_website,
+          title, description, type, require_images, opens_at, closes_at, timezone, live_results,
+          nominations_enabled, nominations_close_at, nominee_contact_requirement, nomination_positions,
+          position_seats, require_purchase_evidence, nomination_instructions, nomination_mode,
+          min_nominators, max_nominators, consent_hours, max_option_suggestions
+        )
+        SELECT
+          claimed.organisation_id, ${departmentId}::uuid, 'real',
+          ${branding.brandingMode}, ${branding.brandingLogoLayout}, ${branding.brandingBannerUrl}, ${branding.brandingBannerPath},
+          ${branding.brandingLeftLogoUrl}, ${branding.brandingLeftLogoPath}, ${branding.brandingRightLogoUrl}, ${branding.brandingRightLogoPath},
+          ${branding.brandingOrgName}, ${branding.brandingOrgAddress}, ${branding.brandingOrgPhone}, ${branding.brandingOrgEmail}, ${branding.brandingOrgWebsite},
+          ${v.title}, ${v.description ?? null}, ${v.type}, ${v.requireImages}, ${v.opensAt}, ${v.closesAt},
+          ${v.timezone}, ${v.liveResults ?? false}, ${v.nominationsEnabled}, ${v.nominationsCloseAt ?? null},
+          ${v.nomineeContactRequirement}, ${v.nominationPositions}, ${JSON.stringify(v.positionSeats)}::jsonb,
+          ${v.requirePurchaseEvidence}, ${v.nominationInstructions ?? null}, ${v.nominationMode},
+          ${v.minNominators}, ${v.maxNominators}, ${v.consentHours}, ${v.maxOptionSuggestions}
+        FROM claimed
+        RETURNING id, organisation_id
+      ), assigned AS (
+        INSERT INTO election_entitlement_assignments (entitlement_id, organisation_id, election_id, election_id_snapshot, election_title_snapshot, status)
+        SELECT claimed.id, inserted.organisation_id, inserted.id, inserted.id, ${v.title}, 'reserved'
+        FROM claimed CROSS JOIN inserted
+        RETURNING election_id
+      )
+      SELECT inserted.id FROM inserted JOIN assigned ON assigned.election_id = inserted.id
+    `);
+    const row = rowsOf<{ id: string }>(result)[0];
+    if (!row) throw new AppError('No paid election entitlement is available, or this organisation already has an active real election. Purchase an entitlement or finish the current election first.', { code: 'ELC_ENTITLEMENT_REQUIRED' });
 
     if (user.role === 'election_manager') {
       await db.insert(electionAdmins).values({ electionId: row.id, adminId: user.id, assignedRole: 'election_manager', assignedBy: user.id });
     }
 
-    await logAudit({ actor: user.email, actorId: user.id, action: 'election.create', electionId: row.id, organisationId, meta: { title: v.title } });
+    await logAudit({ actor: user.email, actorId: user.id, action: 'election.create', electionId: row.id, organisationId, meta: { title: v.title, entitlementReserved: true } });
     revalidatePath('/admin');
     redirect(`/admin/elections/${row.id}`);
   });
@@ -383,16 +413,25 @@ export async function publishElection(electionId: string, _p: ActionState, fd: F
   return run(async () => {
     const user = await requireSuperAction();
     const resultsPublic = getBool(fd, 'resultsPublic');
-    const res = await getDb()
-      .update(elections)
-      .set({ status: 'published', resultsPublic })
-      .where(and(eq(elections.id, electionId), eq(elections.status, 'closed')))
-      .returning({ id: elections.id });
-    if (res.length === 0) throw new AppError('Only a closed election can be published.');
+    const election = await getElection(electionId);
+    if (!election || election.status !== 'closed') throw new AppError('Only a closed election can be published.');
+    if (election.electionKind === 'demo') throw new AppError('Demonstration elections cannot be published as official election results.');
+    if (election.organisationId) {
+      const { publishElectionWithEntitlement } = await import('@/lib/entitlements');
+      const published = await publishElectionWithEntitlement(electionId, resultsPublic);
+      if (!published) throw new AppError('This election has no valid reserved entitlement and cannot be published.');
+    } else {
+      // Preserve the existing Super Admin-only flow for legacy, unassigned elections.
+      const res = await getDb().update(elections)
+        .set({ status: 'published', resultsPublic })
+        .where(and(eq(elections.id, electionId), eq(elections.status, 'closed'), isNull(elections.organisationId)))
+        .returning({ id: elections.id });
+      if (res.length === 0) throw new AppError('Only a closed legacy election can be published.');
+    }
     await revokeCodeGrants(electionId);
     const emailNoticesQueued = await notifyVotersByEmail(electionId, 'results_published', resultsPublic);
-    await logAudit({ actor: user.email, action: 'election.publish', electionId, meta: { resultsPublic, emailNoticesQueued } });
-    revalidatePath(`/results/${electionId}`); // drop any cached "not available" page
+    await logAudit({ actor: user.email, action: 'election.publish', electionId, meta: { resultsPublic, emailNoticesQueued, entitlementConsumed: !!election.organisationId } });
+    revalidatePath(`/results/${electionId}`);
     refresh(electionId);
     return `${resultsPublic ? 'Results published and publicly visible.' : 'Results published (admins only).'}${lifecycleNoticeSummary(emailNoticesQueued)}`;
   });
@@ -528,6 +567,9 @@ export async function cloneElectionTemplate(electionId: string, _p: ActionState,
     if (sourceElection.status !== 'closed' && sourceElection.status !== 'published') {
       throw new AppError('Only a closed or published election can be used as a template.', { code: 'TPL_SOURCE_INVALID' });
     }
+    if (sourceElection.electionKind !== 'real' || !sourceElection.organisationId) {
+      throw new AppError('Only an organisation-owned real election can be cloned into a new paid election.');
+    }
     const title = z.string().trim().min(3).max(200).parse(getStr(fd, 'title'));
     const sections = parseElectionCloneSections(fd.getAll('sections'));
     const selected = new Set(sections);
@@ -552,9 +594,27 @@ export async function cloneElectionTemplate(electionId: string, _p: ActionState,
     const result = await getDb().execute(sql`
       WITH source AS MATERIALIZED (
         SELECT * FROM elections WHERE id = ${electionId}::uuid AND status IN ('closed', 'published')
+          AND election_kind = 'real' AND organisation_id IS NOT NULL
+      ), candidate AS MATERIALIZED (
+        SELECT credit.id, credit.organisation_id
+        FROM election_entitlements credit
+        JOIN source ON source.organisation_id = credit.organisation_id
+        WHERE credit.source <> 'demo' AND credit.status = 'available'
+          AND (credit.expires_at IS NULL OR credit.expires_at > now())
+          AND NOT EXISTS (
+            SELECT 1 FROM elections active
+            WHERE active.organisation_id = source.organisation_id
+              AND active.election_kind = 'real' AND active.status IN ('draft','open','closed')
+          )
+        ORDER BY credit.issued_at, credit.id
+        FOR UPDATE OF credit SKIP LOCKED LIMIT 1
+      ), claimed AS (
+        UPDATE election_entitlements credit SET status = 'reserved', updated_at = now()
+        FROM candidate WHERE credit.id = candidate.id
+        RETURNING credit.id, credit.organisation_id
       ), copied AS (
         INSERT INTO elections (
-          title, description, type, require_images, opens_at, closes_at, timezone, live_results,
+          organisation_id, election_kind, title, description, type, require_images, opens_at, closes_at, timezone, live_results,
           nominations_enabled, nominations_close_at, nominee_contact_requirement, nomination_positions,
           position_seats, require_purchase_evidence, nomination_instructions, nomination_mode,
           min_nominators, max_nominators, max_candidates_per_nominator, consent_hours, max_option_suggestions,
@@ -569,7 +629,7 @@ export async function cloneElectionTemplate(electionId: string, _p: ActionState,
           venue_radius_m, require_geofence, venue_secret_enc
         )
         SELECT
-          ${title},
+          claimed.organisation_id, 'real', ${title},
           CASE WHEN ${selected.has('information')} THEN source.description ELSE NULL END,
           CASE WHEN ${selected.has('structure')} THEN source.type ELSE 'candidate' END,
           CASE WHEN ${selected.has('structure')} THEN source.require_images ELSE false END,
@@ -618,8 +678,13 @@ export async function cloneElectionTemplate(electionId: string, _p: ActionState,
           CASE WHEN ${selected.has('pin')} THEN source.blind_code_delivery ELSE false END,
           CASE WHEN ${selected.has('sharing')} THEN source.sharing_categories ELSE '{}'::jsonb END,
           false, 'anywhere', NULL, NULL, NULL, NULL, false, NULL
-        FROM source
-        RETURNING id
+        FROM source CROSS JOIN claimed
+        RETURNING id, organisation_id
+      ), assigned AS (
+        INSERT INTO election_entitlement_assignments (entitlement_id, organisation_id, election_id, election_id_snapshot, election_title_snapshot, status)
+        SELECT claimed.id, copied.organisation_id, copied.id, copied.id, ${title}, 'reserved'
+        FROM claimed CROSS JOIN copied
+        RETURNING election_id
       ), recorded AS (
         INSERT INTO audit_log (actor, action, election_id, meta)
         SELECT ${user.email}, 'election.clone_template', copied.id,
@@ -637,13 +702,13 @@ export async function cloneElectionTemplate(electionId: string, _p: ActionState,
             ),
             'copiedData', 'selected setup only'
           )
-        FROM copied CROSS JOIN source
+        FROM copied CROSS JOIN source JOIN assigned ON assigned.election_id = copied.id
         RETURNING id
       )
-      SELECT copied.id FROM copied CROSS JOIN recorded
+      SELECT copied.id FROM copied CROSS JOIN recorded JOIN assigned ON assigned.election_id = copied.id
     `);
     const created = rowsOf<{ id: string }>(result)[0];
-    if (!created) throw new AppError('Only a closed or published election can be used as a template.', { code: 'TPL_SOURCE_INVALID' });
+    if (!created) throw new AppError('No paid election entitlement is available, or this organisation already has an active real election. The source must also be an organisation-owned real election.', { code: 'ELC_ENTITLEMENT_REQUIRED' });
     revalidatePath('/admin');
     redirect(`/admin/elections/${created.id}`);
   });
@@ -662,7 +727,39 @@ export async function deleteElection(electionId: string, _p: ActionState, fd: Fo
       .select({ p: nominations.photoUrl, r: nominations.receiptUrl })
       .from(nominations)
       .where(eq(nominations.electionId, electionId));
-    await db.delete(elections).where(eq(elections.id, electionId));
+    const deletion = await db.execute(sql`
+      WITH target AS MATERIALIZED (
+        SELECT id FROM elections
+        WHERE id = ${electionId}::uuid AND status = 'draft'
+        FOR UPDATE
+      ), released AS (
+        UPDATE election_entitlement_assignments a
+        SET status = 'released', election_id = NULL, released_at = now(),
+            release_reason = 'Draft election deleted by Super Admin', updated_at = now()
+        FROM target t
+        WHERE a.election_id = t.id AND a.status = 'reserved'
+        RETURNING a.entitlement_id
+      ), restored AS (
+        UPDATE election_entitlements e
+        SET status = 'available', updated_at = now()
+        FROM released r
+        WHERE e.id = r.entitlement_id AND e.status = 'reserved'
+        RETURNING e.id
+      ), deleted AS (
+        DELETE FROM elections e
+        USING target t
+        WHERE e.id = t.id
+          AND (
+            NOT EXISTS (SELECT 1 FROM election_entitlement_assignments a WHERE a.election_id_snapshot = e.id AND a.status = 'reserved')
+            OR EXISTS (SELECT 1 FROM restored)
+          )
+        RETURNING e.id
+      )
+      SELECT id FROM deleted
+    `);
+    if (rowsOf<{ id: string }>(deletion).length !== 1) {
+      throw new AppError('The draft election could not be deleted safely. Its entitlement has not been released.');
+    }
     await deleteBlobsByUrl([
       ...opts.map((o) => o.u),
       ...noms.flatMap((n) => [n.p, n.r]),
