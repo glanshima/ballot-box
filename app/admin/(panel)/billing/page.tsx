@@ -49,7 +49,7 @@ export default async function BillingPage() {
           <div className="rounded-lg bg-indigo-50 p-3"><dt className="text-indigo-800">In use</dt><dd className="mt-1 text-xl font-bold text-indigo-950">{reserved}</dd></div>
           <div className="rounded-lg bg-slate-100 p-3"><dt className="text-slate-600">Used</dt><dd className="mt-1 text-xl font-bold text-slate-900">{consumed}</dd></div>
         </dl>
-        <BillingCheckoutForm action={startElectionEntitlementCheckout} organisationId={org.id} email={user.email} disabled={!price} />
+        <BillingCheckoutForm action={startElectionEntitlementCheckout} organisationId={org.id} email={user.email} plans={plans.map((plan) => ({ id: plan.id, name: plan.name, amountMinor: plan.amountMinor, currency: plan.currency }))} disabled={plans.length === 0} />
         <ManualBillingForm organisationId={org.id} bank={price?.bankInstructions ?? null} cash={price?.cashInstructions ?? null} plans={plans.map((plan) => ({ id: plan.id, name: plan.name, amountMinor: plan.amountMinor, currency: plan.currency }))} />
         <div className="mt-6 border-t border-slate-100 pt-4">
           <h3 className="text-sm font-semibold text-slate-800">Order and payment history</h3>
