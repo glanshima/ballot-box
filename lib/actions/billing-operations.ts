@@ -24,8 +24,9 @@ function amountToMinorUnits(value: string, currency: string): number {
     throw new AppError('Enter a valid receipt amount, for example 20,000.00.');
   }
   const fractionDigits = new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2;
-  const [whole, fraction = ''] = normalized.split('.');
-  if (fraction.length > fractionDigits) throw new AppError(`This currency accepts at most ${fractionDigits} decimal places.`);
+  const [wholePart, fraction = ''] = normalized.split('.');
+  const whole = wholePart ?? '';
+  if (!whole || fraction.length > fractionDigits) throw new AppError(`This currency accepts at most ${fractionDigits} decimal places.`);
   try {
     const scale = 10n ** BigInt(fractionDigits);
     const minor = BigInt(whole.replace(/,/g, '')) * scale
@@ -236,7 +237,7 @@ export async function reviewManualPayment(_prev: ActionState, fd: FormData) {
     const recorded = approvalRows[0];
     if (!recorded || recorded.inserted !== 1) throw new AppError('This reviewer has already approved this payment, or it is no longer awaiting review.');
 
-    const completionRows = rowsOf<{ completed: boolean; entitlement_issued: boolean }>(await db.execute(sql`
+    const completionRows = rowsOf<{ completed: boolean; entitlement_issued: boolean; payment_status: string | null }>(await db.execute(sql`
       WITH locked AS MATERIALIZED (
         SELECT p.id, p.order_id FROM payment_transactions p JOIN election_orders o ON o.id = p.order_id
         WHERE p.id = ${target.payment_id}::uuid AND p.status = 'awaiting_verification'
