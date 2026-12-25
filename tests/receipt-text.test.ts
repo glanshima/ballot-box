@@ -73,24 +73,24 @@ describe('receipt reference extraction', () => {
 describe('receipt amount extraction', () => {
   it('recognises labelled amounts and common currency formats', () => {
     expect(extractReceiptAmount('Amount Paid: NGN 25,000.00')).toBe('25000.00');
-    expect(extractReceiptAmount('Transaction Amount\\n₦50,000')).toBe('50000');
+    expect(extractReceiptAmount('Transaction Amount\n₦50,000')).toBe('50000');
     expect(extractReceiptAmount('Transfer Amount: 125000 NGN')).toBe('125000');
     expect(extractReceiptAmount('Total Amount = 1,250.50')).toBe('1250.50');
     expect(extractReceiptAmount('Amount: $100.00')).toBe('100.00');
   });
 
   it('does not guess from unlabelled numbers or unrelated account details', () => {
-    expect(extractReceiptAmount('Account Number: 1234567890\\nBalance: 80000')).toBeNull();
-    expect(extractReceiptAmount('Reference: 1234567890\\n₦25,000')).toBeNull();
+    expect(extractReceiptAmount('Account Number: 1234567890\nBalance: 80000')).toBeNull();
+    expect(extractReceiptAmount('Reference: 1234567890\n₦25,000')).toBeNull();
   });
 
   it('rejects conflicting labelled amounts and malformed grouping', () => {
-    expect(extractReceiptAmount('Amount Paid: 25,000\\nTotal: 25,500')).toBeNull();
+    expect(extractReceiptAmount('Amount Paid: 25,000\nTotal: 25,500')).toBeNull();
     expect(extractReceiptAmount('Amount: 25,00')).toBeNull();
     expect(extractReceiptAmount('Amount: 0')).toBeNull();
   });
 
   it('accepts a labelled amount on the following OCR line', () => {
-    expect(extractReceiptAmount('Amount Paid\\n25,000.00')).toBe('25000.00');
+    expect(extractReceiptAmount('Amount Paid\n25,000.00')).toBe('25000.00');
   });
 });
