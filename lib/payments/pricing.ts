@@ -20,7 +20,7 @@ export function formatMoney(amountMinor: number, currency: string): string {
 export function parseMoneyToMinor(input: string, currency: string): number | null {
   const code = currency.toUpperCase();
   try {
-    const digits = new Intl.NumberFormat('en', { style: 'currency', currency: code }).resolvedOptions().maximumFractionDigits;
+    const digits = new Intl.NumberFormat('en', { style: 'currency', currency: code }).resolvedOptions().maximumFractionDigits ?? 2;
     const value = input.trim().replace(/^[A-Z]{3}\s*/i, '').replace(/[₦$£€]/g, '').replace(/\s+/g, '');
     if (!/^(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.[0-9]+)?$/.test(value)) return null;
     const [whole, fraction = ''] = value.replace(/,/g, '').split('.');
