@@ -1045,10 +1045,6 @@ export const billingReceipts = pgTable('billing_receipts', {
   uniqueIndex('billing_receipts_order_uq').on(t.orderId),
   index('billing_receipts_org_created_idx').on(t.organisationId, t.createdAt),
 ]);
-`),
-  check('billing_plans_status_check', sql`${t.status} IN ('draft','active','archived')`),
-  index('billing_plans_status_sort_idx').on(t.status, t.sortOrder, t.createdAt),
-]);
 
 /** One immutable purchase request for one real-election entitlement. */
 export const electionOrders = pgTable('election_orders', {
