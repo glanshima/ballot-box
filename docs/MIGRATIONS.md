@@ -71,3 +71,14 @@ ALTER TABLE "elections" DROP COLUMN IF EXISTS "nomination_mode";
 Then remove the `0004` entry from `drizzle/__drizzle_migrations` if the
 database must accept the old migration history. Prefer restoring the Neon
 branch instead of editing that table by hand.
+
+
+## 0031 — billing plans and manual payment controls
+
+`drizzle/0031_billing_plans_and_manual_review.sql`
+
+Adds named, independently priced plans while preserving each order's plan name and description snapshot. Each plan remains one real-election entitlement. Existing billing settings are copied into an active “Standard Election” plan where configured.
+
+Adds reviewer approval records and append-only review events for manual payment amount mismatches and approval decisions. The platform dual-approval threshold is stored in `platform_settings`; no production value is activated by this migration.
+
+Apply only after a Neon restore point and the normal migration review. Do not run `db:push` or edit the migration ledger manually.

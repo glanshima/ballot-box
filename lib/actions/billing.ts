@@ -8,9 +8,8 @@ import { logAudit } from '@/lib/audit';
 import { requireSystemAdminOrganisationAction } from '@/lib/authz';
 import { appUrl } from '@/lib/env';
 import { getDb } from '@/lib/db/client';
-import { electionOrders, organisations, paymentTransactions } from '@/lib/db/schema';
+import { billingPlans, electionOrders, organisations, paymentTransactions } from '@/lib/db/schema';
 import { initializePaystackCheckout } from '@/lib/payments/paystack';
-import { getBillingSettings } from '@/lib/payments/settings';
 
 export async function startElectionEntitlementCheckout(_prev: ActionState, fd: FormData): Promise<ActionState> {
   return run(async () => {
@@ -18,8 +17,10 @@ export async function startElectionEntitlementCheckout(_prev: ActionState, fd: F
     const actor = await requireSystemAdminOrganisationAction(organisationId, 'organisation.payments.manage');
     const email = (getStr(fd, 'email') ?? actor.email).trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) throw new AppError('Enter a valid billing email.');
-    const price = await getBillingSettings();
-    if (!price) throw new AppError('Online checkout is not configured yet. Please contact BallotBox support.');
+    const planId = getStr(fd, 'planId') ?? '';
+    const [plan] = await getDb().select().from(billingPlans).where(eq(billingPlans.id, planId)).limit(1);
+    if (!plan || plan.status !== 'active') throw new AppError('Choose an active billing plan.');
+    const price = { amountMinor: plan.amountMinor, currency: plan.currency };
     const db = getDb();
     const [organisation] = await db.select({ id: organisations.id, name: organisations.name, status: organisations.status })
       .from(organisations).where(eq(organisations.id, organisationId)).limit(1);
@@ -28,7 +29,7 @@ export async function startElectionEntitlementCheckout(_prev: ActionState, fd: F
     const orderId = randomUUID();
     const reference = `bbx-${randomUUID().replaceAll('-', '')}`;
     await db.insert(electionOrders).values({
-      id: orderId, organisationId, amountMinor: price.amountMinor, currency: price.currency,
+      id: orderId, organisationId, planId: plan.id, planNameSnapshot: plan.name, planDescriptionSnapshot: plan.description, productDescription: plan.description || plan.name, amountMinor: price.amountMinor, currency: price.currency,
       paymentMethod: 'paystack', status: 'pending', createdByAdminId: actor.id,
     });
     await db.insert(paymentTransactions).values({
@@ -48,7 +49,7 @@ export async function startElectionEntitlementCheckout(_prev: ActionState, fd: F
       await db.update(electionOrders).set({ status: 'failed', updatedAt: new Date() }).where(eq(electionOrders.id, orderId));
       throw new AppError(error instanceof Error ? error.message : 'Could not start Paystack checkout.');
     }
-    await logAudit({ actor: actor.email, actorId: actor.id, action: 'billing.checkout.initialize', organisationId, targetType: 'election_order', targetId: orderId, meta: { provider: 'paystack', currency: price.currency, amountMinor: price.amountMinor } });
+    await logAudit({ actor: actor.email, actorId: actor.id, action: 'billing.checkout.initialize', organisationId, targetType: 'election_order', targetId: orderId, meta: { provider: 'paystack', planId: plan.id, planName: plan.name, currency: price.currency, amountMinor: price.amountMinor } });
     revalidatePath('/admin/billing');
     return { message: 'Checkout is ready. Continue to Paystack to complete payment.', link: checkout.authorizationUrl };
   });
