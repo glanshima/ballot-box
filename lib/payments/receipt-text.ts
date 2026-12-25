@@ -28,7 +28,7 @@ export function extractReceiptAmount(text: string): string | null {
   const lines = text.replace(/[\\u00a0\\u2007\\u202f]/g, ' ').replace(/\\r/g, '').split('\\n');
   const label = /\\b(?:transaction\\s+amount|transfer\\s+amount|debit\\s+amount|credit\\s+amount|total\\s+amount|amount\\s+(?:paid|received|transferred|debited|credited)|amount|total)\\b/gi;
   const values = new Set<string>();
-  const amountPattern = /^\\s*[:=–—-]?\\s*(?:NGN|NGR|USD|GBP|EUR|GHS|KES|ZAR|CAD|AUD|JPY|CNY|₦|\\$|£|€)?\\s*([0-9][0-9,]*(?:\\.[0-9]{1,2})?)\\s*(?:NGN|NGR|USD|GBP|EUR|GHS|KES|ZAR|CAD|AUD|JPY|CNY)?\\b?/i;
+  const amountPattern = /^\\s*[:=–—-]?\\s*(?:NGN|NGR|USD|GBP|EUR|GHS|KES|ZAR|CAD|AUD|JPY|CNY|₦|\\$|£|€)?\\s*([0-9][0-9,]*(?:\\.[0-9]{1,2})?)\\s*(?:NGN|NGR|USD|GBP|EUR|GHS|KES|ZAR|CAD|AUD|JPY|CNY)?/i;
 
   for (let index = 0; index < lines.length; index += 1) {
     for (const match of lines[index]!.matchAll(label)) {
