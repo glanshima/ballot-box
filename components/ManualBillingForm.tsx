@@ -145,11 +145,13 @@ export function ManualBillingForm({ organisationId, bank, cash, plans }: { organ
             onBlur={() => setReceipt(current => {
               if (!current) return current;
               const value = current.amount.trim();
-              const match = value.match(/^(?:₦|NGN|N)?\\s*(\\d[\\d,]*)(?:\\.(\\d{0,2}))?\\s*(?:NGN)?$/i);
-              if (!match || !/^(?:\\d+|\\d{1,3}(?:,\\d{3})+)$/.test(match[1]!)) return current;
-              const whole = match[1]!.replace(/,/g, '');
-              const grouped = whole.replace(/\\B(?=(\\d{3})+(?!\\d))/g, ',');
-              return { ...current, amount: grouped + '.' + (match[2] ?? '').padEnd(2, '0') };
+              const match = value.match(/^(₦|NGN|N)?\s*(\d[\d,]*)(?:\.(\d{0,2}))?\s*(NGN)?$/i);
+              if (!match || !/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(match[2]!)) return current;
+              const whole = match[2]!.replace(/,/g, '');
+              const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+              const prefix = match[1] ? match[1] + ' ' : '';
+              const suffix = match[4] ? ' NGN' : '';
+              return { ...current, amount: prefix + grouped + '.' + (match[3] ?? '').padEnd(2, '0') + suffix };
             })}
             placeholder="Enter or confirm the amount paid, e.g. 25,000.00" />
         </label>
