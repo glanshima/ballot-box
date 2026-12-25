@@ -7,20 +7,9 @@ import { AppError, getStr, run, type ActionState } from '@/lib/action-utils';
 import { requireSuperAction, requireSystemAdminOrganisationAction } from '@/lib/authz';
 import { logAudit } from '@/lib/audit';
 import { getDb, rowsOf } from '@/lib/db/client';
-import { billingPlans, billingSettings, billingRefunds, organisations } from '@/lib/db/schema';
+import { billingSettings, billingRefunds, organisations } from '@/lib/db/schema';
 
-import { getBillingSettings, getManualApprovalThresholdMinor } from '@/lib/payments/settings';
-
-function amountToMinorUnits(value: string, currency: string): number {
-  const normalized = value.trim().replace(/[ ,]/g, '');
-  if (!/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(normalized)) throw new AppError('Enter a valid receipt amount using digits and a decimal point.');
-  const fractionDigits = new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2;
-  const [whole, fraction = ''] = normalized.split('.');
-  if (fraction.length > fractionDigits) throw new AppError(`This currency accepts at most ${fractionDigits} decimal places.`);
-  const minor = Number(whole) * (10 ** fractionDigits) + Number((fraction + '0'.repeat(fractionDigits)).slice(0, fractionDigits) || '0');
-  if (!Number.isSafeInteger(minor) || minor < 1 || minor > 2147483647) throw new AppError('Enter a valid positive payment amount.');
-  return minor;
-}
+import { getBillingSettings } from '@/lib/payments/settings';
 import { queueBillingNotice } from '@/lib/payments/notices';
 import { initiateFullRefund, fetchRefund } from '@/lib/payments/refunds';
 import { completeBillingRefund, failBillingRefund } from '@/lib/payments/refund-reconciliation';
@@ -65,55 +54,29 @@ export async function submitManualPayment(_prev: ActionState, fd: FormData) {
     if (method !== 'bank_transfer' && method !== 'cash') throw new AppError('Choose a payment method.');
     const config = await getBillingSettings();
     if (!config || !(method === 'cash' ? config.cashInstructions : config.bankInstructions)) throw new AppError('This payment method is not configured.');
-    const planId = uuidField(fd, 'planId');
-    const [plan] = await getDb().select().from(billingPlans).where(eq(billingPlans.id, planId)).limit(1);
-    if (!plan || plan.status !== 'active') throw new AppError('Choose an active billing plan.');
-    const submittedAmountMinor = amountToMinorUnits(getStr(fd, 'amount') ?? '', plan.currency);
     const receiptId = uuidField(fd, 'receiptId');
-    const reference = (getStr(fd, 'reference') ?? '').trim();
-    if (reference.length < 3 || reference.length > 128 || [...reference].some((character) => { const code = character.charCodeAt(0); return code <= 0x1f || code === 0x7f; })) {
-      throw new AppError('Enter the receipt or transaction reference exactly as printed (3–128 characters).');
-    }
     const id = randomUUID();
     const result = rowsOf<{ id: string }>(await getDb().execute(sql`
       WITH receipt AS MATERIALIZED (
-        SELECT id FROM billing_receipts
+        SELECT id, reference FROM billing_receipts
         WHERE id = ${receiptId}::uuid AND organisation_id = ${organisationId}::uuid
           AND uploaded_by_admin_id = ${actor.id}::uuid AND order_id IS NULL FOR UPDATE
       ), o AS (
-        INSERT INTO election_orders (id, organisation_id, plan_id, plan_name_snapshot, plan_description_snapshot,
-          product_description, amount_minor, currency, payment_method, created_by_admin_id)
-        SELECT ${id}::uuid, ${organisationId}::uuid, ${plan.id}::uuid, ${plan.name}, ${plan.description},
-          COALESCE(NULLIF(${plan.description}, ''), ${plan.name}), ${plan.amountMinor}, ${plan.currency}, ${method}, ${actor.id}::uuid
-        FROM receipt RETURNING id, amount_minor, currency
+        INSERT INTO election_orders (id, organisation_id, amount_minor, currency, payment_method, created_by_admin_id)
+        SELECT ${id}::uuid, ${organisationId}::uuid, ${config.amountMinor}, ${config.currency}, ${method}, ${actor.id}::uuid
+        FROM receipt RETURNING id
       ), p AS (
         INSERT INTO payment_transactions (order_id, provider, provider_reference, amount_minor, currency, status, submitted_by_admin_id)
-        SELECT o.id, ${method}, ${reference}, ${submittedAmountMinor}, o.currency, 'awaiting_verification', ${actor.id}::uuid
-        FROM o RETURNING id, order_id, amount_minor
-      ), linked AS (
-        UPDATE billing_receipts r SET order_id = p.order_id, reference = ${reference}
-        FROM p WHERE r.id = ${receiptId}::uuid RETURNING p.id AS payment_id
-      ), mismatch AS (
-        INSERT INTO billing_manual_payment_review_events (payment_id, event_type, expected_amount_minor,
-          submitted_amount_minor, note)
-        SELECT p.id, 'amount_mismatch', o.amount_minor, p.amount_minor,
-          'Submitted receipt amount differs from the selected plan price.'
-        FROM p JOIN o ON o.id = p.order_id WHERE p.amount_minor <> o.amount_minor
-        RETURNING payment_id
+        SELECT o.id, ${method}, receipt.reference, ${config.amountMinor}, ${config.currency}, 'awaiting_verification', ${actor.id}::uuid
+        FROM o CROSS JOIN receipt RETURNING order_id
       )
-      SELECT payment_id AS id FROM linked
+      UPDATE billing_receipts r SET order_id = p.order_id FROM p WHERE r.id = ${receiptId}::uuid RETURNING r.id
     `));
-    if (!result.length) throw new AppError('Upload a receipt before submitting.');
-    await audit(actor, 'manual.submit', organisationId, id, {
-      method, referenceSource: 'user_confirmed', planId: plan.id, planName: plan.name,
-      expectedAmountMinor: plan.amountMinor, submittedAmountMinor,
-      amountMatches: submittedAmountMinor === plan.amountMinor,
-    });
+    if (!result.length) throw new AppError('Upload and scan a receipt before submitting.');
+    await audit(actor, 'manual.submit', organisationId, id, { method });
     await queueBillingNotice(id, 'manual.submitted', 'Payment submitted', 'Your receipt has been submitted for review.');
     refresh();
-    return submittedAmountMinor === plan.amountMinor
-      ? 'Payment and receipt submitted for review.'
-      : 'Payment submitted with an amount mismatch. It cannot be approved until the discrepancy is resolved.';
+    return 'Payment and receipt submitted for review.';
   });
 }
 
@@ -124,153 +87,34 @@ export async function reviewManualPayment(_prev: ActionState, fd: FormData) {
     const decision = getStr(fd, 'decision');
     if (decision !== 'approve' && decision !== 'reject') throw new AppError('Choose a review decision.');
     const note = reason(fd);
-    const db = getDb();
-    const [target] = rowsOf<{ payment_id: string; organisation_id: string; amount_minor: number; currency: string; submitted_amount_minor: number }>(await db.execute(sql`
-      SELECT p.id AS payment_id, o.organisation_id, o.amount_minor, o.currency, p.amount_minor AS submitted_amount_minor
-      FROM election_orders o JOIN payment_transactions p ON p.order_id = o.id
-      WHERE o.id = ${orderId}::uuid AND o.status = 'pending'
-        AND p.provider IN ('bank_transfer','cash') AND p.status = 'awaiting_verification'
-      LIMIT 1
-    `));
-    if (!target) throw new AppError('This payment is no longer awaiting review.');
-    if (decision === 'reject') {
-      const rejected = rowsOf<{ organisation_id: string }>(await db.execute(sql`
-        WITH changed AS (
-          UPDATE payment_transactions SET status = 'rejected', verified_by_admin_id = ${actor.id}::uuid,
-            verified_at = now(), updated_at = now(),
-            verification_metadata = verification_metadata || jsonb_build_object('reviewNote', ${note}::text)
-          WHERE id = ${target.payment_id}::uuid AND status = 'awaiting_verification'
-          RETURNING order_id
-        ), order_update AS (
-          UPDATE election_orders SET status = 'failed', updated_at = now()
-          WHERE id IN (SELECT order_id FROM changed) RETURNING organisation_id
-        ), event AS (
-          INSERT INTO billing_manual_payment_review_events (payment_id, actor_admin_id, event_type,
-            expected_amount_minor, submitted_amount_minor, note)
-          SELECT ${target.payment_id}::uuid, ${actor.id}::uuid, 'rejected',
-            ${target.amount_minor}, ${target.submitted_amount_minor}, ${note}
-          FROM order_update RETURNING payment_id
-        ) SELECT organisation_id FROM order_update
-      `));
-      if (!rejected.length) throw new AppError('This payment is no longer awaiting review.');
-      await audit(actor, 'manual.reject', target.organisation_id, orderId, { note });
-      await queueBillingNotice(orderId, 'manual.reject', 'Payment review completed', 'Your payment was not confirmed. Contact BallotBox support for details.');
-      refresh();
-      return 'Payment rejected.';
-    }
-
-    const verifiedAmountMinor = amountToMinorUnits(getStr(fd, 'verifiedAmount') ?? '', target.currency);
-    if (verifiedAmountMinor !== target.amount_minor || target.submitted_amount_minor !== target.amount_minor) {
-      await db.execute(sql`
-        INSERT INTO billing_manual_payment_review_events (payment_id, actor_admin_id, event_type,
-          expected_amount_minor, submitted_amount_minor, verified_amount_minor, note)
-        VALUES (${target.payment_id}::uuid, ${actor.id}::uuid, 'amount_mismatch',
-          ${target.amount_minor}, ${target.submitted_amount_minor}, ${verifiedAmountMinor}, ${note})
-      `);
-      await audit(actor, 'manual.amount_mismatch', target.organisation_id, orderId, {
-        expectedAmountMinor: target.amount_minor, submittedAmountMinor: target.submitted_amount_minor,
-        verifiedAmountMinor, note,
-      });
-      throw new AppError('The submitted and independently verified amounts must both exactly match the election price. No entitlement was issued.');
-    }
-
-    const threshold = await getManualApprovalThresholdMinor();
-    const requiredApprovals = target.amount_minor > threshold ? 2 : 1;
-    const approvalRows = rowsOf<{ approvals: number; inserted: number; completed: boolean }>(await db.execute(sql`
-      WITH locked AS MATERIALIZED (
-        SELECT p.id FROM payment_transactions p JOIN election_orders o ON o.id = p.order_id
-        WHERE p.id = ${target.payment_id}::uuid AND p.status = 'awaiting_verification'
-          AND o.status = 'pending' FOR UPDATE OF p, o
-      ), approval AS (
-        INSERT INTO billing_manual_payment_approvals (payment_id, reviewer_admin_id, verified_amount_minor, note)
-        SELECT id, ${actor.id}::uuid, ${verifiedAmountMinor}, ${note} FROM locked
-        ON CONFLICT (payment_id, reviewer_admin_id) DO NOTHING RETURNING payment_id
-      ), event AS (
-        INSERT INTO billing_manual_payment_review_events (payment_id, actor_admin_id, event_type,
-          expected_amount_minor, submitted_amount_minor, verified_amount_minor, note)
-        SELECT ${target.payment_id}::uuid, ${actor.id}::uuid, 'approval_recorded',
-          ${target.amount_minor}, ${target.submitted_amount_minor}, ${verifiedAmountMinor}, ${note}
-        FROM approval RETURNING payment_id
-      ), counts AS (
-        SELECT (
-          SELECT count(*)::int FROM billing_manual_payment_approvals
-          WHERE payment_id = ${target.payment_id}::uuid
-            AND verified_amount_minor = ${target.amount_minor}
-        ) + (SELECT count(*)::int FROM approval) AS approvals,
-        (SELECT count(*)::int FROM approval) AS inserted
-      ), completed AS (
-        UPDATE payment_transactions p SET status = 'confirmed', verified_by_admin_id = ${actor.id}::uuid,
-          verified_at = now(), updated_at = now(),
-          verification_metadata = p.verification_metadata || jsonb_build_object(
-            'reviewNote', ${note}::text, 'requiredApprovals', ${requiredApprovals}, 'verifiedAmountMinor', ${verifiedAmountMinor})
-        FROM counts c, locked l
-        WHERE p.id = l.id AND c.approvals >= ${requiredApprovals}
-        RETURNING p.order_id
-      ), paid AS (
-        UPDATE election_orders o SET status = 'paid', updated_at = now()
-        FROM completed c WHERE o.id = c.order_id RETURNING o.id, o.organisation_id
+    const result = rowsOf<{ organisation_id: string }>(await getDb().execute(sql`
+      WITH target AS MATERIALIZED (
+        SELECT o.id, o.organisation_id, p.id AS payment_id FROM election_orders o
+        JOIN payment_transactions p ON p.order_id = o.id
+        WHERE o.id = ${orderId}::uuid AND o.status = 'pending'
+          AND p.provider IN ('bank_transfer','cash') AND p.status = 'awaiting_verification'
+          AND p.amount_minor = o.amount_minor AND p.currency = o.currency
+        FOR UPDATE OF o, p
+      ), payment AS (
+        UPDATE payment_transactions p SET status = ${decision === 'approve' ? 'confirmed' : 'rejected'},
+          verified_by_admin_id = ${actor.id}::uuid, verified_at = now(), updated_at = now(),
+          verification_metadata = p.verification_metadata || jsonb_build_object('reviewNote', ${note}::text)
+        FROM target t WHERE p.id = t.payment_id RETURNING p.order_id
+      ), changed AS (
+        UPDATE election_orders o SET status = ${decision === 'approve' ? 'paid' : 'failed'}, updated_at = now()
+        FROM payment p WHERE o.id = p.order_id RETURNING o.id, o.organisation_id
       ), issued AS (
         INSERT INTO election_entitlements (organisation_id, source, order_id, status)
-        SELECT organisation_id, 'purchase', id, 'available' FROM paid
+        SELECT organisation_id, 'purchase', id, 'available' FROM changed WHERE ${decision === 'approve'}
         ON CONFLICT (order_id) DO NOTHING RETURNING id
       )
-      SELECT c.approvals, c.inserted, EXISTS(SELECT 1 FROM completed) AS completed FROM counts c
+      SELECT organisation_id FROM changed
     `));
-    const result = approvalRows[0];
-    if (!result) throw new AppError('This payment is no longer awaiting review.');
-    if (result.inserted === 0) throw new AppError('This reviewer has already approved this payment, or it is no longer awaiting review.');
-    await audit(actor, 'manual.approval_recorded', target.organisation_id, orderId, {
-      verifiedAmountMinor, requiredApprovals, approvalsRecorded: result.approvals, note,
-    });
+    if (!result.length) throw new AppError('This payment is no longer awaiting review.');
+    await audit(actor, 'manual.' + decision, result[0]!.organisation_id, orderId, { note });
+    await queueBillingNotice(orderId, 'manual.' + decision, 'Payment review completed', decision === 'approve' ? 'Your payment was confirmed and your election entitlement is available.' : 'Your payment was not confirmed. Contact BallotBox support for details.');
     refresh();
-    if (!result.completed) return `First approval recorded. A second distinct Super Admin must verify this payment before the entitlement is issued.`;
-    await queueBillingNotice(orderId, 'manual.approve', 'Payment review completed', 'Your payment was confirmed and your election entitlement is available.');
-    return 'Payment confirmed and entitlement issued.';
-  });
-}
-
-export async function saveManualApprovalThreshold(_prev: ActionState, fd: FormData) {
-  return run(async () => {
-    const actor = await requireSuperAction();
-    const threshold = Number(getStr(fd, 'thresholdMinor'));
-    if (!Number.isSafeInteger(threshold) || threshold < 0 || threshold > 2147483647) throw new AppError('Enter a valid threshold in minor currency units (zero is allowed).');
-    await getDb().insert((await import('@/lib/db/schema')).platformSettings)
-      .values({ key: 'billing_manual_approval_threshold_minor', value: threshold, updatedBy: actor.id })
-      .onConflictDoUpdate({ target: (await import('@/lib/db/schema')).platformSettings.key, set: { value: threshold, updatedBy: actor.id, updatedAt: new Date() } });
-    await audit(actor, 'manual_approval_threshold.update', null, 'platform', { thresholdMinor: threshold });
-    refresh();
-    return 'Manual payment approval threshold saved.';
-  });
-}
-
-export async function saveBillingPlan(_prev: ActionState, fd: FormData) {
-  return run(async () => {
-    const actor = await requireSuperAction();
-    const idValue = getStr(fd, 'planId');
-    const name = (getStr(fd, 'name') ?? '').trim();
-    const description = (getStr(fd, 'description') ?? '').trim() || null;
-    const amountMinor = Number(getStr(fd, 'amountMinor'));
-    const currency = (getStr(fd, 'currency') ?? '').trim().toUpperCase();
-    const status = getStr(fd, 'status');
-    const sortOrder = Number(getStr(fd, 'sortOrder') ?? '0');
-    if (name.length < 2 || name.length > 100 || (description?.length ?? 0) > 500) throw new AppError('Enter a plan name (2–100 characters) and description up to 500 characters.');
-    if (!Number.isSafeInteger(amountMinor) || amountMinor < 1 || amountMinor > 2147483647 || !/^[A-Z]{3}$/.test(currency)) throw new AppError('Enter a valid price and three-letter currency.');
-    if (!Number.isSafeInteger(sortOrder) || sortOrder < 0 || sortOrder > 10000) throw new AppError('Enter a valid display order.');
-    if (!['draft','active','archived'].includes(status ?? '')) throw new AppError('Choose a valid plan status.');
-    const { billingPlans } = await import('@/lib/db/schema');
-    if (idValue) {
-      const id = uuidField(fd, 'planId');
-      const [existing] = await getDb().select({ id: billingPlans.id }).from(billingPlans).where(eq(billingPlans.id, id)).limit(1);
-      if (!existing) throw new AppError('Billing plan not found.');
-      await getDb().update(billingPlans).set({ name, description, amountMinor, currency, status: status as 'draft'|'active'|'archived', sortOrder, updatedByAdminId: actor.id, updatedAt: new Date() }).where(eq(billingPlans.id, id));
-      await audit(actor, 'plan.update', null, id, { name, amountMinor, currency, status, sortOrder });
-    } else {
-      const id = randomUUID();
-      await getDb().insert(billingPlans).values({ id, name, description, amountMinor, currency, status: status as 'draft'|'active'|'archived', sortOrder, createdByAdminId: actor.id, updatedByAdminId: actor.id });
-      await audit(actor, 'plan.create', null, id, { name, amountMinor, currency, status, sortOrder });
-    }
-    refresh();
-    return 'Billing plan saved. Existing orders retain their saved plan and price.';
+    return decision === 'approve' ? 'Payment confirmed and entitlement issued.' : 'Payment rejected.';
   });
 }
 

@@ -52,7 +52,10 @@ export function extractReceiptAmount(text: string): string | null {
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index]!;
     for (const match of line.matchAll(label)) {
-      const start = (match.index ?? 0) + match[0].length;
+      const labelStart = match.index ?? 0;
+      const start = labelStart + match[0].length;
+      const precedingContext = line.slice(0, labelStart);
+      if (/(?:^|[\\s:])(?:fee|charge|vat|tax|balance|available|limit|minimum|maximum|previous|opening|closing)\\s*$/i.test(precedingContext)) continue;
       let remainder = line.slice(start);
       if (!/\d/.test(remainder) && lines[index + 1]) {
         remainder = lines[index + 1]!;

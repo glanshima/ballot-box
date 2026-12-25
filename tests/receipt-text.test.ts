@@ -58,6 +58,8 @@ describe('receipt amount extraction', () => {
     expect(extractReceiptAmount('Reference: 1234567890\n₦25,000')).toBeNull();
     expect(extractReceiptAmount('Amount Paid: 20,000.00\nTransfer Fee: 100.00')).toBe('20000.00');
     expect(extractReceiptAmount('Fee Amount: 100.00')).toBeNull();
+    expect(extractReceiptAmount('Transaction Fee Amount: 100.00')).toBeNull();
+    expect(extractReceiptAmount('Amount Paid: 20,000.00\\nAccount Balance: 5,000.00')).toBe('20000.00');
   });
 
   it('rejects conflicting labelled amounts, malformed grouping and zero', () => {
