@@ -176,7 +176,7 @@ export async function reviewManualPayment(_prev: ActionState, fd: FormData) {
 
     const threshold = await getManualApprovalThresholdMinor();
     const requiredApprovals = target.amount_minor > threshold ? 2 : 1;
-    const approvalRows = rowsOf<{ approvals: number; completed: boolean }>(await db.execute(sql`
+    const approvalRows = rowsOf<{ approvals: number; inserted: number; completed: boolean }>(await db.execute(sql`
       WITH locked AS MATERIALIZED (
         SELECT p.id FROM payment_transactions p JOIN election_orders o ON o.id = p.order_id
         WHERE p.id = ${target.payment_id}::uuid AND p.status = 'awaiting_verification'
@@ -192,9 +192,12 @@ export async function reviewManualPayment(_prev: ActionState, fd: FormData) {
           ${target.amount_minor}, ${target.submitted_amount_minor}, ${verifiedAmountMinor}, ${note}
         FROM approval RETURNING payment_id
       ), counts AS (
-        SELECT count(*)::int AS approvals FROM billing_manual_payment_approvals
-        WHERE payment_id = ${target.payment_id}::uuid
-          AND verified_amount_minor = ${target.amount_minor}
+        SELECT (
+          SELECT count(*)::int FROM billing_manual_payment_approvals
+          WHERE payment_id = ${target.payment_id}::uuid
+            AND verified_amount_minor = ${target.amount_minor}
+        ) + (SELECT count(*)::int FROM approval) AS approvals,
+        (SELECT count(*)::int FROM approval) AS inserted
       ), completed AS (
         UPDATE payment_transactions p SET status = 'confirmed', verified_by_admin_id = ${actor.id}::uuid,
           verified_at = now(), updated_at = now(),
@@ -215,7 +218,7 @@ export async function reviewManualPayment(_prev: ActionState, fd: FormData) {
     `));
     const result = approvalRows[0];
     if (!result) throw new AppError('This payment is no longer awaiting review.');
-    if (result.approvals === 0) throw new AppError('This reviewer has already approved this payment, or it is no longer awaiting review.');
+    if (result.inserted === 0) throw new AppError('This reviewer has already approved this payment, or it is no longer awaiting review.');
     await audit(actor, 'manual.approval_recorded', target.organisation_id, orderId, {
       verifiedAmountMinor, requiredApprovals, approvalsRecorded: result.approvals, note,
     });
