@@ -29,3 +29,29 @@ export function parseMoneyToMinor(input: string, currency: string): number | nul
     return Number.isSafeInteger(minor) && minor > 0 && minor <= 2_147_483_647 ? minor : null;
   } catch { return null; }
 }
+
+/** Parse a receipt amount in major currency units without losing its currency marker. */
+export function parseReceiptAmountToMinorUnits(input: string, currency: string): number | null {
+  const code = currency.trim().toUpperCase();
+  const trimmed = input.trim();
+  try {
+    const hasNairaMarker = /^(?:₦|NGN|N)\\s*/i.test(trimmed) || /\\s*NGN$/i.test(trimmed);
+    if (hasNairaMarker && code !== 'NGN') return null;
+    const normalized = code === 'NGN'
+      ? trimmed.replace(/^(?:₦|NGN|N)\\s*/i, '').replace(/\\s*NGN$/i, '')
+      : trimmed;
+    if (!/^(?:0|[1-9]\\d*|[1-9]\\d{0,2}(?:,\\d{3})+)(?:\\.\\d+)?$/.test(normalized)) return null;
+    const fractionDigits = new Intl.NumberFormat('en', { style: 'currency', currency: code })
+      .resolvedOptions().maximumFractionDigits ?? 2;
+    const [wholePart, fraction = ''] = normalized.split('.');
+    const whole = wholePart ?? '';
+    if (!whole || fraction.length > fractionDigits) return null;
+    const scale = 10n ** BigInt(fractionDigits);
+    const minor = BigInt(whole.replace(/,/g, '')) * scale
+      + BigInt((fraction + '0'.repeat(fractionDigits)).slice(0, fractionDigits) || '0');
+    if (minor < 1n || minor > 2147483647n) return null;
+    return Number(minor);
+  } catch {
+    return null;
+  }
+}

@@ -11,31 +11,17 @@ import { billingPlans, billingSettings, billingRefunds, billingReceipts, organis
 
 import { getBillingSettings, getManualApprovalThresholdMinor } from '@/lib/payments/settings';
 
+import { parseReceiptAmountToMinorUnits } from '@/lib/payments/pricing';
+
 function amountToMinorUnits(value: string, currency: string): number {
-  const trimmed = value.trim();
-  const hasNairaMarker = /^(?:₦|NGN|N)\s*/i.test(trimmed) || /\s*NGN$/i.test(trimmed);
-  if (hasNairaMarker && currency.toUpperCase() !== 'NGN') {
-    throw new AppError('A Naira currency marker can only be used with an NGN billing plan.');
+  const amount = parseReceiptAmountToMinorUnits(value, currency);
+  if (amount == null) {
+    if ((/^(?:₦|NGN|N)\\s*/i.test(value.trim()) || /\\s*NGN$/i.test(value.trim())) && currency.toUpperCase() !== 'NGN') {
+      throw new AppError('A Naira currency marker can only be used with an NGN billing plan.');
+    }
+    throw new AppError('Enter a valid receipt amount using the selected currency, for example 20,000.00.');
   }
-  const normalized = currency.toUpperCase() === 'NGN'
-    ? trimmed.replace(/^(?:₦|NGN|N)\s*/i, '').replace(/\s*NGN$/i, '')
-    : trimmed;
-  if (!/^(?:0|[1-9]\d*|[1-9]\d{0,2}(?:,\d{3})+)(?:\.\d+)?$/.test(normalized)) {
-    throw new AppError('Enter a valid receipt amount, for example 20,000.00.');
-  }
-  const fractionDigits = new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2;
-  const [wholePart, fraction = ''] = normalized.split('.');
-  const whole = wholePart ?? '';
-  if (!whole || fraction.length > fractionDigits) throw new AppError(`This currency accepts at most ${fractionDigits} decimal places.`);
-  try {
-    const scale = 10n ** BigInt(fractionDigits);
-    const minor = BigInt(whole.replace(/,/g, '')) * scale
-      + BigInt((fraction + '0'.repeat(fractionDigits)).slice(0, fractionDigits) || '0');
-    if (minor < 1n || minor > 2147483647n) throw new Error('out of range');
-    return Number(minor);
-  } catch {
-    throw new AppError('Enter a valid positive payment amount.');
-  }
+  return amount;
 }
 import { queueBillingNotice } from '@/lib/payments/notices';
 import { initiateFullRefund, fetchRefund } from '@/lib/payments/refunds';
@@ -91,9 +77,13 @@ export async function submitManualPayment(_prev: ActionState, fd: FormData) {
       throw new AppError('Enter the receipt or transaction reference exactly as printed (3–128 characters).');
     }
     const [receiptEvidence] = await getDb().select({
+      extractedReference: billingReceipts.extractedReference,
       extractedAmount: billingReceipts.extractedAmount,
       extractedAmountRaw: billingReceipts.extractedAmountRaw,
+      extractionStatus: billingReceipts.extractionStatus,
     }).from(billingReceipts).where(eq(billingReceipts.id, receiptId)).limit(1);
+    const referenceSource = receiptEvidence?.extractedReference === reference ? 'ocr_confirmed' : 'manual';
+
     let extractedAmountMatches = false;
     const extractedAmountForComparison = receiptEvidence?.extractedAmountRaw ?? receiptEvidence?.extractedAmount;
     if (extractedAmountForComparison) {
@@ -121,13 +111,13 @@ export async function submitManualPayment(_prev: ActionState, fd: FormData) {
         FROM o RETURNING id, order_id, amount_minor
       ), linked AS (
         UPDATE billing_receipts r SET order_id = p.order_id, reference = ${reference},
-          reference_source = CASE WHEN r.extracted_reference = ${reference} THEN 'ocr_confirmed' ELSE 'manual' END,
+          reference_source = ${referenceSource},
           amount_source = ${extractedAmountMatches ? 'ocr_confirmed' : 'manual'}
         FROM p WHERE r.id = ${receiptId}::uuid RETURNING p.id AS payment_id
       ), mismatch AS (
-        INSERT INTO billing_manual_payment_review_events (payment_id, event_type, expected_amount_minor,
+        INSERT INTO billing_manual_payment_review_events (payment_id, actor_admin_id, event_type, expected_amount_minor,
           submitted_amount_minor, note)
-        SELECT p.id, 'amount_mismatch', o.amount_minor, p.amount_minor,
+        SELECT p.id, ${actor.id}::uuid, 'amount_mismatch', o.amount_minor, p.amount_minor,
           'Submitted receipt amount differs from the selected plan price.'
         FROM p JOIN o ON o.id = p.order_id WHERE p.amount_minor <> o.amount_minor
         RETURNING payment_id
@@ -136,7 +126,8 @@ export async function submitManualPayment(_prev: ActionState, fd: FormData) {
     `));
     if (!result.length) throw new AppError('Upload a receipt before submitting.');
     await audit(actor, 'manual.submit', organisationId, id, {
-      method, referenceSource: 'user_confirmed', planId: plan.id, planName: plan.name,
+      method, referenceSource, amountSource: extractedAmountMatches ? 'ocr_confirmed' : 'manual',
+      extractionStatus: receiptEvidence?.extractionStatus ?? 'unknown',
       expectedAmountMinor: plan.amountMinor, submittedAmountMinor,
       amountMatches: submittedAmountMinor === plan.amountMinor,
     });

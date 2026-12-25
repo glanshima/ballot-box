@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { electionEntitlementPrice, formatMoney } from '@/lib/payments/pricing';
+import { electionEntitlementPrice, formatMoney, parseReceiptAmountToMinorUnits } from '@/lib/payments/pricing';
 import { fetchRefund, initiateFullRefund } from '@/lib/payments/refunds';
 
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
@@ -12,6 +12,27 @@ describe('billing prices', () => {
     vi.stubEnv('ELECTION_ENTITLEMENT_AMOUNT_MINOR', '12500000');
     expect(electionEntitlementPrice()).toEqual({ amountMinor: 12500000, currency: 'NGN' });
     expect(formatMoney(12500000, 'NGN')).toContain('₦');
+  });
+});
+
+describe('manual receipt amount parsing', () => {
+  it('parses Naira major units and keeps comma-separated two-decimal amounts exact', () => {
+    for (const value of ['₦20,000.00', '₦ 20,000.00', 'N20,000.00', 'N 20,000.00', 'NGN20,000.00', 'NGN 20,000.00', '20,000.00 NGN', '20,000']) {
+      expect(parseReceiptAmountToMinorUnits(value, 'NGN'), value).toBe(2000000);
+    }
+  });
+
+  it('rejects Naira markers for non-NGN plans', () => {
+    for (const value of ['₦20.00', 'N20.00', 'NGN20.00', '20.00 NGN']) {
+      expect(parseReceiptAmountToMinorUnits(value, 'USD'), value).toBeNull();
+    }
+    expect(parseReceiptAmountToMinorUnits('20.00', 'USD')).toBe(2000);
+  });
+
+  it('rejects malformed grouping, excess decimals, zero and out-of-range amounts', () => {
+    for (const value of ['20,00.00', '0', '0.00', '20,000.001', '2,147,483,648.00', '']) {
+      expect(parseReceiptAmountToMinorUnits(value, 'NGN'), value).toBeNull();
+    }
   });
 });
 
