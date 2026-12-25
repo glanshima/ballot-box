@@ -3,7 +3,8 @@ import { saveBillingSettings, grantBillingEntitlement, reviewManualPayment, requ
 
 type Settings = { amountMinor: number; currency: string; bankInstructions: string | null; cashInstructions: string | null };
 type Order = { id: string; organisationName: string; orderStatus: string; provider: string | null; paymentStatus: string | null; entitlementStatus: string | null };
-type Refund = { orderId: string; reference: string; status: string; reason: string };\ntype Plan = { id: string; name: string; description: string | null; amountMinor: number; currency: string; status: string; sortOrder: number };
+type Refund = { orderId: string; reference: string; status: string; reason: string };
+type Plan = { id: string; name: string; description: string | null; amountMinor: number; currency: string; status: string; sortOrder: number };
 
 export function PlatformBillingControls({ settings, organisations, orders, refunds, plans, thresholdMinor }: {
   settings: Settings | null; organisations: { id: string; name: string }[]; orders: Order[]; refunds: Refund[]; plans: Plan[]; thresholdMinor: number;
