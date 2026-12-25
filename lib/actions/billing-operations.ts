@@ -7,7 +7,7 @@ import { AppError, getStr, run, type ActionState } from '@/lib/action-utils';
 import { requireSuperAction, requireSystemAdminOrganisationAction } from '@/lib/authz';
 import { logAudit } from '@/lib/audit';
 import { getDb, rowsOf } from '@/lib/db/client';
-import { billingPlans, billingSettings, billingRefunds, organisations } from '@/lib/db/schema';
+import { billingPlans, billingSettings, billingRefunds, billingReceipts, organisations } from '@/lib/db/schema';
 
 import { getBillingSettings, getManualApprovalThresholdMinor } from '@/lib/payments/settings';
 
@@ -74,6 +74,10 @@ export async function submitManualPayment(_prev: ActionState, fd: FormData) {
     if (reference.length < 3 || reference.length > 128 || [...reference].some((character) => { const code = character.charCodeAt(0); return code <= 0x1f || code === 0x7f; })) {
       throw new AppError('Enter the receipt or transaction reference exactly as printed (3–128 characters).');
     }
+    const [receiptEvidence] = await getDb().select({ extractedAmount: billingReceipts.extractedAmount })
+      .from(billingReceipts).where(eq(billingReceipts.id, receiptId)).limit(1);
+    const extractedAmountMatches = Boolean(receiptEvidence?.extractedAmount)
+      && amountToMinorUnits(receiptEvidence!.extractedAmount!, plan.currency) === submittedAmountMinor;
     const id = randomUUID();
     const result = rowsOf<{ id: string }>(await getDb().execute(sql`
       WITH receipt AS MATERIALIZED (
@@ -93,8 +97,7 @@ export async function submitManualPayment(_prev: ActionState, fd: FormData) {
       ), linked AS (
         UPDATE billing_receipts r SET order_id = p.order_id, reference = ${reference},
           reference_source = CASE WHEN r.extracted_reference = ${reference} THEN 'ocr_confirmed' ELSE 'manual' END,
-          amount_source = CASE WHEN r.extracted_amount IS NOT NULL
-            AND ${extractedMinorExpr} = ${submittedAmountMinor} THEN 'ocr_confirmed' ELSE 'manual' END
+          amount_source = ${extractedAmountMatches ? 'ocr_confirmed' : 'manual'}
         FROM p WHERE r.id = ${receiptId}::uuid RETURNING p.id AS payment_id
       ), mismatch AS (
         INSERT INTO billing_manual_payment_review_events (payment_id, event_type, expected_amount_minor,
@@ -180,7 +183,7 @@ export async function reviewManualPayment(_prev: ActionState, fd: FormData) {
 
     const threshold = await getManualApprovalThresholdMinor();
     const requiredApprovals = target.amount_minor > threshold ? 2 : 1;
-    const approvalRows = rowsOf<{ approvals: number; inserted: number; completed: boolean }>(await db.execute(sql`
+    const approvalRows = rowsOf<{ approvals: number; inserted: number }>(await db.execute(sql`
       WITH locked AS MATERIALIZED (
         SELECT p.id FROM payment_transactions p JOIN election_orders o ON o.id = p.order_id
         WHERE p.id = ${target.payment_id}::uuid AND p.status = 'awaiting_verification'
@@ -196,20 +199,33 @@ export async function reviewManualPayment(_prev: ActionState, fd: FormData) {
         SELECT ${target.payment_id}::uuid, ${actor.id}::uuid, 'approval_recorded',
           ${target.amount_minor}, ${target.submitted_amount_minor}, ${verifiedAmountMinor}, ${note}
         FROM approval RETURNING payment_id
-      ), counts AS (
-        SELECT (
-          SELECT count(*)::int FROM billing_manual_payment_approvals
+      )
+      SELECT
+        (SELECT count(*)::int FROM billing_manual_payment_approvals
           WHERE payment_id = ${target.payment_id}::uuid
-            AND verified_amount_minor = ${target.amount_minor}
-        ) + (SELECT count(*)::int FROM approval) AS approvals,
+            AND verified_amount_minor = ${target.amount_minor}) AS approvals,
         (SELECT count(*)::int FROM approval) AS inserted
+    `));
+    const recorded = approvalRows[0];
+    if (!recorded || recorded.inserted !== 1) throw new AppError('This reviewer has already approved this payment, or it is no longer awaiting review.');
+
+    const completionRows = rowsOf<{ completed: boolean; entitlement_issued: boolean }>(await db.execute(sql`
+      WITH locked AS MATERIALIZED (
+        SELECT p.id, p.order_id FROM payment_transactions p JOIN election_orders o ON o.id = p.order_id
+        WHERE p.id = ${target.payment_id}::uuid AND p.status = 'awaiting_verification'
+          AND o.status = 'pending'
+        FOR UPDATE OF p, o
+      ), counts AS (
+        SELECT count(*)::int AS approvals FROM billing_manual_payment_approvals
+        WHERE payment_id = ${target.payment_id}::uuid
+          AND verified_amount_minor = ${target.amount_minor}
       ), completed AS (
         UPDATE payment_transactions p SET status = 'confirmed', verified_by_admin_id = ${actor.id}::uuid,
           verified_at = now(), updated_at = now(),
           verification_metadata = p.verification_metadata || jsonb_build_object(
             'reviewNote', ${note}::text, 'requiredApprovals', ${requiredApprovals}, 'verifiedAmountMinor', ${verifiedAmountMinor})
-        FROM counts c, locked l
-        WHERE p.id = l.id AND c.inserted = 1 AND c.approvals >= ${requiredApprovals}
+        FROM locked l, counts c
+        WHERE p.id = l.id AND c.approvals >= ${requiredApprovals}
         RETURNING p.order_id
       ), paid AS (
         UPDATE election_orders o SET status = 'paid', updated_at = now()
@@ -219,16 +235,17 @@ export async function reviewManualPayment(_prev: ActionState, fd: FormData) {
         SELECT organisation_id, 'purchase', id, 'available' FROM paid
         ON CONFLICT (order_id) DO NOTHING RETURNING id
       )
-      SELECT c.approvals, c.inserted, EXISTS(SELECT 1 FROM completed) AS completed FROM counts c
+      SELECT EXISTS(SELECT 1 FROM completed) AS completed,
+        EXISTS(SELECT 1 FROM issued) AS entitlement_issued
     `));
-    const result = approvalRows[0];
-    if (!result) throw new AppError('This payment is no longer awaiting review.');
-    if (result.inserted === 0) throw new AppError('This reviewer has already approved this payment, or it is no longer awaiting review.');
+    const completion = completionRows[0];
+    if (!completion) throw new AppError('Payment review completion could not be confirmed. Inspect the order before retrying.');
+    if (completion.completed && !completion.entitlement_issued) throw new AppError('Payment status changed, but no new entitlement was issued. Stop and inspect the order before retrying.');
     await audit(actor, 'manual.approval_recorded', target.organisation_id, orderId, {
-      verifiedAmountMinor, requiredApprovals, approvalsRecorded: result.approvals, note,
+      verifiedAmountMinor, requiredApprovals, approvalsRecorded: recorded.approvals, note,
     });
     refresh();
-    if (!result.completed) return `First approval recorded. A second distinct Super Admin must verify this payment before the entitlement is issued.`;
+    if (!completion.completed) return `Approval recorded. A second distinct Super Admin must verify this payment before the entitlement is issued.`;
     await queueBillingNotice(orderId, 'manual.approve', 'Payment review completed', 'Your payment was confirmed and your election entitlement is available.');
     return 'Payment confirmed and entitlement issued.';
   });
