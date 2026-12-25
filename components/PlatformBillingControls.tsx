@@ -11,6 +11,7 @@ type Order = {
   extractedAmountRaw: string | null; extractedAmountEvidence: string | null; extractionStatus: string | null;
   referenceSource: string | null; amountSource: string | null; submittedByName: string | null;
   submittedByEmail: string | null; reviewerNames: string[]; approvalCount: number;
+  reviewHistory: { actor: string; eventType: string; verifiedAmountMinor: number | null; note: string; createdAt: string }[];
 };
 type Refund = { orderId: string; reference: string; status: string; reason: string };
 type Plan = { id: string; name: string; description: string | null; amountMinor: number; currency: string; status: string; sortOrder: number };
@@ -89,6 +90,14 @@ export function PlatformBillingControls({ settings, organisations, orders, refun
               <p><strong>Review approvals:</strong> {o.approvalCount} {o.approvalCount === 1 ? 'reviewer' : 'reviewers'}{o.reviewerNames.length ? ` · ${o.reviewerNames.join(', ')}` : ''}</p>
             </div>
             {o.extractedAmountEvidence && <p className="mt-2 rounded bg-slate-50 p-2 text-xs text-slate-700"><strong>OCR evidence:</strong> {o.extractedAmountEvidence}</p>}
+            {o.reviewHistory.length > 0 && <div className="mt-3 space-y-2 text-xs">
+              <strong>Review history</strong>
+              <ul className="space-y-1">{o.reviewHistory.map((event, index) => <li key={index} className="rounded bg-slate-50 p-2">
+                <strong>{event.eventType.replaceAll('_', ' ')}</strong> · {event.actor} · {new Date(event.createdAt).toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}
+                {event.verifiedAmountMinor != null && <> · verified {formatMoney(event.verifiedAmountMinor, o.currency)}</>}
+                <p>{event.note}</p>
+              </li>)}</ul>
+            </div>}
             {o.receiptId && <p className="mt-2"><a className="text-blue-700 underline" href={`/api/billing/receipts/${o.receiptId}`} target="_blank" rel="noreferrer">Open original receipt</a></p>}
             <div className="mt-3 grid gap-3 sm:grid-cols-2">{(['approve','reject'] as const).map(decision =>
               <ActionForm key={decision} action={reviewManualPayment} className="space-y-2" submitLabel={decision === 'approve' ? 'Record approval' : 'Reject payment'} confirm={'Confirm this review decision?'}>

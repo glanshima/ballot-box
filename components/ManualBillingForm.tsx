@@ -142,7 +142,16 @@ export function ManualBillingForm({ organisationId, bank, cash, plans }: { organ
         <label className="label">Amount paid ({'NGN or configured currency'})
           <input className="input" name="amount" type="text" inputMode="decimal" value={receipt.amount} maxLength={24} autoComplete="off"
             onChange={event => setReceipt(current => current ? { ...current, amount: event.target.value } : current)}
-            placeholder="Enter or confirm the amount paid, e.g. 25000.00" />
+            onBlur={() => setReceipt(current => {
+              if (!current) return current;
+              const value = current.amount.trim();
+              const match = value.match(/^(?:₦|NGN|N)?\\s*(\\d[\\d,]*)(?:\\.(\\d{0,2}))?\\s*(?:NGN)?$/i);
+              if (!match || !/^(?:\\d+|\\d{1,3}(?:,\\d{3})+)$/.test(match[1]!)) return current;
+              const whole = match[1]!.replace(/,/g, '');
+              const grouped = whole.replace(/\\B(?=(\\d{3})+(?!\\d))/g, ',');
+              return { ...current, amount: grouped + '.' + (match[2] ?? '').padEnd(2, '0') };
+            })}
+            placeholder="Enter or confirm the amount paid, e.g. 25,000.00" />
         </label>
       </>}
       <button type="submit" className="btn btn-primary" disabled={!receipt || receipt.reference.trim().length < 3 || !receipt.amount.trim() || scanning || submitting}>

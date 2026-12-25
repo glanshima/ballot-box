@@ -42,9 +42,9 @@ export type ReceiptAmountEvidence = {
 /** Returns a candidate only when one unique, labelled amount is present. */
 export function extractReceiptAmountEvidence(text: string): ReceiptAmountEvidence | null {
   const lines = text.replace(/[\u00a0\u2007\u202f]/g, ' ').replace(/\r\n?/g, '\n').split('\n');
-  const label = /\b(transaction\s+amount|transfer\s+(?:amount|value)|payment\s+amount|amount\s+(?:paid|received|transferred|debited|credited)|total\s+amount|amount\s*\((?:NGN|N)\)|(?:NGN|N)\s+amount|debit\s+amount|credit\s+amount|beneficiary\s+amount|amount|total)\b/gi;
+  const label = /\b(transaction\s+amount|transfer\s+(?:amount|value)|payment\s+amount|amount\s+(?:paid|received|transferred|debited|credited)|total\s+(?:amount|paid)|amount\s*\((?:NGN|N)\)|(?:NGN|N)\s+amount|amount|total)\b/gi;
   const amountPattern = /^\s*[:=–—-]?\s*(?:(?:NGN|NGR|N)\s*|₦\s*|USD\s*|GBP\s*|EUR\s*|GHS\s*|KES\s*|ZAR\s*|CAD\s*|AUD\s*|JPY\s*|CNY\s*|\$\s*|£\s*|€\s*)?((?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?)(?:\s*(?:NGN|NGR|USD|GBP|EUR|GHS|KES|ZAR|CAD|AUD|JPY|CNY))?(?![A-Za-z0-9,]|\.\d)/i;
-  const excludedPrefix = /(?:^|[\s:])(?:fee|charge|vat|tax|balance|available|limit|minimum|maximum|previous|opening|closing)\s*$/i;
+  const excludedPrefix = /(?:^|[\s:])(?:fee|charge|vat|tax|balance|available|limit|minimum|maximum|previous|opening|closing|debit|credit|beneficiary)\s*$/i;
   const excludedValue = /^\s*(?:fee|charge|vat|tax|balance|available|limit|minimum|maximum|previous|opening|closing)\b/i;
   const candidates = new Map<string, ReceiptAmountEvidence>();
   for (let index = 0; index < lines.length; index += 1) {
