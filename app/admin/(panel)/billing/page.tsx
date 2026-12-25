@@ -3,11 +3,11 @@ import { redirect } from 'next/navigation';
 import { BillingCheckoutForm } from '@/components/BillingCheckoutForm';
 import { requireAdminPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
-import { auditLog, electionEntitlements, electionOrders, organisations, paymentTransactions } from '@/lib/db/schema';
+import { auditLog, billingPlans, auditLog, electionEntitlements, electionOrders, organisations, paymentTransactions } from '@/lib/db/schema';
 import { startElectionEntitlementCheckout } from '@/lib/actions/billing';
 import { billingOrganisationsForSystemAdmin } from '@/lib/payments/queries';
 import { billingSurfaceForRole } from '@/lib/payments/access';
-import { getActiveBillingPlans, getBillingSettings } from '@/lib/payments/settings';
+import { getActiveBillingPlans, getBillingSettings, getManualApprovalThresholdMinor } from '@/lib/payments/settings';
 import { billingRefunds, billingReceipts } from '@/lib/db/schema';
 import { ManualBillingForm } from '@/components/ManualBillingForm';
 import { PlatformBillingControls } from '@/components/PlatformBillingControls';
@@ -79,7 +79,7 @@ async function PlatformBilling() {
       .from(auditLog).where(sql`${auditLog.action} LIKE 'billing.%'`).orderBy(desc(auditLog.createdAt)).limit(100),
   ]);
   const countEntitlements = (status: string) => entitlementCounts.reduce((sum, row) => sum + (row.status === status ? row.count : 0), 0);
-  const [settings, refunds] = await Promise.all([getBillingSettings(), db.select().from(billingRefunds)]);
+  const [settings, refunds, plans, thresholdMinor] = await Promise.all([getBillingSettings(), db.select().from(billingRefunds), getDb().select().from(billingPlans).orderBy(asc(billingPlans.sortOrder), asc(billingPlans.name)), getManualApprovalThresholdMinor()]);
   const available = countEntitlements('available');
   const reserved = countEntitlements('reserved');
   const consumed = countEntitlements('consumed');
@@ -130,7 +130,7 @@ async function PlatformBilling() {
 
     </section>
 
-    <PlatformBillingControls settings={settings} organisations={orgs} orders={orders} refunds={refunds} />
+    <PlatformBillingControls settings={settings} organisations={orgs} orders={orders} refunds={refunds} plans={plans} thresholdMinor={thresholdMinor} />
 
     <section className="card">
       <h2 className="text-lg font-bold text-slate-900">Recent billing audit history</h2>
