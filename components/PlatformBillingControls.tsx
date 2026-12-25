@@ -70,7 +70,7 @@ export function PlatformBillingControls({ settings, organisations, orders, refun
           {o.paymentStatus === 'awaiting_verification' ? <div className="mt-3 grid gap-3 sm:grid-cols-2">{(['approve','reject'] as const).map(decision =>
             <ActionForm key={decision} action={reviewManualPayment} className="space-y-2" submitLabel={decision === 'approve' ? 'Confirm payment' : 'Reject payment'} confirm={'Confirm this review decision?'}>
               <input type="hidden" name="orderId" value={o.id} /><input type="hidden" name="decision" value={decision} />
-              <label className="label">Independently verified amount (major units)<input className="input" name="verifiedAmount" type="text" inputMode="decimal" required placeholder="e.g. 25000.00" /></label><label className="label">Review reason<input className="input" name="reason" required minLength={5} maxLength={500} /></label>
+              {decision === 'approve' && <label className="label">Independently verified amount (major units)<input className="input" name="verifiedAmount" type="text" inputMode="decimal" required placeholder="e.g. 25000.00" /></label>}<label className="label">Review reason<input className="input" name="reason" required minLength={5} maxLength={500} /></label>
             </ActionForm>)}</div> : refund ?
             <ActionForm action={updateBillingRefund} className="mt-3 space-y-2" submitLabel={o.provider === 'paystack' ? 'Refresh refund status' : 'Record refund completion'} confirm={o.provider === 'paystack' ? undefined : 'Have the funds been returned to the customer?'}>
               <input type="hidden" name="orderId" value={o.id} /><p className="text-sm">Refund {refund.status} · {refund.reference}</p>
