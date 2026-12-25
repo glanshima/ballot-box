@@ -7,7 +7,7 @@ import { auditLog, electionEntitlements, electionOrders, organisations, paymentT
 import { startElectionEntitlementCheckout } from '@/lib/actions/billing';
 import { billingOrganisationsForSystemAdmin } from '@/lib/payments/queries';
 import { billingSurfaceForRole } from '@/lib/payments/access';
-import { getBillingSettings } from '@/lib/payments/settings';
+import { getActiveBillingPlans, getBillingSettings } from '@/lib/payments/settings';
 import { billingRefunds, billingReceipts } from '@/lib/db/schema';
 import { ManualBillingForm } from '@/components/ManualBillingForm';
 import { PlatformBillingControls } from '@/components/PlatformBillingControls';
@@ -30,7 +30,7 @@ export default async function BillingPage() {
     db.select({ organisationId: electionEntitlements.organisationId, status: electionEntitlements.status, count: sql<number>`count(*)::int` }).from(electionEntitlements)
       .where(inArray(electionEntitlements.organisationId, orgIds)).groupBy(electionEntitlements.organisationId, electionEntitlements.status),
   ]) : [[], []];
-  const price = await getBillingSettings();
+  const [price, plans] = await Promise.all([getBillingSettings(), getActiveBillingPlans()]);
 
   return <div className="space-y-6">
     <header><h1 className="text-2xl font-bold tracking-tight text-slate-900">Organisation Billing</h1><p className="mt-1 text-sm text-slate-600">Purchase and track election entitlements for your assigned organisation{orgs.length === 1 ? '' : 's'}.</p></header>
@@ -50,7 +50,7 @@ export default async function BillingPage() {
           <div className="rounded-lg bg-slate-100 p-3"><dt className="text-slate-600">Used</dt><dd className="mt-1 text-xl font-bold text-slate-900">{consumed}</dd></div>
         </dl>
         <BillingCheckoutForm action={startElectionEntitlementCheckout} organisationId={org.id} email={user.email} disabled={!price} />
-        <ManualBillingForm organisationId={org.id} bank={price?.bankInstructions ?? null} cash={price?.cashInstructions ?? null} />
+        <ManualBillingForm organisationId={org.id} bank={price?.bankInstructions ?? null} cash={price?.cashInstructions ?? null} plans={plans.map((plan) => ({ id: plan.id, name: plan.name, amountMinor: plan.amountMinor, currency: plan.currency }))} />
         <div className="mt-6 border-t border-slate-100 pt-4">
           <h3 className="text-sm font-semibold text-slate-800">Order and payment history</h3>
           {orgOrders.length === 0 ? <p className="hint mt-2">No orders yet.</p> : <ul className="mt-2 divide-y divide-slate-100">
