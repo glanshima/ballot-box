@@ -226,6 +226,51 @@ export async function reviewManualPayment(_prev: ActionState, fd: FormData) {
   });
 }
 
+export async function saveManualApprovalThreshold(_prev: ActionState, fd: FormData) {
+  return run(async () => {
+    const actor = await requireSuperAction();
+    const threshold = Number(getStr(fd, 'thresholdMinor'));
+    if (!Number.isSafeInteger(threshold) || threshold < 0 || threshold > 2147483647) throw new AppError('Enter a valid threshold in minor currency units (zero is allowed).');
+    await getDb().insert((await import('@/lib/db/schema')).platformSettings)
+      .values({ key: 'billing_manual_approval_threshold_minor', value: threshold, updatedBy: actor.id })
+      .onConflictDoUpdate({ target: (await import('@/lib/db/schema')).platformSettings.key, set: { value: threshold, updatedBy: actor.id, updatedAt: new Date() } });
+    await audit(actor, 'manual_approval_threshold.update', null, 'platform', { thresholdMinor: threshold });
+    refresh();
+    return 'Manual payment approval threshold saved.';
+  });
+}
+
+export async function saveBillingPlan(_prev: ActionState, fd: FormData) {
+  return run(async () => {
+    const actor = await requireSuperAction();
+    const idValue = getStr(fd, 'planId');
+    const name = (getStr(fd, 'name') ?? '').trim();
+    const description = (getStr(fd, 'description') ?? '').trim() || null;
+    const amountMinor = Number(getStr(fd, 'amountMinor'));
+    const currency = (getStr(fd, 'currency') ?? '').trim().toUpperCase();
+    const status = getStr(fd, 'status');
+    const sortOrder = Number(getStr(fd, 'sortOrder') ?? '0');
+    if (name.length < 2 || name.length > 100 || (description?.length ?? 0) > 500) throw new AppError('Enter a plan name (2–100 characters) and description up to 500 characters.');
+    if (!Number.isSafeInteger(amountMinor) || amountMinor < 1 || amountMinor > 2147483647 || !/^[A-Z]{3}$/.test(currency)) throw new AppError('Enter a valid price and three-letter currency.');
+    if (!Number.isSafeInteger(sortOrder) || sortOrder < 0 || sortOrder > 10000) throw new AppError('Enter a valid display order.');
+    if (!['draft','active','archived'].includes(status ?? '')) throw new AppError('Choose a valid plan status.');
+    const { billingPlans } = await import('@/lib/db/schema');
+    if (idValue) {
+      const id = uuidField(fd, 'planId');
+      const [existing] = await getDb().select({ id: billingPlans.id }).from(billingPlans).where(eq(billingPlans.id, id)).limit(1);
+      if (!existing) throw new AppError('Billing plan not found.');
+      await getDb().update(billingPlans).set({ name, description, amountMinor, currency, status: status as 'draft'|'active'|'archived', sortOrder, updatedByAdminId: actor.id, updatedAt: new Date() }).where(eq(billingPlans.id, id));
+      await audit(actor, 'plan.update', null, id, { name, amountMinor, currency, status, sortOrder });
+    } else {
+      const id = randomUUID();
+      await getDb().insert(billingPlans).values({ id, name, description, amountMinor, currency, status: status as 'draft'|'active'|'archived', sortOrder, createdByAdminId: actor.id, updatedByAdminId: actor.id });
+      await audit(actor, 'plan.create', null, id, { name, amountMinor, currency, status, sortOrder });
+    }
+    refresh();
+    return 'Billing plan saved. Existing orders retain their saved plan and price.';
+  });
+}
+
 export async function grantBillingEntitlement(_prev: ActionState, fd: FormData) {
   return run(async () => {
     const actor = await requireSuperAction();
