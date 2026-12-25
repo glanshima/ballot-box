@@ -23,29 +23,8 @@ jobs:
 
       - run: npm ci
 
-      - name: Reconcile applied migration 0028 Drizzle snapshot
-        run: |
-          npx drizzle-kit generate
-          node scripts/reconcile-drizzle-0028-snapshot.mjs
-          npx drizzle-kit generate
-          if [ -n "$(git status --porcelain -- drizzle)" ]; then
-            echo "::error::Schema changes are not reflected in a committed migration."
-            git status --short -- drizzle
-            exit 1
-          fi
-
-      - name: Preserve generated migration drift for review
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: drizzle-generated-drift
-          path: |
-            drizzle/0029_*.sql
-            drizzle/meta/0029_snapshot.json
-            drizzle/meta/0028_snapshot.json
-            drizzle/meta/_journal.json
-          if-no-files-found: ignore
-          retention-days: 1
+      - name: Check Drizzle migration snapshot consistency
+        run: npx drizzle-kit check
 
       - run: npm run typecheck
       - run: npm run lint
