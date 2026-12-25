@@ -469,7 +469,12 @@ export const billingPlans = pgTable('billing_plans', {
 }, (t) => [
   check('billing_plans_name_check', sql`length(trim(${t.name})) BETWEEN 2 AND 100`),
   check('billing_plans_amount_check', sql`${t.amountMinor} > 0`),
-  check('billing_plans_currency_check', sql`${t.currency} ~ '^[A-Z]{3}
+  check('billing_plans_currency_check', sql`${t.currency} ~ '^[A-Z]{3}$'`),
+  check('billing_plans_status_check', sql`${t.status} IN ('draft', 'active', 'archived')`),
+  index('billing_plans_status_sort_idx').on(t.status, t.sortOrder, t.createdAt),
+]);
+
+/** One immutable purchase request for one real-election entitlement. */
 export const electionOrders = pgTable('election_orders', {
   id: uuid('id').primaryKey().defaultRandom(),
   organisationId: uuid('organisation_id').notNull().references(() => organisations.id, { onDelete: 'restrict' }),
