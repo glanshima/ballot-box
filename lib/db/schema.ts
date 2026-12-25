@@ -1045,5 +1045,3 @@ export const billingReceipts = pgTable('billing_receipts', {
   uniqueIndex('billing_receipts_order_uq').on(t.orderId),
   index('billing_receipts_org_created_idx').on(t.organisationId, t.createdAt),
 ]);
-
-/** One immutabl
