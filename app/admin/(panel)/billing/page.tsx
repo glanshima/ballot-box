@@ -8,7 +8,7 @@ import { startElectionEntitlementCheckout } from '@/lib/actions/billing';
 import { billingOrganisationsForSystemAdmin } from '@/lib/payments/queries';
 import { billingSurfaceForRole } from '@/lib/payments/access';
 import { getBillingSettings } from '@/lib/payments/settings';
-import { billingRefunds } from '@/lib/db/schema';
+import { billingRefunds, billingReceipts } from '@/lib/db/schema';
 import { ManualBillingForm } from '@/components/ManualBillingForm';
 import { PlatformBillingControls } from '@/components/PlatformBillingControls';
 import { formatMoney } from '@/lib/payments/pricing';
@@ -69,8 +69,8 @@ async function PlatformBilling() {
   const db = getDb();
   const [orgs, orders, orderCounts, entitlementCounts, credits, audit] = await Promise.all([
     db.select({ id: organisations.id, name: organisations.name, status: organisations.status }).from(organisations).orderBy(asc(organisations.name)),
-    db.select({ id: electionOrders.id, organisationId: electionOrders.organisationId, organisationName: organisations.name, amountMinor: electionOrders.amountMinor, currency: electionOrders.currency, paymentMethod: electionOrders.paymentMethod, orderStatus: electionOrders.status, createdAt: electionOrders.createdAt, reference: paymentTransactions.providerReference, provider: paymentTransactions.provider, paymentStatus: paymentTransactions.status, entitlementStatus: electionEntitlements.status, verifiedAt: paymentTransactions.verifiedAt })
-      .from(electionOrders).innerJoin(organisations, eq(electionOrders.organisationId, organisations.id)).leftJoin(paymentTransactions, eq(paymentTransactions.orderId, electionOrders.id)).leftJoin(electionEntitlements, eq(electionEntitlements.orderId, electionOrders.id)).orderBy(desc(electionOrders.createdAt)),
+    db.select({ id: electionOrders.id, organisationId: electionOrders.organisationId, organisationName: organisations.name, amountMinor: electionOrders.amountMinor, currency: electionOrders.currency, paymentMethod: electionOrders.paymentMethod, orderStatus: electionOrders.status, createdAt: electionOrders.createdAt, reference: paymentTransactions.providerReference, provider: paymentTransactions.provider, paymentStatus: paymentTransactions.status, entitlementStatus: electionEntitlements.status, receiptId: billingReceipts.id, verifiedAt: paymentTransactions.verifiedAt })
+      .from(electionOrders).innerJoin(organisations, eq(electionOrders.organisationId, organisations.id)).leftJoin(paymentTransactions, eq(paymentTransactions.orderId, electionOrders.id)).leftJoin(electionEntitlements, eq(electionEntitlements.orderId, electionOrders.id)).leftJoin(billingReceipts, eq(billingReceipts.orderId, electionOrders.id)).orderBy(desc(electionOrders.createdAt)),
     db.select({ status: electionOrders.status, count: sql<number>`count(*)::int` }).from(electionOrders).groupBy(electionOrders.status),
     db.select({ organisationId: electionEntitlements.organisationId, source: electionEntitlements.source, status: electionEntitlements.status, count: sql<number>`count(*)::int` }).from(electionEntitlements).groupBy(electionEntitlements.organisationId, electionEntitlements.source, electionEntitlements.status),
     db.select({ id: electionEntitlements.id, organisationId: electionEntitlements.organisationId, source: electionEntitlements.source, status: electionEntitlements.status, issuedAt: electionEntitlements.issuedAt, orderId: electionEntitlements.orderId, organisationName: organisations.name })
@@ -117,7 +117,7 @@ async function PlatformBilling() {
       <h2 className="text-lg font-bold text-slate-900">Orders and payment transactions</h2>
       {orders.length === 0 ? <p className="hint mt-2">No orders recorded.</p> : <table className="mt-3 w-full min-w-[900px] text-left text-sm">
         <thead><tr className="border-b text-xs text-slate-500"><th className="py-2 pr-3">Organisation</th><th className="py-2 pr-3">Amount</th><th className="py-2 pr-3">Method / provider</th><th className="py-2 pr-3">Order</th><th className="py-2 pr-3">Payment</th><th className="py-2 pr-3">Reference</th><th className="py-2">Created</th></tr></thead>
-        <tbody>{orders.map((order) => <tr key={order.id} className="border-b border-slate-100"><td className="py-2 pr-3">{order.organisationName}</td><td className="py-2 pr-3">{formatMoney(order.amountMinor, order.currency)}</td><td className="py-2 pr-3">{order.paymentMethod}{order.provider ? ` / ${order.provider}` : ''}</td><td className="py-2 pr-3">{order.orderStatus}</td><td className="py-2 pr-3">{order.paymentStatus ?? 'not started'}{order.verifiedAt ? ` · verified ${order.verifiedAt.toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}` : ''}</td><td className="py-2 pr-3"><code>{order.reference ?? '—'}</code></td><td className="py-2">{order.createdAt.toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}</td></tr>)}</tbody>
+        <tbody>{orders.map((order) => <tr key={order.id} className="border-b border-slate-100"><td className="py-2 pr-3">{order.organisationName}</td><td className="py-2 pr-3">{formatMoney(order.amountMinor, order.currency)}</td><td className="py-2 pr-3">{order.paymentMethod}{order.provider ? ` / ${order.provider}` : ''}</td><td className="py-2 pr-3">{order.orderStatus}</td><td className="py-2 pr-3">{order.paymentStatus ?? 'not started'}{order.verifiedAt ? ` · verified ${order.verifiedAt.toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}` : ''}</td><td className="py-2 pr-3"><code>{order.reference ?? '—'}</code>{order.receiptId && <a className="ml-2 text-blue-700 underline" href={`/api/billing/receipts/${order.receiptId}`}>Receipt</a>}</td><td className="py-2">{order.createdAt.toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}</td></tr>)}</tbody>
       </table>}
     </section>
 

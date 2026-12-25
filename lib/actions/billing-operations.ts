@@ -54,21 +54,29 @@ export async function submitManualPayment(_prev: ActionState, fd: FormData) {
     if (method !== 'bank_transfer' && method !== 'cash') throw new AppError('Choose a payment method.');
     const config = await getBillingSettings();
     if (!config || !(method === 'cash' ? config.cashInstructions : config.bankInstructions)) throw new AppError('This payment method is not configured.');
-    const reference = (getStr(fd, 'reference') ?? '').slice(0, 100);
-    if (reference.length < 4) throw new AppError('Enter the payment reference or receipt number.');
+    const receiptId = uuidField(fd, 'receiptId');
     const id = randomUUID();
-    await getDb().execute(sql`
-      WITH o AS (
+    const result = rowsOf<{ id: string }>(await getDb().execute(sql`
+      WITH receipt AS MATERIALIZED (
+        SELECT id, reference FROM billing_receipts
+        WHERE id = ${receiptId}::uuid AND organisation_id = ${organisationId}::uuid
+          AND uploaded_by_admin_id = ${actor.id}::uuid AND order_id IS NULL FOR UPDATE
+      ), o AS (
         INSERT INTO election_orders (id, organisation_id, amount_minor, currency, payment_method, created_by_admin_id)
-        VALUES (${id}::uuid, ${organisationId}::uuid, ${config.amountMinor}, ${config.currency}, ${method}, ${actor.id}::uuid) RETURNING id
+        SELECT ${id}::uuid, ${organisationId}::uuid, ${config.amountMinor}, ${config.currency}, ${method}, ${actor.id}::uuid
+        FROM receipt RETURNING id
+      ), p AS (
+        INSERT INTO payment_transactions (order_id, provider, provider_reference, amount_minor, currency, status, submitted_by_admin_id)
+        SELECT o.id, ${method}, receipt.reference, ${config.amountMinor}, ${config.currency}, 'awaiting_verification', ${actor.id}::uuid
+        FROM o CROSS JOIN receipt RETURNING order_id
       )
-      INSERT INTO payment_transactions (order_id, provider, provider_reference, amount_minor, currency, status, submitted_by_admin_id)
-      SELECT id, ${method}, ${reference}, ${config.amountMinor}, ${config.currency}, 'awaiting_verification', ${actor.id}::uuid FROM o
-    `);
+      UPDATE billing_receipts r SET order_id = p.order_id FROM p WHERE r.id = ${receiptId}::uuid RETURNING r.id
+    `));
+    if (!result.length) throw new AppError('Upload and scan a receipt before submitting.');
     await audit(actor, 'manual.submit', organisationId, id, { method });
-    await queueBillingNotice(id, 'manual.submitted', 'Payment submitted', 'Your payment reference has been submitted for review.');
+    await queueBillingNotice(id, 'manual.submitted', 'Payment submitted', 'Your receipt has been submitted for review.');
     refresh();
-    return 'Payment submitted for review.';
+    return 'Payment and receipt submitted for review.';
   });
 }
 

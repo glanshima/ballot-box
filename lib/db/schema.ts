@@ -974,3 +974,18 @@ export type ElectionMembershipRole = (typeof ELECTION_MEMBERSHIP_ROLES)[number];
 
 export type OutboxRow = typeof messageOutbox.$inferSelect;
 export type VoteClaimOtp = typeof voteClaimOtps.$inferSelect;
+
+/** Private receipt images submitted for manual billing review. */
+export const billingReceipts = pgTable('billing_receipts', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  organisationId: uuid('organisation_id').notNull().references(() => organisations.id, { onDelete: 'restrict' }),
+  uploadedByAdminId: uuid('uploaded_by_admin_id').notNull().references(() => admins.id, { onDelete: 'restrict' }),
+  orderId: uuid('order_id').references(() => electionOrders.id, { onDelete: 'restrict' }),
+  reference: text('reference').notNull(),
+  contentType: text('content_type').notNull(),
+  contentBase64: text('content_base64').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('billing_receipts_order_uq').on(t.orderId),
+  index('billing_receipts_org_created_idx').on(t.organisationId, t.createdAt),
+]);
