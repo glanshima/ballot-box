@@ -1,14 +1,45 @@
 import { ActionForm } from '@/components/ActionForm';
-import { saveBillingSettings, grantBillingEntitlement, reviewManualPayment, requestBillingRefund, updateBillingRefund } from '@/lib/actions/billing-operations';
+import { saveBillingSettings, grantBillingEntitlement, reviewManualPayment, requestBillingRefund, updateBillingRefund, saveBillingPlan, saveManualApprovalThreshold } from '@/lib/actions/billing-operations';
 
 type Settings = { amountMinor: number; currency: string; bankInstructions: string | null; cashInstructions: string | null };
 type Order = { id: string; organisationName: string; orderStatus: string; provider: string | null; paymentStatus: string | null; entitlementStatus: string | null };
-type Refund = { orderId: string; reference: string; status: string; reason: string };
+type Refund = { orderId: string; reference: string; status: string; reason: string };\ntype Plan = { id: string; name: string; description: string | null; amountMinor: number; currency: string; status: string; sortOrder: number };
 
-export function PlatformBillingControls({ settings, organisations, orders, refunds }: {
-  settings: Settings | null; organisations: { id: string; name: string }[]; orders: Order[]; refunds: Refund[];
+export function PlatformBillingControls({ settings, organisations, orders, refunds, plans, thresholdMinor }: {
+  settings: Settings | null; organisations: { id: string; name: string }[]; orders: Order[]; refunds: Refund[]; plans: Plan[]; thresholdMinor: number;
 }) {
   return <>
+    <section className="card space-y-3">
+      <h2 className="text-lg font-bold">Billing plans</h2>
+      <p className="hint">Each active plan grants one real-election entitlement. Changes affect new orders only.</p>
+      {plans.map(plan => <details key={plan.id} className="rounded-lg border border-slate-200 p-3">
+        <summary className="cursor-pointer text-sm font-semibold">{plan.name} · {plan.currency} {plan.amountMinor} · {plan.status}</summary>
+        <ActionForm action={saveBillingPlan} className="mt-3 grid gap-3 sm:grid-cols-2" submitLabel="Save plan">
+          <input type="hidden" name="planId" value={plan.id} />
+          <label className="label">Name<input className="input" name="name" required minLength={2} maxLength={100} defaultValue={plan.name} /></label>
+          <label className="label">Price in minor units<input className="input" name="amountMinor" type="number" min="1" max="2147483647" required defaultValue={plan.amountMinor} /></label>
+          <label className="label">Currency<input className="input" name="currency" maxLength={3} required defaultValue={plan.currency} /></label>
+          <label className="label">Display order<input className="input" name="sortOrder" type="number" min="0" max="10000" defaultValue={plan.sortOrder} /></label>
+          <label className="label sm:col-span-2">Description<textarea className="input" name="description" maxLength={500} defaultValue={plan.description ?? ''} /></label>
+          <label className="label">Status<select className="input" name="status" defaultValue={plan.status}><option value="draft">Draft</option><option value="active">Active</option><option value="archived">Archived</option></select></label>
+        </ActionForm>
+      </details>)}
+      <ActionForm action={saveBillingPlan} className="grid gap-3 rounded-lg border border-dashed border-slate-300 p-3 sm:grid-cols-2" submitLabel="Create plan">
+        <label className="label">Name<input className="input" name="name" required minLength={2} maxLength={100} /></label>
+        <label className="label">Price in minor units<input className="input" name="amountMinor" type="number" min="1" max="2147483647" required /></label>
+        <label className="label">Currency<input className="input" name="currency" maxLength={3} required defaultValue="NGN" /></label>
+        <label className="label">Display order<input className="input" name="sortOrder" type="number" min="0" max="10000" defaultValue="0" /></label>
+        <label className="label sm:col-span-2">Description<textarea className="input" name="description" maxLength={500} /></label>
+        <label className="label">Status<select className="input" name="status" defaultValue="draft"><option value="draft">Draft</option><option value="active">Active</option><option value="archived">Archived</option></select></label>
+      </ActionForm>
+    </section>
+    <section className="card space-y-3">
+      <h2 className="text-lg font-bold">High-value payment threshold</h2>
+      <p className="hint">Payments above this amount require two distinct Super Admin reviewers. Amount is in minor units (kobo for NGN); zero requires two reviewers for every payment.</p>
+      <ActionForm action={saveManualApprovalThreshold} className="flex flex-wrap items-end gap-3" submitLabel="Save threshold">
+        <label className="label">Threshold in minor units<input className="input" name="thresholdMinor" type="number" min="0" max="2147483647" required defaultValue={thresholdMinor} /></label>
+      </ActionForm>
+    </section>
     <section className="card space-y-3">
       <h2 className="text-lg font-bold">Platform billing settings</h2>
       <p className="hint">Price changes apply to new orders. Leave payment instructions blank to hide that manual method.</p>
@@ -39,7 +70,7 @@ export function PlatformBillingControls({ settings, organisations, orders, refun
           {o.paymentStatus === 'awaiting_verification' ? <div className="mt-3 grid gap-3 sm:grid-cols-2">{(['approve','reject'] as const).map(decision =>
             <ActionForm key={decision} action={reviewManualPayment} className="space-y-2" submitLabel={decision === 'approve' ? 'Confirm payment' : 'Reject payment'} confirm={'Confirm this review decision?'}>
               <input type="hidden" name="orderId" value={o.id} /><input type="hidden" name="decision" value={decision} />
-              <label className="label">Review reason<input className="input" name="reason" required minLength={5} maxLength={500} /></label>
+              <label className="label">Independently verified amount (major units)<input className="input" name="verifiedAmount" type="text" inputMode="decimal" required placeholder="e.g. 25000.00" /></label><label className="label">Review reason<input className="input" name="reason" required minLength={5} maxLength={500} /></label>
             </ActionForm>)}</div> : refund ?
             <ActionForm action={updateBillingRefund} className="mt-3 space-y-2" submitLabel={o.provider === 'paystack' ? 'Refresh refund status' : 'Record refund completion'} confirm={o.provider === 'paystack' ? undefined : 'Have the funds been returned to the customer?'}>
               <input type="hidden" name="orderId" value={o.id} /><p className="text-sm">Refund {refund.status} · {refund.reference}</p>
