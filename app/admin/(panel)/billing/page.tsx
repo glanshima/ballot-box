@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation';
 import { BillingCheckoutForm } from '@/components/BillingCheckoutForm';
 import { requireAdminPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
-import { auditLog, billingPlans, auditLog, electionEntitlements, electionOrders, organisations, paymentTransactions } from '@/lib/db/schema';
+import { auditLog, billingPlans, electionEntitlements, electionOrders, organisations, paymentTransactions } from '@/lib/db/schema';
 import { startElectionEntitlementCheckout } from '@/lib/actions/billing';
 import { billingOrganisationsForSystemAdmin } from '@/lib/payments/queries';
 import { billingSurfaceForRole } from '@/lib/payments/access';
