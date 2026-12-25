@@ -2,6 +2,7 @@
 
 import { startTransition, useActionState, useEffect, useRef, useState, type DragEvent } from 'react';
 import { submitManualPayment } from '@/lib/actions/billing-operations';
+import { formatMoney } from '@/lib/payments/pricing';
 import { scanBillingReceipt } from '@/lib/actions/billing-receipts';
 
 type UploadedReceipt = {
@@ -99,7 +100,7 @@ export function ManualBillingForm({ organisationId, bank, cash, plans }: { organ
       fd.set('receiptId', receipt.receiptId);
       startTransition(() => submit(fd));
     }}>
-      <label className="label">Billing plan<select className="input" name="planId" required>{plans.map(plan => <option key={plan.id} value={plan.id}>{plan.name} — {plan.currency} {plan.amountMinor}</option>)}</select></label>
+      <label className="label">Billing plan<select className="input" name="planId" required>{plans.map(plan => <option key={plan.id} value={plan.id}>{plan.name} — {formatMoney(plan.amountMinor, plan.currency)}</option>)}</select></label>
       <label className="label">Payment method<select className="input" name="method">
         {bank && <option value="bank_transfer">Bank transfer</option>}{cash && <option value="cash">Cash</option>}
       </select></label>
