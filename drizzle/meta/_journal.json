@@ -225,6 +225,13 @@
       "when": 1798230000000,
       "tag": "0031_billing_plans_and_manual_review",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1798233600000,
+      "tag": "0032_receipt_extraction_evidence",
+      "breakpoints": true
     }
   ]
 }

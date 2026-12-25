@@ -1,9 +1,16 @@
-import { extractReceiptAmount, extractReceiptReference } from './receipt-text';
+import { extractReceiptAmountEvidence, extractReceiptReference } from './receipt-text';
 
 export const MAX_RECEIPT_BYTES = 2 * 1024 * 1024;
-export const RECEIPT_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+export const RECEIPT_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
 
-export type BillingReceiptOcrResult = { reference: string | null; amount: string | null };
+export type BillingReceiptOcrResult = {
+  text: string;
+  reference: string | null;
+  amount: string | null;
+  amountLabel: string | null;
+  amountRaw: string | null;
+  amountEvidence: string | null;
+};
 
 export async function readBillingReceipt(bytes: Buffer): Promise<BillingReceiptOcrResult> {
   const key = process.env.GOOGLE_CLOUD_VISION_API_KEY;
@@ -20,9 +27,19 @@ export async function readBillingReceipt(bytes: Buffer): Promise<BillingReceiptO
   } catch {
     throw new Error('Receipt scanning is temporarily unavailable. Please try again.');
   }
-  const body = await response.json().catch(() => null) as { responses?: { fullTextAnnotation?: { text?: string }; error?: unknown }[] } | null;
+  const body = await response.json().catch(() => null) as {
+    responses?: { fullTextAnnotation?: { text?: string }; error?: unknown }[];
+  } | null;
   const result = body?.responses?.[0];
   if (!response.ok || !result || result.error) throw new Error('Receipt scanning is temporarily unavailable. Please try again.');
   const text = result.fullTextAnnotation?.text ?? '';
-  return { reference: extractReceiptReference(text), amount: extractReceiptAmount(text) };
+  const amount = extractReceiptAmountEvidence(text);
+  return {
+    text: text.slice(0, 20000),
+    reference: extractReceiptReference(text),
+    amount: amount?.amount ?? null,
+    amountLabel: amount?.label ?? null,
+    amountRaw: amount?.raw ?? null,
+    amountEvidence: amount?.evidence ?? null,
+  };
 }

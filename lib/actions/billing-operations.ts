@@ -91,7 +91,10 @@ export async function submitManualPayment(_prev: ActionState, fd: FormData) {
         SELECT o.id, ${method}, ${reference}, ${submittedAmountMinor}, o.currency, 'awaiting_verification', ${actor.id}::uuid
         FROM o RETURNING id, order_id, amount_minor
       ), linked AS (
-        UPDATE billing_receipts r SET order_id = p.order_id, reference = ${reference}
+        UPDATE billing_receipts r SET order_id = p.order_id, reference = ${reference},
+          reference_source = CASE WHEN r.extracted_reference = ${reference} THEN 'ocr_confirmed' ELSE 'manual' END,
+          amount_source = CASE WHEN r.extracted_amount IS NOT NULL
+            AND ${extractedMinorExpr} = ${submittedAmountMinor} THEN 'ocr_confirmed' ELSE 'manual' END
         FROM p WHERE r.id = ${receiptId}::uuid RETURNING p.id AS payment_id
       ), mismatch AS (
         INSERT INTO billing_manual_payment_review_events (payment_id, event_type, expected_amount_minor,
@@ -130,6 +133,7 @@ export async function reviewManualPayment(_prev: ActionState, fd: FormData) {
       FROM election_orders o JOIN payment_transactions p ON p.order_id = o.id
       WHERE o.id = ${orderId}::uuid AND o.status = 'pending'
         AND p.provider IN ('bank_transfer','cash') AND p.status = 'awaiting_verification'
+        AND p.submitted_by_admin_id IS DISTINCT FROM ${actor.id}::uuid
       LIMIT 1
     `));
     if (!target) throw new AppError('This payment is no longer awaiting review.');
@@ -180,7 +184,8 @@ export async function reviewManualPayment(_prev: ActionState, fd: FormData) {
       WITH locked AS MATERIALIZED (
         SELECT p.id FROM payment_transactions p JOIN election_orders o ON o.id = p.order_id
         WHERE p.id = ${target.payment_id}::uuid AND p.status = 'awaiting_verification'
-          AND o.status = 'pending' FOR UPDATE OF p, o
+          AND o.status = 'pending' AND p.submitted_by_admin_id IS DISTINCT FROM ${actor.id}::uuid
+        FOR UPDATE OF p, o
       ), approval AS (
         INSERT INTO billing_manual_payment_approvals (payment_id, reviewer_admin_id, verified_amount_minor, note)
         SELECT id, ${actor.id}::uuid, ${verifiedAmountMinor}, ${note} FROM locked
@@ -204,7 +209,7 @@ export async function reviewManualPayment(_prev: ActionState, fd: FormData) {
           verification_metadata = p.verification_metadata || jsonb_build_object(
             'reviewNote', ${note}::text, 'requiredApprovals', ${requiredApprovals}, 'verifiedAmountMinor', ${verifiedAmountMinor})
         FROM counts c, locked l
-        WHERE p.id = l.id AND c.approvals >= ${requiredApprovals}
+        WHERE p.id = l.id AND c.inserted = 1 AND c.approvals >= ${requiredApprovals}
         RETURNING p.order_id
       ), paid AS (
         UPDATE election_orders o SET status = 'paid', updated_at = now()
@@ -214,7 +219,7 @@ export async function reviewManualPayment(_prev: ActionState, fd: FormData) {
         SELECT organisation_id, 'purchase', id, 'available' FROM paid
         ON CONFLICT (order_id) DO NOTHING RETURNING id
       )
-      SELECT c.approvals, EXISTS(SELECT 1 FROM completed) AS completed FROM counts c
+      SELECT c.approvals, c.inserted, EXISTS(SELECT 1 FROM completed) AS completed FROM counts c
     `));
     const result = approvalRows[0];
     if (!result) throw new AppError('This payment is no longer awaiting review.');

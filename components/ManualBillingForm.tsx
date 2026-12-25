@@ -12,6 +12,7 @@ type UploadedReceipt = {
   name: string;
   previewUrl: string;
   scanMessage?: string;
+  amountLabel?: string | null;
 };
 
 export function ManualBillingForm({ organisationId, bank, cash, plans }: { organisationId: string; bank: string | null; cash: string | null; plans: { id: string; name: string; amountMinor: number; currency: string }[] }) {
@@ -66,6 +67,7 @@ export function ManualBillingForm({ organisationId, bank, cash, plans }: { organ
           name: file.name,
           previewUrl,
           scanMessage: result.scanMessage,
+          amountLabel: result.amountLabel,
         });
       } else {
         URL.revokeObjectURL(previewUrl);
@@ -136,6 +138,7 @@ export function ManualBillingForm({ organisationId, bank, cash, plans }: { organ
             onChange={event => setReceipt(current => current ? { ...current, reference: event.target.value } : current)}
             placeholder="Enter or confirm the reference printed on the receipt" />
         </label>
+        {receipt.amountLabel && <p className="text-xs text-slate-600">Amount label read from receipt: <strong>{receipt.amountLabel}</strong></p>}
         <label className="label">Amount paid ({'NGN or configured currency'})
           <input className="input" name="amount" type="text" inputMode="decimal" value={receipt.amount} maxLength={24} autoComplete="off"
             onChange={event => setReceipt(current => current ? { ...current, amount: event.target.value } : current)}

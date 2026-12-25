@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation';
 import { BillingCheckoutForm } from '@/components/BillingCheckoutForm';
 import { requireAdminPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
-import { auditLog, billingPlans, electionEntitlements, electionOrders, organisations, paymentTransactions } from '@/lib/db/schema';
+import { admins, auditLog, billingPlans, electionEntitlements, electionOrders, organisations, paymentTransactions } from '@/lib/db/schema';
 import { startElectionEntitlementCheckout } from '@/lib/actions/billing';
 import { billingOrganisationsForSystemAdmin } from '@/lib/payments/queries';
 import { billingSurfaceForRole } from '@/lib/payments/access';
@@ -69,8 +69,27 @@ async function PlatformBilling() {
   const db = getDb();
   const [orgs, orders, orderCounts, entitlementCounts, credits, audit] = await Promise.all([
     db.select({ id: organisations.id, name: organisations.name, status: organisations.status }).from(organisations).orderBy(asc(organisations.name)),
-    db.select({ id: electionOrders.id, organisationId: electionOrders.organisationId, organisationName: organisations.name, amountMinor: electionOrders.amountMinor, currency: electionOrders.currency, paymentMethod: electionOrders.paymentMethod, orderStatus: electionOrders.status, createdAt: electionOrders.createdAt, reference: paymentTransactions.providerReference, provider: paymentTransactions.provider, paymentStatus: paymentTransactions.status, entitlementStatus: electionEntitlements.status, receiptId: billingReceipts.id, verifiedAt: paymentTransactions.verifiedAt })
-      .from(electionOrders).innerJoin(organisations, eq(electionOrders.organisationId, organisations.id)).leftJoin(paymentTransactions, eq(paymentTransactions.orderId, electionOrders.id)).leftJoin(electionEntitlements, eq(electionEntitlements.orderId, electionOrders.id)).leftJoin(billingReceipts, eq(billingReceipts.orderId, electionOrders.id)).orderBy(desc(electionOrders.createdAt)),
+    db.select({
+      id: electionOrders.id, organisationId: electionOrders.organisationId, organisationName: organisations.name,
+      amountMinor: electionOrders.amountMinor, currency: electionOrders.currency, paymentMethod: electionOrders.paymentMethod,
+      orderStatus: electionOrders.status, createdAt: electionOrders.createdAt, reference: paymentTransactions.providerReference,
+      paymentAmountMinor: paymentTransactions.amountMinor, provider: paymentTransactions.provider,
+      paymentStatus: paymentTransactions.status, entitlementStatus: electionEntitlements.status,
+      receiptId: billingReceipts.id, extractedReference: billingReceipts.extractedReference,
+      extractedAmount: billingReceipts.extractedAmount, extractedAmountLabel: billingReceipts.extractedAmountLabel,
+      extractedAmountRaw: billingReceipts.extractedAmountRaw, extractedAmountEvidence: billingReceipts.extractedAmountEvidence,
+      extractionStatus: billingReceipts.extractionStatus, referenceSource: billingReceipts.referenceSource,
+      amountSource: billingReceipts.amountSource, submittedByName: admins.name, submittedByEmail: admins.email,
+      approvalCount: sql<number>`(SELECT count(*)::int FROM billing_manual_payment_approvals a WHERE a.payment_id = payment_transactions.id)`,
+      reviewerNames: sql<string[]>`ARRAY(SELECT a.name FROM billing_manual_payment_approvals m JOIN admins a ON a.id = m.reviewer_admin_id WHERE m.payment_id = payment_transactions.id ORDER BY m.created_at)`,
+      verifiedAt: paymentTransactions.verifiedAt,
+    })
+      .from(electionOrders).innerJoin(organisations, eq(electionOrders.organisationId, organisations.id))
+      .leftJoin(paymentTransactions, eq(paymentTransactions.orderId, electionOrders.id))
+      .leftJoin(electionEntitlements, eq(electionEntitlements.orderId, electionOrders.id))
+      .leftJoin(billingReceipts, eq(billingReceipts.orderId, electionOrders.id))
+      .leftJoin(admins, eq(paymentTransactions.submittedByAdminId, admins.id))
+      .orderBy(desc(electionOrders.createdAt)),
     db.select({ status: electionOrders.status, count: sql<number>`count(*)::int` }).from(electionOrders).groupBy(electionOrders.status),
     db.select({ organisationId: electionEntitlements.organisationId, source: electionEntitlements.source, status: electionEntitlements.status, count: sql<number>`count(*)::int` }).from(electionEntitlements).groupBy(electionEntitlements.organisationId, electionEntitlements.source, electionEntitlements.status),
     db.select({ id: electionEntitlements.id, organisationId: electionEntitlements.organisationId, source: electionEntitlements.source, status: electionEntitlements.status, issuedAt: electionEntitlements.issuedAt, orderId: electionEntitlements.orderId, organisationName: organisations.name })

@@ -3,7 +3,15 @@ import { formatMoney } from '@/lib/payments/pricing';
 import { saveBillingSettings, grantBillingEntitlement, reviewManualPayment, requestBillingRefund, updateBillingRefund, saveBillingPlan, saveManualApprovalThreshold } from '@/lib/actions/billing-operations';
 
 type Settings = { amountMinor: number; currency: string; bankInstructions: string | null; cashInstructions: string | null };
-type Order = { id: string; organisationName: string; orderStatus: string; provider: string | null; paymentStatus: string | null; entitlementStatus: string | null };
+type Order = {
+  id: string; organisationName: string; orderStatus: string; provider: string | null;
+  paymentStatus: string | null; entitlementStatus: string | null; amountMinor: number;
+  paymentAmountMinor: number | null; currency: string; reference: string | null; receiptId: string | null;
+  extractedReference: string | null; extractedAmount: string | null; extractedAmountLabel: string | null;
+  extractedAmountRaw: string | null; extractedAmountEvidence: string | null; extractionStatus: string | null;
+  referenceSource: string | null; amountSource: string | null; submittedByName: string | null;
+  submittedByEmail: string | null; reviewerNames: string[]; approvalCount: number;
+};
 type Refund = { orderId: string; reference: string; status: string; reason: string };
 type Plan = { id: string; name: string; description: string | null; amountMinor: number; currency: string; status: string; sortOrder: number };
 
@@ -69,11 +77,26 @@ export function PlatformBillingControls({ settings, organisations, orders, refun
         const refund = refunds.find(r => r.orderId === o.id && r.status !== 'failed');
         return <details key={o.id} className="rounded-lg border border-slate-200 p-3">
           <summary className="cursor-pointer text-sm font-semibold">{o.organisationName} · {o.id}</summary>
-          {o.paymentStatus === 'awaiting_verification' ? <div className="mt-3 grid gap-3 sm:grid-cols-2">{(['approve','reject'] as const).map(decision =>
-            <ActionForm key={decision} action={reviewManualPayment} className="space-y-2" submitLabel={decision === 'approve' ? 'Confirm payment' : 'Reject payment'} confirm={'Confirm this review decision?'}>
-              <input type="hidden" name="orderId" value={o.id} /><input type="hidden" name="decision" value={decision} />
-              {decision === 'approve' && <label className="label">Independently verified amount (major units)<input className="input" name="verifiedAmount" type="text" inputMode="decimal" required placeholder="e.g. 25000.00" /></label>}<label className="label">Review reason<input className="input" name="reason" required minLength={5} maxLength={500} /></label>
-            </ActionForm>)}</div> : refund ?
+          {o.paymentStatus === 'awaiting_verification' ? <>
+            <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+              <p><strong>Order price:</strong> {formatMoney(o.amountMinor, o.currency)}</p>
+              <p><strong>Submitted amount:</strong> {o.paymentAmountMinor == null ? 'Not recorded' : formatMoney(o.paymentAmountMinor, o.currency)}</p>
+              <p><strong>Submitted by:</strong> {o.submittedByName ?? 'Unknown'}{o.submittedByEmail ? ` · ${o.submittedByEmail}` : ''}</p>
+              <p><strong>Reference:</strong> <code>{o.reference ?? '—'}</code> ({o.referenceSource ?? 'user-confirmed'})</p>
+              <p><strong>OCR reference:</strong> <code>{o.extractedReference ?? 'Not extracted'}</code></p>
+              <p><strong>OCR amount:</strong> {o.extractedAmount ? `${o.currency} ${o.extractedAmount}` : 'Not extracted'}{o.extractedAmountLabel ? ` · label: ${o.extractedAmountLabel}` : ''}</p>
+              <p><strong>Amount source:</strong> {o.amountSource ?? 'Not recorded'} · extraction: {o.extractionStatus ?? 'unknown'}</p>
+              <p><strong>Review approvals:</strong> {o.approvalCount} {o.approvalCount === 1 ? 'reviewer' : 'reviewers'}{o.reviewerNames.length ? ` · ${o.reviewerNames.join(', ')}` : ''}</p>
+            </div>
+            {o.extractedAmountEvidence && <p className="mt-2 rounded bg-slate-50 p-2 text-xs text-slate-700"><strong>OCR evidence:</strong> {o.extractedAmountEvidence}</p>}
+            {o.receiptId && <p className="mt-2"><a className="text-blue-700 underline" href={`/api/billing/receipts/${o.receiptId}`} target="_blank" rel="noreferrer">Open original receipt</a></p>}
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">{(['approve','reject'] as const).map(decision =>
+              <ActionForm key={decision} action={reviewManualPayment} className="space-y-2" submitLabel={decision === 'approve' ? 'Record approval' : 'Reject payment'} confirm={'Confirm this review decision?'}>
+                <input type="hidden" name="orderId" value={o.id} /><input type="hidden" name="decision" value={decision} />
+                {decision === 'approve' && <label className="label">Independently verified amount ({o.currency}, major units)<input className="input" name="verifiedAmount" type="text" inputMode="decimal" required placeholder="e.g. 20,000.00" /></label>}
+                <label className="label">Review reason<input className="input" name="reason" required minLength={5} maxLength={500} /></label>
+              </ActionForm>)}</div>
+          </> : refund ?
             <ActionForm action={updateBillingRefund} className="mt-3 space-y-2" submitLabel={o.provider === 'paystack' ? 'Refresh refund status' : 'Record refund completion'} confirm={o.provider === 'paystack' ? undefined : 'Have the funds been returned to the customer?'}>
               <input type="hidden" name="orderId" value={o.id} /><p className="text-sm">Refund {refund.status} · {refund.reference}</p>
               {o.provider !== 'paystack' && <label className="label">External refund receipt<input className="input" name="receipt" required minLength={5} maxLength={100} /></label>}
