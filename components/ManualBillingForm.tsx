@@ -4,18 +4,33 @@ import { startTransition, useActionState, useEffect, useRef, useState, type Drag
 import { submitManualPayment } from '@/lib/actions/billing-operations';
 import { scanBillingReceipt } from '@/lib/actions/billing-receipts';
 
+type UploadedReceipt = {
+  receiptId: string;
+  reference: string;
+  name: string;
+  previewUrl: string;
+  scanMessage?: string;
+};
+
 export function ManualBillingForm({ organisationId, bank, cash }: { organisationId: string; bank: string | null; cash: string | null }) {
   const [state, submit, submitting] = useActionState(submitManualPayment, null);
-  const [receipt, setReceipt] = useState<{ receiptId: string; reference: string; name: string } | null>(null);
+  const [receipt, setReceipt] = useState<UploadedReceipt | null>(null);
   const [error, setError] = useState('');
   const [scanning, setScanning] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const attempt = useRef(0);
   const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    const url = receipt?.previewUrl;
+    return () => { if (url) URL.revokeObjectURL(url); };
+  }, [receipt?.previewUrl]);
+
+  useEffect(() => {
     if (state?.ok) {
       setReceipt(null);
+      setPreviewOpen(false);
       if (input.current) input.current.value = '';
     }
   }, [state]);
@@ -24,22 +39,38 @@ export function ManualBillingForm({ organisationId, bank, cash }: { organisation
     if (!file) return;
     const current = ++attempt.current;
     setReceipt(null);
+    setPreviewOpen(false);
     setError('');
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 2 * 1024 * 1024 || !file.size) {
       setScanning(false);
       setError('Choose a JPEG, PNG or WebP image up to 2 MB.');
       return;
     }
+    const previewUrl = URL.createObjectURL(file);
     setScanning(true);
     const form = new FormData();
     form.set('receipt', file);
     try {
       const result = await scanBillingReceipt(organisationId, form);
-      if (current !== attempt.current) return;
-      if (result.ok) setReceipt({ receiptId: result.receiptId, reference: result.reference, name: file.name });
-      else setError(result.error);
+      if (current !== attempt.current) {
+        URL.revokeObjectURL(previewUrl);
+        return;
+      }
+      if (result.ok) {
+        setReceipt({
+          receiptId: result.receiptId,
+          reference: result.reference ?? '',
+          name: file.name,
+          previewUrl,
+          scanMessage: result.scanMessage,
+        });
+      } else {
+        URL.revokeObjectURL(previewUrl);
+        setError(result.error);
+      }
     } catch {
-      if (current === attempt.current) setError('Receipt scanning failed. Please try again.');
+      URL.revokeObjectURL(previewUrl);
+      if (current === attempt.current) setError('Receipt upload failed. Please try again.');
     } finally {
       if (current === attempt.current) setScanning(false);
     }
@@ -60,7 +91,7 @@ export function ManualBillingForm({ organisationId, bank, cash }: { organisation
     </div>
     <form className="mt-3 space-y-3" onSubmit={event => {
       event.preventDefault();
-      if (!receipt || scanning || submitting) return;
+      if (!receipt || !receipt.reference.trim() || scanning || submitting) return;
       const fd = new FormData(event.currentTarget);
       fd.set('organisationId', organisationId);
       fd.set('receiptId', receipt.receiptId);
@@ -80,18 +111,39 @@ export function ManualBillingForm({ organisationId, bank, cash }: { organisation
             onChange={event => { void scan(event.target.files?.[0]); event.target.value = ''; }} />
         </label>
       </div>
-      <p className="hint">Receipt images are sent to Google Cloud Vision to read the reference.</p>
-      {scanning && <p role="status" className="hint">Reading receipt…</p>}
+      <p className="hint">Receipt images are sent to Google Cloud Vision to read the reference. The image remains available for your review.</p>
+      {scanning && <p role="status" className="hint">Uploading receipt and reading reference…</p>}
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
-      {receipt && <p className="hint" role="status">Uploaded {receipt.name}</p>}
-      <label className="label">Transfer reference or cash receipt number
-        <input className="input" value={receipt?.reference ?? ''} readOnly placeholder="Extracted from receipt" />
-      </label>
-      <button type="submit" className="btn btn-primary" disabled={!receipt || scanning || submitting}>
+      {receipt && <>
+        <div className="flex items-center gap-3 rounded-lg border border-slate-200 p-2">
+          <button type="button" onClick={() => setPreviewOpen(true)} className="shrink-0 rounded focus:outline-none focus:ring-2 focus:ring-blue-600" aria-label="Enlarge uploaded receipt preview">
+            <img src={receipt.previewUrl} alt="Uploaded payment receipt preview" className="h-24 w-20 rounded object-cover" />
+          </button>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-medium">{receipt.name}</p>
+            <button type="button" onClick={() => setPreviewOpen(true)} className="text-xs font-medium text-blue-700 underline">View full receipt</button>
+          </div>
+        </div>
+        {receipt.scanMessage
+          ? <p className="text-sm text-amber-800" role="status">We could not automatically identify the reference. Check the receipt preview and enter it manually below.</p>
+          : <p className="text-sm text-emerald-800" role="status">Reference extracted. Please confirm it matches the receipt.</p>}
+        <label className="label">Transfer reference or cash receipt number
+          <input className="input" name="reference" value={receipt.reference} maxLength={128} autoComplete="off"
+            onChange={event => setReceipt(current => current ? { ...current, reference: event.target.value } : current)}
+            placeholder="Enter or confirm the reference printed on the receipt" />
+        </label>
+      </>}
+      <button type="submit" className="btn btn-primary" disabled={!receipt || receipt.reference.trim().length < 3 || scanning || submitting}>
         {submitting ? 'Submitting…' : 'Submit for review'}
       </button>
       {state?.error && <p role="alert" className="text-sm text-red-700">{state.error}</p>}
       {state?.ok && <p role="status" className="text-sm text-emerald-800">{state.message}</p>}
     </form>
+    {previewOpen && receipt && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4" role="dialog" aria-modal="true" aria-label="Full receipt preview" onClick={() => setPreviewOpen(false)}>
+      <div className="relative max-h-full max-w-3xl" onClick={event => event.stopPropagation()}>
+        <button type="button" onClick={() => setPreviewOpen(false)} className="absolute -right-2 -top-3 rounded-full bg-white px-3 py-1 text-sm font-semibold text-slate-900 shadow" aria-label="Close receipt preview">Close</button>
+        <img src={receipt.previewUrl} alt="Full uploaded payment receipt" className="max-h-[85vh] max-w-full rounded-lg bg-white object-contain" />
+      </div>
+    </div>}
   </details>;
 }
