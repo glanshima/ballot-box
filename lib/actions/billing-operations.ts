@@ -14,7 +14,7 @@ import { getBillingSettings, getManualApprovalThresholdMinor } from '@/lib/payme
 function amountToMinorUnits(value: string, currency: string): number {
   const normalized = value.trim().replace(/[ ,]/g, '');
   if (!/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(normalized)) throw new AppError('Enter a valid receipt amount using digits and a decimal point.');
-  const fractionDigits = new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits;
+  const fractionDigits = new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2;
   const [whole, fraction = ''] = normalized.split('.');
   if (fraction.length > fractionDigits) throw new AppError(`This currency accepts at most ${fractionDigits} decimal places.`);
   const minor = Number(whole) * (10 ** fractionDigits) + Number((fraction + '0'.repeat(fractionDigits)).slice(0, fractionDigits) || '0');
