@@ -12,14 +12,24 @@ import { billingPlans, billingSettings, billingRefunds, billingReceipts, organis
 import { getBillingSettings, getManualApprovalThresholdMinor } from '@/lib/payments/settings';
 
 function amountToMinorUnits(value: string, currency: string): number {
-  const normalized = value.trim().replace(/[ ,]/g, '');
-  if (!/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(normalized)) throw new AppError('Enter a valid receipt amount using digits and a decimal point.');
+  const normalized = value.trim()
+    .replace(/^(?:₦|NGN|N)\\s*/i, '')
+    .replace(/\\s*(?:NGN)$/i, '');
+  if (!/^(?:0|[1-9]\\d*|[1-9]\\d{0,2}(?:,\\d{3})+)(?:\\.\\d+)?$/.test(normalized)) {
+    throw new AppError('Enter a valid receipt amount, for example 20,000.00.');
+  }
   const fractionDigits = new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2;
   const [whole, fraction = ''] = normalized.split('.');
   if (fraction.length > fractionDigits) throw new AppError(`This currency accepts at most ${fractionDigits} decimal places.`);
-  const minor = Number(whole) * (10 ** fractionDigits) + Number((fraction + '0'.repeat(fractionDigits)).slice(0, fractionDigits) || '0');
-  if (!Number.isSafeInteger(minor) || minor < 1 || minor > 2147483647) throw new AppError('Enter a valid positive payment amount.');
-  return minor;
+  try {
+    const scale = 10n ** BigInt(fractionDigits);
+    const minor = BigInt(whole.replace(/,/g, '')) * scale
+      + BigInt((fraction + '0'.repeat(fractionDigits)).slice(0, fractionDigits) || '0');
+    if (minor < 1n || minor > 2147483647n) throw new Error('out of range');
+    return Number(minor);
+  } catch {
+    throw new AppError('Enter a valid positive payment amount.');
+  }
 }
 import { queueBillingNotice } from '@/lib/payments/notices';
 import { initiateFullRefund, fetchRefund } from '@/lib/payments/refunds';
@@ -242,7 +252,7 @@ export async function reviewManualPayment(_prev: ActionState, fd: FormData) {
     if (!completion) throw new AppError('Payment review completion could not be confirmed. Inspect the order before retrying.');
     if (completion.completed && !completion.entitlement_issued) throw new AppError('Payment status changed, but no new entitlement was issued. Stop and inspect the order before retrying.');
     await audit(actor, 'manual.approval_recorded', target.organisation_id, orderId, {
-      verifiedAmountMinor, requiredApprovals, approvalsRecorded: recorded.approvals, note,
+      verifiedAmountMinor, requiredApprovals, approvalsRecorded: recorded.approvals + recorded.inserted, note,
     });
     refresh();
     if (!completion.completed) return `Approval recorded. A second distinct Super Admin must verify this payment before the entitlement is issued.`;
