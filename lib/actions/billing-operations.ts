@@ -55,10 +55,14 @@ export async function submitManualPayment(_prev: ActionState, fd: FormData) {
     const config = await getBillingSettings();
     if (!config || !(method === 'cash' ? config.cashInstructions : config.bankInstructions)) throw new AppError('This payment method is not configured.');
     const receiptId = uuidField(fd, 'receiptId');
+    const reference = (getStr(fd, 'reference') ?? '').trim();
+    if (reference.length < 3 || reference.length > 128 || /[\\u0000-\\u001f\\u007f]/.test(reference)) {
+      throw new AppError('Enter the receipt or transaction reference exactly as printed (3–128 characters).');
+    }
     const id = randomUUID();
     const result = rowsOf<{ id: string }>(await getDb().execute(sql`
       WITH receipt AS MATERIALIZED (
-        SELECT id, reference FROM billing_receipts
+        SELECT id FROM billing_receipts
         WHERE id = ${receiptId}::uuid AND organisation_id = ${organisationId}::uuid
           AND uploaded_by_admin_id = ${actor.id}::uuid AND order_id IS NULL FOR UPDATE
       ), o AS (
@@ -67,13 +71,14 @@ export async function submitManualPayment(_prev: ActionState, fd: FormData) {
         FROM receipt RETURNING id
       ), p AS (
         INSERT INTO payment_transactions (order_id, provider, provider_reference, amount_minor, currency, status, submitted_by_admin_id)
-        SELECT o.id, ${method}, receipt.reference, ${config.amountMinor}, ${config.currency}, 'awaiting_verification', ${actor.id}::uuid
-        FROM o CROSS JOIN receipt RETURNING order_id
+        SELECT o.id, ${method}, ${reference}, ${config.amountMinor}, ${config.currency}, 'awaiting_verification', ${actor.id}::uuid
+        FROM o RETURNING order_id
       )
-      UPDATE billing_receipts r SET order_id = p.order_id FROM p WHERE r.id = ${receiptId}::uuid RETURNING r.id
+      UPDATE billing_receipts r SET order_id = p.order_id, reference = ${reference}
+      FROM p WHERE r.id = ${receiptId}::uuid RETURNING r.id
     `));
-    if (!result.length) throw new AppError('Upload and scan a receipt before submitting.');
-    await audit(actor, 'manual.submit', organisationId, id, { method });
+    if (!result.length) throw new AppError('Upload a receipt before submitting.');
+    await audit(actor, 'manual.submit', organisationId, id, { method, referenceSource: 'user_confirmed' });
     await queueBillingNotice(id, 'manual.submitted', 'Payment submitted', 'Your receipt has been submitted for review.');
     refresh();
     return 'Payment and receipt submitted for review.';
