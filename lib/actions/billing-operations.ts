@@ -7,9 +7,20 @@ import { AppError, getStr, run, type ActionState } from '@/lib/action-utils';
 import { requireSuperAction, requireSystemAdminOrganisationAction } from '@/lib/authz';
 import { logAudit } from '@/lib/audit';
 import { getDb, rowsOf } from '@/lib/db/client';
-import { billingSettings, billingRefunds, organisations } from '@/lib/db/schema';
+import { billingPlans, billingSettings, billingRefunds, organisations } from '@/lib/db/schema';
 
 import { getBillingSettings } from '@/lib/payments/settings';
+
+function amountToMinorUnits(value: string, currency: string): number {
+  const normalized = value.trim().replace(/[ ,]/g, '');
+  if (!/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(normalized)) throw new AppError('Enter a valid receipt amount using digits and a decimal point.');
+  const fractionDigits = new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits;
+  const [whole, fraction = ''] = normalized.split('.');
+  if (fraction.length > fractionDigits) throw new AppError(`This currency accepts at most ${fractionDigits} decimal places.`);
+  const minor = Number(whole) * (10 ** fractionDigits) + Number((fraction + '0'.repeat(fractionDigits)).slice(0, fractionDigits) || '0');
+  if (!Number.isSafeInteger(minor) || minor < 1 || minor > 2147483647) throw new AppError('Enter a valid positive payment amount.');
+  return minor;
+}
 import { queueBillingNotice } from '@/lib/payments/notices';
 import { initiateFullRefund, fetchRefund } from '@/lib/payments/refunds';
 import { completeBillingRefund, failBillingRefund } from '@/lib/payments/refund-reconciliation';
@@ -54,6 +65,10 @@ export async function submitManualPayment(_prev: ActionState, fd: FormData) {
     if (method !== 'bank_transfer' && method !== 'cash') throw new AppError('Choose a payment method.');
     const config = await getBillingSettings();
     if (!config || !(method === 'cash' ? config.cashInstructions : config.bankInstructions)) throw new AppError('This payment method is not configured.');
+    const planId = uuidField(fd, 'planId');
+    const [plan] = await getDb().select().from(billingPlans).where(eq(billingPlans.id, planId)).limit(1);
+    if (!plan || plan.status !== 'active') throw new AppError('Choose an active billing plan.');
+    const submittedAmountMinor = amountToMinorUnits(getStr(fd, 'amount') ?? '', plan.currency);
     const receiptId = uuidField(fd, 'receiptId');
     const reference = (getStr(fd, 'reference') ?? '').trim();
     if (reference.length < 3 || reference.length > 128 || [...reference].some((character) => { const code = character.charCodeAt(0); return code <= 0x1f || code === 0x7f; })) {
@@ -66,22 +81,39 @@ export async function submitManualPayment(_prev: ActionState, fd: FormData) {
         WHERE id = ${receiptId}::uuid AND organisation_id = ${organisationId}::uuid
           AND uploaded_by_admin_id = ${actor.id}::uuid AND order_id IS NULL FOR UPDATE
       ), o AS (
-        INSERT INTO election_orders (id, organisation_id, amount_minor, currency, payment_method, created_by_admin_id)
-        SELECT ${id}::uuid, ${organisationId}::uuid, ${config.amountMinor}, ${config.currency}, ${method}, ${actor.id}::uuid
-        FROM receipt RETURNING id
+        INSERT INTO election_orders (id, organisation_id, plan_id, plan_name_snapshot, plan_description_snapshot,
+          product_description, amount_minor, currency, payment_method, created_by_admin_id)
+        SELECT ${id}::uuid, ${organisationId}::uuid, ${plan.id}::uuid, ${plan.name}, ${plan.description},
+          COALESCE(NULLIF(${plan.description}, ''), ${plan.name}), ${plan.amountMinor}, ${plan.currency}, ${method}, ${actor.id}::uuid
+        FROM receipt RETURNING id, amount_minor, currency
       ), p AS (
         INSERT INTO payment_transactions (order_id, provider, provider_reference, amount_minor, currency, status, submitted_by_admin_id)
-        SELECT o.id, ${method}, ${reference}, ${config.amountMinor}, ${config.currency}, 'awaiting_verification', ${actor.id}::uuid
-        FROM o RETURNING order_id
+        SELECT o.id, ${method}, ${reference}, ${submittedAmountMinor}, o.currency, 'awaiting_verification', ${actor.id}::uuid
+        FROM o RETURNING id, order_id, amount_minor
+      ), linked AS (
+        UPDATE billing_receipts r SET order_id = p.order_id, reference = ${reference}
+        FROM p WHERE r.id = ${receiptId}::uuid RETURNING p.id AS payment_id
+      ), mismatch AS (
+        INSERT INTO billing_manual_payment_review_events (payment_id, event_type, expected_amount_minor,
+          submitted_amount_minor, note)
+        SELECT p.id, 'amount_mismatch', o.amount_minor, p.amount_minor,
+          'Submitted receipt amount differs from the selected plan price.'
+        FROM p JOIN o ON o.id = p.order_id WHERE p.amount_minor <> o.amount_minor
+        RETURNING payment_id
       )
-      UPDATE billing_receipts r SET order_id = p.order_id, reference = ${reference}
-      FROM p WHERE r.id = ${receiptId}::uuid RETURNING r.id
+      SELECT payment_id AS id FROM linked
     `));
     if (!result.length) throw new AppError('Upload a receipt before submitting.');
-    await audit(actor, 'manual.submit', organisationId, id, { method, referenceSource: 'user_confirmed' });
+    await audit(actor, 'manual.submit', organisationId, id, {
+      method, referenceSource: 'user_confirmed', planId: plan.id, planName: plan.name,
+      expectedAmountMinor: plan.amountMinor, submittedAmountMinor,
+      amountMatches: submittedAmountMinor === plan.amountMinor,
+    });
     await queueBillingNotice(id, 'manual.submitted', 'Payment submitted', 'Your receipt has been submitted for review.');
     refresh();
-    return 'Payment and receipt submitted for review.';
+    return submittedAmountMinor === plan.amountMinor
+      ? 'Payment and receipt submitted for review.'
+      : 'Payment submitted with an amount mismatch. It cannot be approved until the discrepancy is resolved.';
   });
 }
 
