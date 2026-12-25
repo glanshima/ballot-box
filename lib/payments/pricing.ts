@@ -35,12 +35,12 @@ export function parseReceiptAmountToMinorUnits(input: string, currency: string):
   const code = currency.trim().toUpperCase();
   const trimmed = input.trim();
   try {
-    const hasNairaMarker = /^(?:₦|NGN|N)\\s*/i.test(trimmed) || /\\s*NGN$/i.test(trimmed);
+    const hasNairaMarker = /^(?:₦|NGN|N)\s*/i.test(trimmed) || /\s*NGN$/i.test(trimmed);
     if (hasNairaMarker && code !== 'NGN') return null;
     const normalized = code === 'NGN'
-      ? trimmed.replace(/^(?:₦|NGN|N)\\s*/i, '').replace(/\\s*NGN$/i, '')
+      ? trimmed.replace(/^(?:₦|NGN|N)\s*/i, '').replace(/\s*NGN$/i, '')
       : trimmed;
-    if (!/^(?:0|[1-9]\\d*|[1-9]\\d{0,2}(?:,\\d{3})+)(?:\\.\\d+)?$/.test(normalized)) return null;
+    if (!/^(?:0|[1-9]\d*|[1-9]\d{0,2}(?:,\d{3})+)(?:\.\d+)?$/.test(normalized)) return null;
     const fractionDigits = new Intl.NumberFormat('en', { style: 'currency', currency: code })
       .resolvedOptions().maximumFractionDigits ?? 2;
     const [wholePart, fraction = ''] = normalized.split('.');
