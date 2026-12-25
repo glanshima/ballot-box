@@ -5,6 +5,12 @@ describe('receipt reference extraction', () => {
   it('recognises common receipt and transaction label formats', () => {
     const labels = [
       'Transaction Reference: 00123456789',
+      'Transaction Reference Number: 00123456789',
+      'Reference: ABC123456',
+      'Reference Number: ABC123456',
+      'Reference No: ABC123456',
+      'Reference No.: ABC123456',
+      'Reference Number # ABC123456',
       'Transaction Ref: 00123456789',
       'Transaction ID: 00123456789',
       'Transaction No: 00123456789',
