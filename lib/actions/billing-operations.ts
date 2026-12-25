@@ -86,8 +86,11 @@ export async function submitManualPayment(_prev: ActionState, fd: FormData) {
     }
     const [receiptEvidence] = await getDb().select({ extractedAmount: billingReceipts.extractedAmount })
       .from(billingReceipts).where(eq(billingReceipts.id, receiptId)).limit(1);
-    const extractedAmountMatches = Boolean(receiptEvidence?.extractedAmount)
-      && amountToMinorUnits(receiptEvidence!.extractedAmount!, plan.currency) === submittedAmountMinor;
+    let extractedAmountMatches = false;
+    if (receiptEvidence?.extractedAmount) {
+      try { extractedAmountMatches = amountToMinorUnits(receiptEvidence.extractedAmount, plan.currency) === submittedAmountMinor; }
+      catch { extractedAmountMatches = false; }
+    }
     const id = randomUUID();
     const result = rowsOf<{ id: string }>(await getDb().execute(sql`
       WITH receipt AS MATERIALIZED (

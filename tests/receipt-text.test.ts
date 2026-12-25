@@ -40,6 +40,7 @@ describe('receipt amount extraction', () => {
     expect(extractReceiptAmount('Total Amount = 1,250.50')).toBe('1250.50');
     expect(extractReceiptAmount('Amount Paid\n25,000.00')).toBe('25000.00');
     expect(extractReceiptAmount('Amount (NGN): 20,000.00')).toBe('20000.00');
+    expect(extractReceiptAmount('Total Paid: ₦20,000.00')).toBe('20000.00');
   });
   it('does not select fees, balances or unlabelled numbers', () => {
     expect(extractReceiptAmount('Account Number: 1234567890\nBalance: 80000')).toBeNull();
@@ -48,6 +49,9 @@ describe('receipt amount extraction', () => {
     expect(extractReceiptAmount('Fee Amount: 100.00')).toBeNull();
     expect(extractReceiptAmount('Transaction Fee Amount: 100.00')).toBeNull();
     expect(extractReceiptAmount('Balance Amount: 5,000.00')).toBeNull();
+    expect(extractReceiptAmount('Debit Amount: 5,000.00')).toBeNull();
+    expect(extractReceiptAmount('Credit Amount: 5,000.00')).toBeNull();
+    expect(extractReceiptAmount('Beneficiary Amount: 5,000.00')).toBeNull();
   });
   it('rejects conflicting candidates, malformed grouping and zero', () => {
     expect(extractReceiptAmount('Amount Paid: 25,000\nTotal Amount: 25,500')).toBeNull();

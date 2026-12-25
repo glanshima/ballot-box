@@ -82,3 +82,14 @@ Adds named, independently priced plans while preserving each order's plan name a
 Adds reviewer approval records and append-only review events for manual payment amount mismatches and approval decisions. The platform dual-approval threshold is stored in `platform_settings`; no production value is activated by this migration.
 
 Apply only after a Neon restore point and the normal migration review. Do not run `db:push` or edit the migration ledger manually.
+
+
+## 0032 — receipt extraction evidence and manual fallback
+
+`drizzle/0032_receipt_extraction_evidence.sql`
+
+Adds nullable OCR reference/amount candidates, amount label/raw evidence, bounded OCR text, extraction status, and the source of the values finally confirmed by the submitting organisation admin. Existing receipt rows and their required final-reference field remain unchanged; newly uploaded receipts use a blank pre-submission placeholder until the admin confirms the reference.
+
+The receipt scan action saves a valid image even when OCR is unavailable or cannot identify a reference or amount. The submit action still requires a user-confirmed reference and amount. Platform reviewers see the original receipt, extracted evidence, submitted amount, and reviewer ledger. Amount mismatches remain unapprovable. The existing configured distinct-Super-Admin approval threshold remains in force.
+
+Apply only after reviewing the migration and taking the normal database restore point. Do not run it against production until the complete repair has passed CI and the final deployment has been explicitly authorised.
