@@ -147,7 +147,8 @@ export async function reviewManualPayment(_prev: ActionState, fd: FormData) {
     const [target] = rowsOf<{ payment_id: string; organisation_id: string; amount_minor: number; currency: string; submitted_amount_minor: number }>(await db.execute(sql`
       SELECT p.id AS payment_id, o.organisation_id, o.amount_minor, o.currency, p.amount_minor AS submitted_amount_minor
       FROM election_orders o JOIN payment_transactions p ON p.order_id = o.id
-      WHERE o.id = ${orderId}::uuid AND o.status = 'pending'
+      JOIN billing_receipts r ON r.order_id = o.id AND r.reference = p.provider_reference
+      WHERE o.id = ${orderId}::uuid AND o.status = 'pending' AND p.currency = o.currency
         AND p.provider IN ('bank_transfer','cash') AND p.status = 'awaiting_verification'
         AND p.submitted_by_admin_id IS DISTINCT FROM ${actor.id}::uuid
       LIMIT 1
@@ -160,6 +161,8 @@ export async function reviewManualPayment(_prev: ActionState, fd: FormData) {
             verified_at = now(), updated_at = now(),
             verification_metadata = verification_metadata || jsonb_build_object('reviewNote', ${note}::text)
           WHERE id = ${target.payment_id}::uuid AND status = 'awaiting_verification'
+            AND submitted_by_admin_id IS DISTINCT FROM ${actor.id}::uuid
+            AND EXISTS (SELECT 1 FROM election_orders o WHERE o.id = payment_transactions.order_id AND o.status = 'pending')
           RETURNING order_id
         ), order_update AS (
           UPDATE election_orders SET status = 'failed', updated_at = now()
@@ -258,7 +261,9 @@ export async function reviewManualPayment(_prev: ActionState, fd: FormData) {
       verifiedAmountMinor, requiredApprovals, approvalsRecorded: recorded.approvals + recorded.inserted, note,
     });
     refresh();
-    if (!completion.completed) return `Approval recorded. A second distinct Super Admin must verify this payment before the entitlement is issued.`;
+    if (!completion.completed) return requiredApprovals > 1
+      ? 'Approval recorded. A second distinct Super Admin must verify this payment before the entitlement is issued.'
+      : 'Approval recorded, but the payment is still pending. Refresh and inspect its status before taking further action.';
     await queueBillingNotice(orderId, 'manual.approve', 'Payment review completed', 'Your payment was confirmed and your election entitlement is available.');
     return 'Payment confirmed and entitlement issued.';
   });
