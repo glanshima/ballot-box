@@ -56,7 +56,7 @@ export async function submitManualPayment(_prev: ActionState, fd: FormData) {
     if (!config || !(method === 'cash' ? config.cashInstructions : config.bankInstructions)) throw new AppError('This payment method is not configured.');
     const receiptId = uuidField(fd, 'receiptId');
     const reference = (getStr(fd, 'reference') ?? '').trim();
-    if (reference.length < 3 || reference.length > 128 || /[\\u0000-\\u001f\\u007f]/.test(reference)) {
+    if (reference.length < 3 || reference.length > 128 || [...reference].some((character) => { const code = character.charCodeAt(0); return code <= 0x1f || code === 0x7f; })) {
       throw new AppError('Enter the receipt or transaction reference exactly as printed (3–128 characters).');
     }
     const id = randomUUID();
