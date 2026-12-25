@@ -13,9 +13,9 @@ import { getBillingSettings, getManualApprovalThresholdMinor } from '@/lib/payme
 
 function amountToMinorUnits(value: string, currency: string): number {
   const normalized = value.trim()
-    .replace(/^(?:₦|NGN|N)\\s*/i, '')
-    .replace(/\\s*(?:NGN)$/i, '');
-  if (!/^(?:0|[1-9]\\d*|[1-9]\\d{0,2}(?:,\\d{3})+)(?:\\.\\d+)?$/.test(normalized)) {
+    .replace(/^(?:₦|NGN|N)\s*/i, '')
+    .replace(/\s*(?:NGN)$/i, '');
+  if (!/^(?:0|[1-9]\d*|[1-9]\d{0,2}(?:,\d{3})+)(?:\.\d+)?$/.test(normalized)) {
     throw new AppError('Enter a valid receipt amount, for example 20,000.00.');
   }
   const fractionDigits = new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2;
