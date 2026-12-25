@@ -7,12 +7,13 @@ import { scanBillingReceipt } from '@/lib/actions/billing-receipts';
 type UploadedReceipt = {
   receiptId: string;
   reference: string;
+  amount: string;
   name: string;
   previewUrl: string;
   scanMessage?: string;
 };
 
-export function ManualBillingForm({ organisationId, bank, cash }: { organisationId: string; bank: string | null; cash: string | null }) {
+export function ManualBillingForm({ organisationId, bank, cash, plans }: { organisationId: string; bank: string | null; cash: string | null; plans: { id: string; name: string; amountMinor: number; currency: string }[] }) {
   const [state, submit, submitting] = useActionState(submitManualPayment, null);
   const [receipt, setReceipt] = useState<UploadedReceipt | null>(null);
   const [error, setError] = useState('');
@@ -60,6 +61,7 @@ export function ManualBillingForm({ organisationId, bank, cash }: { organisation
         setReceipt({
           receiptId: result.receiptId,
           reference: result.reference ?? '',
+          amount: result.amount ?? '',
           name: file.name,
           previewUrl,
           scanMessage: result.scanMessage,
@@ -82,7 +84,7 @@ export function ManualBillingForm({ organisationId, bank, cash }: { organisation
     if (!submitting) void scan(event.dataTransfer.files[0]);
   }
 
-  if (!bank && !cash) return null;
+  if ((!bank && !cash) || plans.length === 0) return null;
   return <details className="mt-4 rounded-lg border border-slate-200 p-3">
     <summary className="cursor-pointer text-sm font-semibold">Submit a bank transfer or cash payment</summary>
     <div className="mt-3 space-y-2 text-sm text-slate-600">
@@ -97,6 +99,7 @@ export function ManualBillingForm({ organisationId, bank, cash }: { organisation
       fd.set('receiptId', receipt.receiptId);
       startTransition(() => submit(fd));
     }}>
+      <label className="label">Billing plan<select className="input" name="planId" required>{plans.map(plan => <option key={plan.id} value={plan.id}>{plan.name} — {plan.currency} {plan.amountMinor}</option>)}</select></label>
       <label className="label">Payment method<select className="input" name="method">
         {bank && <option value="bank_transfer">Bank transfer</option>}{cash && <option value="cash">Cash</option>}
       </select></label>
