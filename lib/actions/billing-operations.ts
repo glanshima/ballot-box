@@ -89,12 +89,18 @@ export async function submitManualPayment(_prev: ActionState, fd: FormData) {
     if (reference.length < 3 || reference.length > 128 || [...reference].some((character) => { const code = character.charCodeAt(0); return code <= 0x1f || code === 0x7f; })) {
       throw new AppError('Enter the receipt or transaction reference exactly as printed (3–128 characters).');
     }
-    const [receiptEvidence] = await getDb().select({ extractedAmount: billingReceipts.extractedAmount })
-      .from(billingReceipts).where(eq(billingReceipts.id, receiptId)).limit(1);
+    const [receiptEvidence] = await getDb().select({
+      extractedAmount: billingReceipts.extractedAmount,
+      extractedAmountRaw: billingReceipts.extractedAmountRaw,
+    }).from(billingReceipts).where(eq(billingReceipts.id, receiptId)).limit(1);
     let extractedAmountMatches = false;
-    if (receiptEvidence?.extractedAmount) {
-      try { extractedAmountMatches = amountToMinorUnits(receiptEvidence.extractedAmount, plan.currency) === submittedAmountMinor; }
-      catch { extractedAmountMatches = false; }
+    const extractedAmountForComparison = receiptEvidence?.extractedAmountRaw ?? receiptEvidence?.extractedAmount;
+    if (extractedAmountForComparison) {
+      try {
+        extractedAmountMatches = amountToMinorUnits(extractedAmountForComparison, plan.currency) === submittedAmountMinor;
+      } catch {
+        extractedAmountMatches = false;
+      }
     }
     const id = randomUUID();
     const result = rowsOf<{ id: string }>(await getDb().execute(sql`
