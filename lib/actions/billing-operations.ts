@@ -12,9 +12,14 @@ import { billingPlans, billingSettings, billingRefunds, billingReceipts, organis
 import { getBillingSettings, getManualApprovalThresholdMinor } from '@/lib/payments/settings';
 
 function amountToMinorUnits(value: string, currency: string): number {
-  const normalized = value.trim()
-    .replace(/^(?:₦|NGN|N)\s*/i, '')
-    .replace(/\s*(?:NGN)$/i, '');
+  const trimmed = value.trim();
+  const hasNairaMarker = /^(?:₦|NGN|N)\s*/i.test(trimmed) || /\s*NGN$/i.test(trimmed);
+  if (hasNairaMarker && currency.toUpperCase() !== 'NGN') {
+    throw new AppError('A Naira currency marker can only be used with an NGN billing plan.');
+  }
+  const normalized = currency.toUpperCase() === 'NGN'
+    ? trimmed.replace(/^(?:₦|NGN|N)\s*/i, '').replace(/\s*NGN$/i, '')
+    : trimmed;
   if (!/^(?:0|[1-9]\d*|[1-9]\d{0,2}(?:,\d{3})+)(?:\.\d+)?$/.test(normalized)) {
     throw new AppError('Enter a valid receipt amount, for example 20,000.00.');
   }
