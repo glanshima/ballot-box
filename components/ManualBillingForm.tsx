@@ -91,7 +91,7 @@ export function ManualBillingForm({ organisationId, bank, cash }: { organisation
     </div>
     <form className="mt-3 space-y-3" onSubmit={event => {
       event.preventDefault();
-      if (!receipt || !receipt.reference.trim() || scanning || submitting) return;
+      if (!receipt || !receipt.reference.trim() || !receipt.amount.trim() || scanning || submitting) return;
       const fd = new FormData(event.currentTarget);
       fd.set('organisationId', organisationId);
       fd.set('receiptId', receipt.receiptId);
@@ -111,8 +111,8 @@ export function ManualBillingForm({ organisationId, bank, cash }: { organisation
             onChange={event => { void scan(event.target.files?.[0]); event.target.value = ''; }} />
         </label>
       </div>
-      <p className="hint">Receipt images are sent to Google Cloud Vision to read the reference. The image remains available for your review.</p>
-      {scanning && <p role="status" className="hint">Uploading receipt and reading reference…</p>}
+      <p className="hint">Receipt images are sent to Google Cloud Vision to read the payment reference and amount. The image remains available for your review.</p>
+      {scanning && <p role="status" className="hint">Uploading receipt and reading reference and amount…</p>}
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       {receipt && <>
         <div className="flex items-center gap-3 rounded-lg border border-slate-200 p-2">
@@ -125,15 +125,20 @@ export function ManualBillingForm({ organisationId, bank, cash }: { organisation
           </div>
         </div>
         {receipt.scanMessage
-          ? <p className="text-sm text-amber-800" role="status">We could not automatically identify the reference. Check the receipt preview and enter it manually below.</p>
-          : <p className="text-sm text-emerald-800" role="status">Reference extracted. Please confirm it matches the receipt.</p>}
+          ? <p className="text-sm text-amber-800" role="status">Some receipt details could not be identified automatically. Check the receipt preview and complete the fields below.</p>
+          : <p className="text-sm text-emerald-800" role="status">Receipt details extracted. Please confirm both fields match the receipt.</p>}
         <label className="label">Transfer reference or cash receipt number
           <input className="input" name="reference" value={receipt.reference} maxLength={128} autoComplete="off"
             onChange={event => setReceipt(current => current ? { ...current, reference: event.target.value } : current)}
             placeholder="Enter or confirm the reference printed on the receipt" />
         </label>
+        <label className="label">Amount paid ({'NGN or configured currency'})
+          <input className="input" name="amount" type="text" inputMode="decimal" value={receipt.amount} maxLength={24} autoComplete="off"
+            onChange={event => setReceipt(current => current ? { ...current, amount: event.target.value } : current)}
+            placeholder="Enter or confirm the amount paid, e.g. 25000.00" />
+        </label>
       </>}
-      <button type="submit" className="btn btn-primary" disabled={!receipt || receipt.reference.trim().length < 3 || scanning || submitting}>
+      <button type="submit" className="btn btn-primary" disabled={!receipt || receipt.reference.trim().length < 3 || !receipt.amount.trim() || scanning || submitting}>
         {submitting ? 'Submitting…' : 'Submit for review'}
       </button>
       {state?.error && <p role="alert" className="text-sm text-red-700">{state.error}</p>}
