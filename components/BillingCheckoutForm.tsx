@@ -2,6 +2,7 @@
 
 import { useActionState } from 'react';
 import type { ActionState } from '@/lib/action-utils';
+import { formatMoney } from '@/lib/payments/pricing';
 
 export function BillingCheckoutForm({
   action, organisationId, email, plans, disabled,
@@ -17,7 +18,7 @@ export function BillingCheckoutForm({
     <input type="hidden" name="organisationId" value={organisationId} />
     <div>
       <label className="label" htmlFor={`billing-plan-${organisationId}`}>Billing plan</label>
-      <select className="input max-w-md" id={`billing-plan-${organisationId}`} name="planId" required disabled={disabled || plans.length === 0}>{plans.map(plan => <option key={plan.id} value={plan.id}>{plan.name} — {plan.currency} {plan.amountMinor}</option>)}</select>
+      <select className="input max-w-md" id={`billing-plan-${organisationId}`} name="planId" required disabled={disabled || plans.length === 0}>{plans.map(plan => <option key={plan.id} value={plan.id}>{plan.name} — {formatMoney(plan.amountMinor, plan.currency)}</option>)}</select>
     </div>
     <div>
       <label className="label" htmlFor={`billing-email-${organisationId}`}>Billing email</label>
