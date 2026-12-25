@@ -1,4 +1,5 @@
 import { ActionForm } from '@/components/ActionForm';
+import { formatMoney } from '@/lib/payments/pricing';
 import { saveBillingSettings, grantBillingEntitlement, reviewManualPayment, requestBillingRefund, updateBillingRefund, saveBillingPlan, saveManualApprovalThreshold } from '@/lib/actions/billing-operations';
 
 type Settings = { amountMinor: number; currency: string; bankInstructions: string | null; cashInstructions: string | null };
@@ -14,7 +15,7 @@ export function PlatformBillingControls({ settings, organisations, orders, refun
       <h2 className="text-lg font-bold">Billing plans</h2>
       <p className="hint">Each active plan grants one real-election entitlement. Changes affect new orders only.</p>
       {plans.map(plan => <details key={plan.id} className="rounded-lg border border-slate-200 p-3">
-        <summary className="cursor-pointer text-sm font-semibold">{plan.name} · {plan.currency} {plan.amountMinor} · {plan.status}</summary>
+        <summary className="cursor-pointer text-sm font-semibold">{plan.name} · {formatMoney(plan.amountMinor, plan.currency)} · {plan.status}</summary>
         <ActionForm action={saveBillingPlan} className="mt-3 grid gap-3 sm:grid-cols-2" submitLabel="Save plan">
           <input type="hidden" name="planId" value={plan.id} />
           <label className="label">Name<input className="input" name="name" required minLength={2} maxLength={100} defaultValue={plan.name} /></label>
