@@ -251,19 +251,32 @@ export async function reviewManualPayment(_prev: ActionState, fd: FormData) {
         SELECT organisation_id, 'purchase', id, 'available' FROM paid
         ON CONFLICT (order_id) DO NOTHING RETURNING id
       )
-      SELECT EXISTS(SELECT 1 FROM completed) AS completed,
-        EXISTS(SELECT 1 FROM issued) AS entitlement_issued
+      SELECT
+        (EXISTS(SELECT 1 FROM completed) OR EXISTS(
+          SELECT 1 FROM payment_transactions p
+          WHERE p.id = ${target.payment_id}::uuid AND p.status = 'confirmed'
+        )) AS completed,
+        (EXISTS(SELECT 1 FROM issued) OR EXISTS(
+          SELECT 1 FROM election_entitlements e
+          WHERE e.order_id = ${orderId}::uuid AND e.status = 'available'
+        )) AS entitlement_issued,
+        (SELECT p.status FROM payment_transactions p WHERE p.id = ${target.payment_id}::uuid) AS payment_status
     `));
     const completion = completionRows[0];
     if (!completion) throw new AppError('Payment review completion could not be confirmed. Inspect the order before retrying.');
-    if (completion.completed && !completion.entitlement_issued) throw new AppError('Payment status changed, but no new entitlement was issued. Stop and inspect the order before retrying.');
+    if (completion.completed && !completion.entitlement_issued) throw new AppError('Payment status changed, but no available entitlement was found. Stop and inspect the order before retrying.');
     await audit(actor, 'manual.approval_recorded', target.organisation_id, orderId, {
       verifiedAmountMinor, requiredApprovals, approvalsRecorded: recorded.approvals + recorded.inserted, note,
     });
     refresh();
-    if (!completion.completed) return requiredApprovals > 1
-      ? 'Approval recorded. A second distinct Super Admin must verify this payment before the entitlement is issued.'
-      : 'Approval recorded, but the payment is still pending. Refresh and inspect its status before taking further action.';
+    if (!completion.completed) {
+      if (completion.payment_status !== 'awaiting_verification') {
+        throw new AppError('The payment is no longer awaiting review. Refresh the billing page and inspect its current status.');
+      }
+      return requiredApprovals > 1
+        ? 'Approval recorded. A second distinct Super Admin must verify this payment before the entitlement is issued.'
+        : 'Approval recorded, but the payment is still pending. Refresh and inspect its status before taking further action.';
+    }
     await queueBillingNotice(orderId, 'manual.approve', 'Payment review completed', 'Your payment was confirmed and your election entitlement is available.');
     return 'Payment confirmed and entitlement issued.';
   });

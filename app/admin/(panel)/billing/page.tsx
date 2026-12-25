@@ -82,15 +82,6 @@ async function PlatformBilling() {
       amountSource: billingReceipts.amountSource, submittedByName: admins.name, submittedByEmail: admins.email,
       approvalCount: sql<number>`(SELECT count(*)::int FROM billing_manual_payment_approvals a WHERE a.payment_id = payment_transactions.id)`,
       reviewerNames: sql<string[]>`ARRAY(SELECT a.name FROM billing_manual_payment_approvals m JOIN admins a ON a.id = m.reviewer_admin_id WHERE m.payment_id = payment_transactions.id ORDER BY m.created_at)`,
-      reviewHistory: sql<Array<{ actor: string; eventType: string; verifiedAmountMinor: number | null; note: string; createdAt: string }>>\`COALESCE((
-        SELECT jsonb_agg(jsonb_build_object(
-          'actor', COALESCE(a.name, 'Unknown reviewer'), 'eventType', e.event_type,
-          'verifiedAmountMinor', e.verified_amount_minor, 'note', e.note, 'createdAt', e.created_at::text
-        ) ORDER BY e.created_at)
-        FROM billing_manual_payment_review_events e
-        LEFT JOIN admins a ON a.id = e.actor_admin_id
-        WHERE e.payment_id = payment_transactions.id
-      ), '[]'::jsonb)\`,
       verifiedAt: paymentTransactions.verifiedAt,
     })
       .from(electionOrders).innerJoin(organisations, eq(electionOrders.organisationId, organisations.id))
