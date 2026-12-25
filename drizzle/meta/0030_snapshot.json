@@ -1,6 +1,6 @@
 {
-  "id": "a39acece-87bf-4dab-b94f-a0f8d7673192",
-  "prevId": "70ab601a-4f9d-43b1-b108-8bab8f6da9f3",
+  "id": "4a6c7d8e-1111-4b22-8333-444455556666",
+  "prevId": "a39acece-87bf-4dab-b94f-a0f8d7673192",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1848,6 +1848,24 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "plan_id": {
+          "name": "plan_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "plan_name_snapshot": {
+          "name": "plan_name_snapshot",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "plan_description_snapshot": {
+          "name": "plan_description_snapshot",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -1898,6 +1916,19 @@
             "id"
           ],
           "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "election_orders_plan_id_billing_plans_id_fk": {
+          "name": "election_orders_plan_id_billing_plans_id_fk",
+          "tableFrom": "election_orders",
+          "tableTo": "billing_plans",
+          "columnsFrom": [
+            "plan_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
@@ -6329,6 +6360,399 @@
         "voters_email_or_phone": {
           "name": "voters_email_or_phone",
           "value": "\"voters\".\"email\" is not null or \"voters\".\"phone\" is not null"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.billing_plans": {
+      "name": "billing_plans",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "amount_minor": {
+          "name": "amount_minor",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "currency": {
+          "name": "currency",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'draft'"
+        },
+        "sort_order": {
+          "name": "sort_order",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "created_by_admin_id": {
+          "name": "created_by_admin_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_by_admin_id": {
+          "name": "updated_by_admin_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "billing_plans_status_sort_idx": {
+          "name": "billing_plans_status_sort_idx",
+          "columns": [
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "sort_order",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "billing_plans_created_by_admin_id_admins_id_fk": {
+          "name": "billing_plans_created_by_admin_id_admins_id_fk",
+          "tableFrom": "billing_plans",
+          "tableTo": "admins",
+          "columnsFrom": [
+            "created_by_admin_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "billing_plans_updated_by_admin_id_admins_id_fk": {
+          "name": "billing_plans_updated_by_admin_id_admins_id_fk",
+          "tableFrom": "billing_plans",
+          "tableTo": "admins",
+          "columnsFrom": [
+            "updated_by_admin_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "billing_plans_name_check": {
+          "name": "billing_plans_name_check",
+          "value": "length(trim(\"name\")) BETWEEN 2 AND 100"
+        },
+        "billing_plans_amount_check": {
+          "name": "billing_plans_amount_check",
+          "value": "\"amount_minor\" > 0"
+        },
+        "billing_plans_currency_check": {
+          "name": "billing_plans_currency_check",
+          "value": "\"currency\" ~ '^[A-Z]{3}$'"
+        },
+        "billing_plans_status_check": {
+          "name": "billing_plans_status_check",
+          "value": "\"status\" IN ('draft','active','archived')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.billing_manual_payment_approvals": {
+      "name": "billing_manual_payment_approvals",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "payment_id": {
+          "name": "payment_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reviewer_admin_id": {
+          "name": "reviewer_admin_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "verified_amount_minor": {
+          "name": "verified_amount_minor",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "billing_manual_payment_approvals_payment_idx": {
+          "name": "billing_manual_payment_approvals_payment_idx",
+          "columns": [
+            {
+              "expression": "payment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "billing_manual_payment_approvals_payment_id_payment_transactions_id_fk": {
+          "name": "billing_manual_payment_approvals_payment_id_payment_transactions_id_fk",
+          "tableFrom": "billing_manual_payment_approvals",
+          "tableTo": "payment_transactions",
+          "columnsFrom": [
+            "payment_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "billing_manual_payment_approvals_reviewer_admin_id_admins_id_fk": {
+          "name": "billing_manual_payment_approvals_reviewer_admin_id_admins_id_fk",
+          "tableFrom": "billing_manual_payment_approvals",
+          "tableTo": "admins",
+          "columnsFrom": [
+            "reviewer_admin_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "billing_manual_payment_approvals_reviewer_uq": {
+          "name": "billing_manual_payment_approvals_reviewer_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "payment_id",
+            "reviewer_admin_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "billing_manual_payment_approvals_amount_check": {
+          "name": "billing_manual_payment_approvals_amount_check",
+          "value": "\"verified_amount_minor\" > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.billing_manual_payment_review_events": {
+      "name": "billing_manual_payment_review_events",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "payment_id": {
+          "name": "payment_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actor_admin_id": {
+          "name": "actor_admin_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "event_type": {
+          "name": "event_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expected_amount_minor": {
+          "name": "expected_amount_minor",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "submitted_amount_minor": {
+          "name": "submitted_amount_minor",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "verified_amount_minor": {
+          "name": "verified_amount_minor",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "billing_manual_payment_review_events_payment_idx": {
+          "name": "billing_manual_payment_review_events_payment_idx",
+          "columns": [
+            {
+              "expression": "payment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "billing_manual_payment_review_events_payment_id_payment_transactions_id_fk": {
+          "name": "billing_manual_payment_review_events_payment_id_payment_transactions_id_fk",
+          "tableFrom": "billing_manual_payment_review_events",
+          "tableTo": "payment_transactions",
+          "columnsFrom": [
+            "payment_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "billing_manual_payment_review_events_actor_admin_id_admins_id_fk": {
+          "name": "billing_manual_payment_review_events_actor_admin_id_admins_id_fk",
+          "tableFrom": "billing_manual_payment_review_events",
+          "tableTo": "admins",
+          "columnsFrom": [
+            "actor_admin_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "billing_manual_payment_review_events_type_check": {
+          "name": "billing_manual_payment_review_events_type_check",
+          "value": "\"event_type\" IN ('amount_mismatch','approval_recorded','rejected')"
         }
       },
       "isRLSEnabled": false
