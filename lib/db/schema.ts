@@ -19,7 +19,7 @@ import {
 
 // All primary keys are random v4 UUIDs (gen_random_uuid()).
 
-export const ADMIN_ROLES = ['super_admin', 'system_admin', 'election_manager', 'assistant_election_manager'] as const;
+export const ADMIN_ROLES = ['super_admin', 'platform_staff', 'system_admin', 'election_manager', 'assistant_election_manager'] as const;
 export type AdminRole = (typeof ADMIN_ROLES)[number];
 export const ADMIN_ACCOUNT_STATUSES = ['invitation_pending', 'active', 'suspended', 'deactivated'] as const;
 export type AdminAccountStatus = (typeof ADMIN_ACCOUNT_STATUSES)[number];
@@ -40,7 +40,7 @@ export const admins = pgTable('admins', {
   isActive: boolean('is_active').notNull().default(true),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
-  check('admins_role_check', sql`${t.role} IN ('super_admin','system_admin','election_manager','assistant_election_manager')`),
+  check('admins_role_check', sql`${t.role} IN ('super_admin','platform_staff','system_admin','election_manager','assistant_election_manager')`),
   check('admins_account_status_check', sql`${t.accountStatus} IN ('invitation_pending','active','suspended','deactivated')`),
 ]);
 
@@ -1065,3 +1065,27 @@ export const billingReceipts = pgTable('billing_receipts', {
   uniqueIndex('billing_receipts_order_uq').on(t.orderId),
   index('billing_receipts_org_created_idx').on(t.organisationId, t.createdAt),
 ]);
+
+/** Platform staff roles are separate from organisation/election assignments. */
+export const platformRoles = pgTable('platform_roles', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  roleKey: text('role_key').notNull().unique(),
+  name: text('name').notNull(),
+  isSystem: boolean('is_system').notNull().default(false),
+  isActive: boolean('is_active').notNull().default(true),
+  createdByAdminId: uuid('created_by_admin_id').references(() => admins.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [check('platform_roles_key_check', sql`${t.roleKey} ~ '^[a-z][a-z0-9_]{1,48}$'`)]);
+
+export const platformRolePermissions = pgTable('platform_role_permissions', {
+  roleId: uuid('role_id').notNull().references(() => platformRoles.id, { onDelete: 'cascade' }),
+  permission: text('permission').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.roleId, t.permission] }), index('platform_role_permissions_permission_idx').on(t.permission)]);
+
+export const platformAdminRoleAssignments = pgTable('platform_admin_role_assignments', {
+  adminId: uuid('admin_id').notNull().references(() => admins.id, { onDelete: 'cascade' }),
+  roleId: uuid('role_id').notNull().references(() => platformRoles.id, { onDelete: 'restrict' }),
+  assignedByAdminId: uuid('assigned_by_admin_id').references(() => admins.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.adminId, t.roleId] }), index('platform_admin_role_assignments_role_idx').on(t.roleId)]);
