@@ -299,7 +299,7 @@ export async function decideManualPayment(_prev: ActionState, fd: FormData) {
       )
       SELECT c.id AS payment_id, o.organisation_id,
         p.status AS payment_status,
-        (EXISTS (SELECT 1 FROM election_entitlements e WHERE e.order_id = o.id AND e.status = 'available')) AS entitlement_issued
+        (EXISTS (SELECT 1 FROM issued) OR EXISTS (SELECT 1 FROM election_entitlements e WHERE e.order_id = o.id AND e.status = 'available')) AS entitlement_issued
       FROM changed c
       JOIN order_update o ON o.id = c.order_id
       JOIN payment_transactions p ON p.id = c.id
