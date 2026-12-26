@@ -289,8 +289,31 @@ export async function recommendManualPayment(_prev: ActionState, fd: FormData) {
       WITH locked AS MATERIALIZED (
         SELECT p.id FROM payment_transactions p
         JOIN election_orders o ON o.id = p.order_id
+        JOIN billing_receipts current_evidence
+          ON current_evidence.id = ${target.receipt_id}::uuid
+          AND current_evidence.order_id = o.id
+          AND current_evidence.reference = p.provider_reference
         WHERE p.id = ${target.payment_id}::uuid AND p.status = 'awaiting_verification'
           AND o.status = 'pending' AND p.submitted_by_admin_id IS DISTINCT FROM ${actor.id}::uuid
+          AND current_evidence.id = (
+            SELECT br.id FROM billing_receipts br
+            WHERE br.order_id = o.id AND br.reference = p.provider_reference
+            ORDER BY br.created_at DESC, br.id DESC LIMIT 1
+          )
+          AND ${target.review_round} = (
+            SELECT COALESCE(MAX(r.review_round), 0) + 1
+            FROM billing_manual_payment_recommendations r WHERE r.payment_id = p.id
+          )
+          AND (
+            ${target.review_round} = 1
+            OR EXISTS (
+              SELECT 1 FROM billing_manual_payment_recommendations prior
+              WHERE prior.payment_id = p.id
+                AND prior.review_round = ${target.review_round} - 1
+                AND prior.recommendation = 'more_information'
+                AND prior.evidence_receipt_id <> current_evidence.id
+            )
+          )
           AND NOT EXISTS (SELECT 1 FROM billing_manual_payment_final_decisions d WHERE d.payment_id = p.id)
         FOR UPDATE OF p, o
       )
@@ -365,8 +388,21 @@ export async function decideManualPayment(_prev: ActionState, fd: FormData) {
         FROM payment_transactions p
         JOIN election_orders o ON o.id = p.order_id
         JOIN billing_manual_payment_recommendations r ON r.payment_id = p.id
+        JOIN billing_receipts current_evidence
+          ON current_evidence.id = r.evidence_receipt_id
+          AND current_evidence.order_id = o.id
+          AND current_evidence.reference = p.provider_reference
         WHERE p.id = ${target.payment_id}::uuid AND p.status = 'awaiting_verification'
-          AND o.status = 'pending' AND r.id = ${target.recommendation_id} AND r.recommendation = ${target.recommendation}
+          AND o.status = 'pending' AND r.id = ${target.recommendation_id}
+          AND r.recommendation = ${target.recommendation}
+          AND r.review_round = (SELECT MAX(latest.review_round)
+            FROM billing_manual_payment_recommendations latest WHERE latest.payment_id = p.id)
+          AND r.evidence_receipt_id = ${target.evidence_receipt_id}::uuid
+          AND current_evidence.id = (
+            SELECT br.id FROM billing_receipts br
+            WHERE br.order_id = o.id AND br.reference = p.provider_reference
+            ORDER BY br.created_at DESC, br.id DESC LIMIT 1
+          )
           AND NOT EXISTS (SELECT 1 FROM billing_manual_payment_final_decisions existing WHERE existing.payment_id = p.id)
           AND (${decision !== 'approve'} OR (o.amount_minor = p.amount_minor AND r.verified_amount_minor = o.amount_minor))
         FOR UPDATE OF p, o
