@@ -157,20 +157,30 @@ export async function recommendManualPayment(_prev: ActionState, fd: FormData) {
     const actor = await requirePlatformPermissionAction('platform.billing.finance_review');
     const orderId = uuidField(fd, 'orderId');
     const recommendation = getStr(fd, 'recommendation');
-    if (recommendation !== 'verified' && recommendation !== 'rejected') throw new AppError('Choose a Finance recommendation.');
+    if (!['verified', 'rejected', 'more_information'].includes(recommendation ?? '')) throw new AppError('Choose a Finance recommendation.');
     const note = reason(fd);
     const db = getDb();
-    const [target] = rowsOf<{ payment_id: string; organisation_id: string; amount_minor: number; currency: string; submitted_amount_minor: number }>(await db.execute(sql`
+    const [target] = rowsOf<{ payment_id: string; organisation_id: string; amount_minor: number; currency: string; submitted_amount_minor: number; receipt_id: string; review_round: number }>(await db.execute(sql`
       SELECT p.id AS payment_id, o.organisation_id, o.amount_minor, o.currency,
-        p.amount_minor AS submitted_amount_minor
+        p.amount_minor AS submitted_amount_minor, evidence.id AS receipt_id,
+        COALESCE(prior.review_round, 0) + 1 AS review_round
       FROM election_orders o
       JOIN payment_transactions p ON p.order_id = o.id
-      JOIN billing_receipts r ON r.order_id = o.id AND r.reference = p.provider_reference
+      JOIN LATERAL (
+        SELECT br.id FROM billing_receipts br
+        WHERE br.order_id = o.id AND br.reference = p.provider_reference
+        ORDER BY br.created_at DESC, br.id DESC LIMIT 1
+      ) evidence ON true
+      LEFT JOIN LATERAL (
+        SELECT r.review_round, r.recommendation, r.evidence_receipt_id
+        FROM billing_manual_payment_recommendations r
+        WHERE r.payment_id = p.id ORDER BY r.review_round DESC LIMIT 1
+      ) prior ON true
       WHERE o.id = ${orderId}::uuid AND o.status = 'pending'
         AND p.currency = o.currency AND p.provider IN ('bank_transfer','cash')
         AND p.status = 'awaiting_verification'
         AND p.submitted_by_admin_id IS DISTINCT FROM ${actor.id}::uuid
-        AND NOT EXISTS (SELECT 1 FROM billing_manual_payment_recommendations prior WHERE prior.payment_id = p.id)
+        AND (prior.recommendation IS NULL OR (prior.recommendation = 'more_information' AND evidence.id <> prior.evidence_receipt_id))
         AND NOT EXISTS (SELECT 1 FROM billing_manual_payment_final_decisions d WHERE d.payment_id = p.id)
       LIMIT 1
     `));
@@ -202,15 +212,16 @@ export async function recommendManualPayment(_prev: ActionState, fd: FormData) {
         FOR UPDATE OF p, o
       )
       INSERT INTO billing_manual_payment_recommendations
-        (payment_id, reviewer_admin_id, recommendation, verified_amount_minor, note)
-      SELECT locked.id, ${actor.id}::uuid, ${recommendation}, ${verifiedAmountMinor}, ${note}
+        (payment_id, reviewer_admin_id, review_round, evidence_receipt_id, recommendation, verified_amount_minor, note)
+      SELECT locked.id, ${actor.id}::uuid, ${target.review_round}, ${target.receipt_id}::uuid,
+        ${recommendation}, ${verifiedAmountMinor}, ${note}
       FROM locked
-      ON CONFLICT (payment_id) DO NOTHING
+      ON CONFLICT (payment_id, review_round) DO NOTHING
       RETURNING payment_id
     `));
     if (!inserted.length) throw new AppError('The payment is no longer awaiting Finance review.');
     await audit(actor, 'manual.finance_recommendation', target.organisation_id, orderId, {
-      recommendation, verifiedAmountMinor, note,
+      recommendation, reviewRound: target.review_round, evidenceReceiptId: target.receipt_id, verifiedAmountMinor, note,
     });
     refresh();
     return recommendation === 'verified'
@@ -230,18 +241,29 @@ export async function decideManualPayment(_prev: ActionState, fd: FormData) {
     if (decision !== 'approve' && decision !== 'reject') throw new AppError('Choose a final decision.');
     const note = reason(fd);
     const db = getDb();
-    const [target] = rowsOf<{ payment_id: string; organisation_id: string; amount_minor: number; currency: string; submitted_amount_minor: number; recommendation: string; finance_amount_minor: number | null; recommendation_id: string }>(await db.execute(sql`
+    const [target] = rowsOf<{ payment_id: string; organisation_id: string; amount_minor: number; currency: string; submitted_amount_minor: number; recommendation: string; finance_amount_minor: number | null; recommendation_id: string; evidence_receipt_id: string; review_round: number }>(await db.execute(sql`
       SELECT p.id AS payment_id, o.organisation_id, o.amount_minor, o.currency,
         p.amount_minor AS submitted_amount_minor, r.recommendation,
-        r.verified_amount_minor AS finance_amount_minor, r.id AS recommendation_id
+        r.verified_amount_minor AS finance_amount_minor, r.id AS recommendation_id,
+        r.evidence_receipt_id, r.review_round
       FROM election_orders o
       JOIN payment_transactions p ON p.order_id = o.id
-      JOIN billing_receipts receipt ON receipt.order_id = o.id AND receipt.reference = p.provider_reference
-      JOIN billing_manual_payment_recommendations r ON r.payment_id = p.id
+      JOIN LATERAL (
+        SELECT br.id FROM billing_receipts br
+        WHERE br.order_id = o.id AND br.reference = p.provider_reference
+        ORDER BY br.created_at DESC, br.id DESC LIMIT 1
+      ) evidence ON true
+      JOIN LATERAL (
+        SELECT latest.id, latest.recommendation, latest.verified_amount_minor,
+          latest.evidence_receipt_id, latest.review_round
+        FROM billing_manual_payment_recommendations latest
+        WHERE latest.payment_id = p.id ORDER BY latest.review_round DESC LIMIT 1
+      ) r ON r.evidence_receipt_id = evidence.id
       WHERE o.id = ${orderId}::uuid AND o.status = 'pending'
         AND p.currency = o.currency AND p.provider IN ('bank_transfer','cash')
         AND p.status = 'awaiting_verification'
         AND p.submitted_by_admin_id IS DISTINCT FROM ${actor.id}::uuid
+        AND r.recommendation IN ('verified','rejected')
         AND NOT EXISTS (SELECT 1 FROM billing_manual_payment_final_decisions d WHERE d.payment_id = p.id)
       LIMIT 1
     `));
@@ -267,8 +289,8 @@ export async function decideManualPayment(_prev: ActionState, fd: FormData) {
         FOR UPDATE OF p, o
       ), decision AS (
         INSERT INTO billing_manual_payment_final_decisions
-          (payment_id, administrator_id, decision, verified_amount_minor, note)
-        SELECT id, ${actor.id}::uuid, ${decision === 'approve' ? 'verified' : 'rejected'},
+          (payment_id, administrator_id, recommendation_id, evidence_receipt_id, decision, verified_amount_minor, note)
+        SELECT id, ${actor.id}::uuid, ${target.recommendation_id}::uuid, ${target.evidence_receipt_id}::uuid, ${decision === 'approve' ? 'verified' : 'rejected'},
           ${decision === 'approve' ? target.amount_minor : null}, ${note}
         FROM locked
         WHERE ${decision === 'reject' || target.recommendation === 'verified'}

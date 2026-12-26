@@ -53,3 +53,9 @@ ALTER TABLE billing_manual_payment_final_decisions
 --> statement-breakpoint
 CREATE INDEX billing_manual_payment_final_decisions_recommendation_idx
   ON billing_manual_payment_final_decisions(recommendation_id);
+
+--> statement-breakpoint
+ALTER TABLE billing_manual_payment_review_events
+  DROP CONSTRAINT billing_manual_payment_review_events_type_check,
+  ADD CONSTRAINT billing_manual_payment_review_events_type_check
+    CHECK (event_type IN ('amount_mismatch','approval_recorded','rejected','evidence_resubmitted'));

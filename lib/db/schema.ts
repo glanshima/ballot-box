@@ -1040,7 +1040,7 @@ export const billingManualPaymentReviewEvents = pgTable('billing_manual_payment_
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
   index('billing_manual_payment_review_events_payment_idx').on(t.paymentId, t.createdAt),
-  check('billing_manual_payment_review_events_type_check', sql`${t.eventType} IN ('amount_mismatch','approval_recorded','rejected')`),
+  check('billing_manual_payment_review_events_type_check', sql`${t.eventType} IN ('amount_mismatch','approval_recorded','rejected','evidence_resubmitted')`),
 ]);
 
 export const billingReceipts = pgTable('billing_receipts', {
