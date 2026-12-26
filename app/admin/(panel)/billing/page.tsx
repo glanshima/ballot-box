@@ -17,7 +17,7 @@ import { formatMoney } from '@/lib/payments/pricing';
 export const metadata = { title: 'Billing' };
 
 /** Log safe PostgreSQL diagnostics for individual Platform Billing queries. */
-async function diagnoseBillingQuery<T>(queryName: string, query: Promise<T>): Promise<T> {
+async function diagnoseBillingQuery<T>(queryName: string, query: PromiseLike<T> | Promise<T>): Promise<T> {
   try {
     return await query;
   } catch (error) {
