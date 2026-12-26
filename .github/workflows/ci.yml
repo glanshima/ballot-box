@@ -67,7 +67,7 @@ jobs:
       - name: Provision a fresh isolated test branch and database
         run: |
           npm run db:test:setup -- --recreate
-          node -e "const fs=require('fs'); const m=fs.readFileSync('.env.test','utf8').match(/^TEST_DATABASE_URL=(.*)$/m); if(!m) throw new Error('TEST_DATABASE_URL missing after provisioning'); const v=m[1].replace(/^['\"]|['\"]$/g,''); fs.appendFileSync(process.env.GITHUB_ENV, 'TEST_DATABASE_URL='+v+'\nDATABASE_URL='+v+'\n');"
+          node -e "const fs=require('fs'); const m=fs.readFileSync('.env.test','utf8').match(/^TEST_DATABASE_URL=(.*)$/m); if(!m) throw new Error('TEST_DATABASE_URL missing after provisioning'); const v=m[1].replace(/^['\"]|['\"]$/g,''); fs.appendFileSync(process.env.GITHUB_ENV, 'TEST_);"
 
       - name: Apply all migrations to the disposable database
         run: npm run db:test:migrate
