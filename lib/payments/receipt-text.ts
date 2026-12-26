@@ -1,7 +1,9 @@
 /**
- * Extract receipt identifiers and amounts only when tied to recognised labels.
- * Ambiguous values are deliberately left for manual confirmation.
+ * Extract receipt identifiers and amounts while keeping ambiguous values for
+ * manual confirmation. Prefer transaction-specific identifiers over session IDs.
  */
+type ReferenceCandidate = { value: string; priority: number };
+
 export function extractReceiptReference(text: string): string | null {
   const normalized = text
     .replace(/[\u00a0\u2007\u202f]/g, ' ')
@@ -9,15 +11,28 @@ export function extractReceiptReference(text: string): string | null {
     .replace(/[ \t]+/g, ' ')
     .trim();
   const label = /\b(?:(?:transaction|txn|trans(?:action)?\.?)\s*(?:reference(?:\s*(?:number|no\.?|num(?:ber)?|#))?|ref(?:erence)?\.?|number|no\.?|num(?:ber)?|id|code|serial(?:\s+number)?)|(?:payment|pay(?:ment)?)\s*(?:reference(?:\s*(?:number|no\.?|num(?:ber)?|#))?|ref(?:erence)?\.?|number|no\.?|num(?:ber)?|id|code)|(?:receipt|rcpt|cash\s+receipt)\s*(?:number|no\.?|num(?:ber)?|#|reference|ref\.?|id|code)|(?:bank(?:\s+transfer)?|transfer|teller)\s*(?:reference(?:\s*(?:number|no\.?|num(?:ber)?|#))?|ref(?:erence)?\.?|number|no\.?|num(?:ber)?|id|code)|retrieval\s+reference(?:\s+number)?|nip\s+session\s+id|session\s*(?:id|reference|ref\.?)|reference(?:\s+(?:number|no\.?|num(?:ber)?|#))?|rrr|rrn|utr)(?![A-Za-z0-9])/gi;
-  const values = new Set<string>();
+  const candidates: ReferenceCandidate[] = [];
   for (const match of normalized.matchAll(label)) {
     const remainder = normalized.slice((match.index ?? 0) + match[0].length);
     const found = remainder.match(/^\s*[.:#=\-]*\s*([A-Za-z0-9][A-Za-z0-9/_-]{3,99})(?![A-Za-z0-9/_-])/)
       ?? remainder.match(/^\s*\n\s*([A-Za-z0-9][A-Za-z0-9/_-]{3,99})(?![A-Za-z0-9/_-])/);
     const value = found?.[1];
-    if (value && /\d/.test(value)) values.add(value);
+    if (!value || !/\d/.test(value)) continue;
+
+    const labelText = match[0].toLowerCase();
+    const priority = /^(?:transaction|txn|trans)/.test(labelText) ? 0
+      : /^(?:payment|pay)/.test(labelText) ? 1
+      : /^(?:receipt|rcpt|cash\s+receipt)/.test(labelText) ? 2
+      : /^(?:bank|transfer|teller|retrieval)/.test(labelText) ? 3
+      : /^(?:session|nip\s+session)/.test(labelText) ? 5
+      : 4;
+    candidates.push({ value, priority });
   }
-  return values.size === 1 ? [...values][0]! : null;
+
+  if (!candidates.length) return null;
+  const bestPriority = Math.min(...candidates.map(candidate => candidate.priority));
+  const bestValues = new Set(candidates.filter(candidate => candidate.priority === bestPriority).map(candidate => candidate.value));
+  return bestValues.size === 1 ? [...bestValues][0]! : null;
 }
 
 function normalizeReceiptAmount(raw: string): string | null {
@@ -64,7 +79,28 @@ export function extractReceiptAmountEvidence(text: string): ReceiptAmountEvidenc
       if (amount) candidates.set(amount, { amount, label: match[0].trim(), raw: found![0].trim(), evidence });
     }
   }
-  return candidates.size === 1 ? [...candidates.values()][0]! : null;
+  if (candidates.size === 1) return [...candidates.values()][0]!;
+
+  // Many bank and wallet receipts show the amount as a large, standalone
+  // currency figure (for example, beneath "TRANSFER TO BANK") with no label.
+  // Only accept a currency-marked standalone line and only when it is unique.
+  const standalone = new Map<string, ReceiptAmountEvidence>();
+  const currencyLine = /^\s*(₦|NGN|NGR|N)\s*((?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?)\s*$/i;
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index]!;
+    const match = line.match(currencyLine);
+    if (!match) continue;
+    const context = [lines[index - 1] ?? '', line, lines[index + 1] ?? ''].join(' ');
+    if (/\b(?:fee|charge|vat|tax|balance|available|limit|minimum|maximum)\b/i.test(context)) continue;
+    const amount = normalizeReceiptAmount(match[2]!);
+    if (amount) standalone.set(amount, {
+      amount,
+      label: 'Standalone currency amount',
+      raw: line.trim(),
+      evidence: line.trim(),
+    });
+  }
+  return standalone.size === 1 ? [...standalone.values()][0]! : null;
 }
 
 export function extractReceiptAmount(text: string): string | null {
