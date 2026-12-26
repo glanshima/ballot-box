@@ -37,9 +37,9 @@ export default async function PlatformStaffPage() {
           shareLink={{ title: 'BallotBox platform staff setup', message: 'Complete your BallotBox platform staff account setup. This one-time link expires in 30 minutes.', emailField: 'email' }}>
           <label className="label">Full name<input className="input" name="name" required maxLength={100} /></label>
           <label className="label">Email<input className="input" name="email" type="email" required maxLength={254} /></label>
-          <label className="label sm:col-span-2">Platform role
-            <select className="input" name="roleKey" required defaultValue="">
-              <option value="" disabled>Select a role</option>
+          <label className="label sm:col-span-2">Platform roles (you can select more than one)
+            <select className="input" name="roleKeys" required multiple size={Math.min(roles.length, 5)}>
+              
               {roles.map((role) => <option key={role.id} value={role.roleKey}>Admin - {role.name}</option>)}
             </select>
           </label>
@@ -65,9 +65,9 @@ export default async function PlatformStaffPage() {
                   </div>
                   <div className="grid gap-2 sm:grid-cols-2">
                     <ActionForm action={updatePlatformStaffRole.bind(null, person.id)} className="flex flex-wrap items-end gap-2" submitLabel="Update role" submitClass="btn btn-secondary btn-sm">
-                      <label className="label flex-1">Change role
-                        <select className="input" name="roleKey" required defaultValue={currentRoles[0]?.roleKey ?? ''}>
-                          <option value="" disabled>Select a role</option>
+                      <label className="label flex-1">Change platform roles
+                        <select className="input" name="roleKeys" required multiple size={Math.min(roles.length, 5)} defaultValue={currentRoles.map((role) => role.roleKey)}>
+                          
                           {roles.map((role) => <option key={role.id} value={role.roleKey}>Admin - {role.name}</option>)}
                         </select>
                       </label>
