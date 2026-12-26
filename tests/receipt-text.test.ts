@@ -32,6 +32,16 @@ describe('receipt reference extraction', () => {
 });
 
 describe('receipt amount extraction', () => {
+  it('recognises the OPay transfer amount when Vision merges the heading and amount or reads Naira as #', () => {
+    for (const ocr of [
+      'OPay Transaction Receipt\\nTRANSFER TO BANK\\n₦20,000.00\\nSuccessful',
+      'OPay Transaction Receipt TRANSFER TO BANK #20,000.00 Successful',
+    ]) {
+      expect(extractReceiptAmountEvidence(ocr)).toMatchObject({
+        amount: '20000.00', label: 'TRANSFER TO BANK',
+      });
+    }
+  });
   it('recognises OPay POS amounts when Vision misreads the Naira symbol as #', () => {
     const ocr = 'OPay CARD PAYMENT #16,000.00 Successful pay Opay Date/Time Card number';
     expect(extractReceiptAmount(ocr)).toBe('16000.00');
