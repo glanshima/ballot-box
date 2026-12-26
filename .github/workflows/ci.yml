@@ -46,7 +46,7 @@ jobs:
     needs: verify
     env:
       NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
-      NEON_PROJECT_ID: ${{ secrets.NEON_PROJECT_ID }}
+      NEON_PROJECT_ID: old-silence-23313105
     steps:
       - uses: actions/checkout@v4
 
