@@ -239,6 +239,13 @@
       "when": 1798237200000,
       "tag": "0033_billing_payment_views",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798310000000,
+      "tag": "0034_platform_staff_rbac",
+      "breakpoints": true
     }
   ]
 }
