@@ -1095,12 +1095,11 @@ export const billingManualPaymentRecommendations = pgTable('billing_manual_payme
   id: uuid('id').primaryKey().defaultRandom(),
   paymentId: uuid('payment_id').notNull().references(() => paymentTransactions.id, { onDelete: 'restrict' }),
   reviewerAdminId: uuid('reviewer_admin_id').notNull().references(() => admins.id, { onDelete: 'restrict' }),
-  revision: integer('revision').notNull(),
   recommendation: text('recommendation', { enum: ['verified', 'rejected', 'more_information'] }).notNull(),
   verifiedAmountMinor: integer('verified_amount_minor'),
   note: text('note').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-}, (t) => [unique('billing_manual_payment_recommendations_payment_revision_uq').on(t.paymentId, t.revision), index('billing_manual_payment_recommendations_payment_idx').on(t.paymentId, t.revision), index('billing_manual_payment_recommendations_reviewer_idx').on(t.reviewerAdminId, t.createdAt)]);
+}, (t) => [unique('billing_manual_payment_recommendations_payment_uq').on(t.paymentId), index('billing_manual_payment_recommendations_reviewer_idx').on(t.reviewerAdminId, t.createdAt)]);
 
 /** Administrator's final, immutable decision after Finance recommendation. */
 export const billingManualPaymentFinalDecisions = pgTable('billing_manual_payment_final_decisions', {
