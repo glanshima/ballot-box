@@ -52,6 +52,7 @@ let attachmentsAction: typeof import('@/lib/actions/attachments');
 
 const createdElections: string[] = [];
 const createdAdmins: string[] = [];
+const createdOrganisations: string[] = [];
 
 async function makeElection(opts: { type?: 'candidate' | 'poll'; mode?: 'self' | 'member'; status?: 'draft' | 'open' } = {}) {
   const [e] = await x.db
@@ -174,6 +175,7 @@ d('nominations (integration)', () => {
   afterAll(async () => {
     if (createdElections.length) await x.db.delete(x.s.elections).where(inArray(x.s.elections.id, createdElections));
     if (createdAdmins.length) await x.db.delete(x.s.admins).where(inArray(x.s.admins.id, createdAdmins));
+    if (createdOrganisations.length) await x.db.delete(x.s.organisations).where(inArray(x.s.organisations.id, createdOrganisations));
   });
 
   describe('unique constraints', () => {
@@ -507,7 +509,17 @@ d('nominations (integration)', () => {
     it('lets an assigned admin export nominations and reaches the results gate', async () => {
       const admin = await makeAdmin();
       authMock.mockResolvedValue(sessionFor(admin));
+      const [organisation] = await x.db.insert(x.s.organisations).values({
+        name: 'Integration export organisation',
+        slug: `integration-export-${crypto.randomUUID()}`,
+      }).returning();
+      createdOrganisations.push(organisation!.id);
       const e = await makeElection();
+      await x.db.update(x.s.elections).set({ organisationId: organisation!.id }).where(eq(x.s.elections.id, e.id));
+      await x.db.insert(x.s.adminOrganisationAssignments).values({
+        adminId: admin.id,
+        organisationId: organisation!.id,
+      });
       await x.db.insert(x.s.electionAdmins).values({ electionId: e.id, adminId: admin.id });
 
       const pdf = await nominationsPdf.GET(req(), params(e.id));
