@@ -175,7 +175,10 @@ d('nominations (integration)', () => {
   afterAll(async () => {
     if (createdElections.length) await x.db.delete(x.s.elections).where(inArray(x.s.elections.id, createdElections));
     if (createdAdmins.length) await x.db.delete(x.s.admins).where(inArray(x.s.admins.id, createdAdmins));
-    if (createdOrganisations.length) await x.db.delete(x.s.organisations).where(inArray(x.s.organisations.id, createdOrganisations));
+    if (createdOrganisations.length) {
+      await x.db.delete(x.s.electionEntitlements).where(inArray(x.s.electionEntitlements.organisationId, createdOrganisations));
+      await x.db.delete(x.s.organisations).where(inArray(x.s.organisations.id, createdOrganisations));
+    }
   });
 
   describe('unique constraints', () => {
