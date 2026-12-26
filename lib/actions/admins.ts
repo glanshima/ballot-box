@@ -177,6 +177,24 @@ export async function updatePlatformStaffRole(adminId: string, _p: ActionState, 
   });
 }
 
+/** Activate or suspend a platform staff account; session version invalidates old sessions. */
+export async function setPlatformStaffActive(adminId: string, active: boolean, _p: ActionState, _fd: FormData) {
+  return run(async () => {
+    const actor = await requireSuperAction();
+    if (!isUuid(adminId)) throw new AppError('Platform staff account not found.');
+    const changed = rowsOf<{ id: string }>(await getDb().execute(sql`
+      UPDATE admins SET is_active = ${active}, account_status = ${active ? 'active' : 'suspended'},
+        session_version = session_version + 1
+      WHERE id = ${adminId}::uuid AND role = 'platform_staff'
+      RETURNING id
+    `));
+    if (!changed.length) throw new AppError('Platform staff account not found.');
+    await logAudit({ actor: actor.email, actorId: actor.id, action: active ? 'platform.staff.activate' : 'platform.staff.suspend', targetType: 'admin', targetId: adminId, meta: {} });
+    revalidatePath('/admin/platform-staff');
+    return active ? 'Platform staff account activated. The staff member must sign in again.' : 'Platform staff account suspended and signed out.';
+  });
+}
+
 /** System Admin provisions an EM or AEM inside an assigned organisation. */
 export async function createElectionAccount(organisationId: string, role: 'election_manager' | 'assistant_election_manager', _p: ActionState, fd: FormData) {
   return run(async () => {
