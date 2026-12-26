@@ -59,6 +59,22 @@ describe('Google Vision receipt reading', () => {
     });
   });
 
+  it('extracts the amount and Transaction No. from the exact OPay card-payment receipt OCR', async () => {
+    vi.stubEnv('GOOGLE_CLOUD_VISION_API_KEY', 'test-vision-key');
+    const receiptText = 'Pay Transaction Receipt OPAY CARD PAYMENT #16,000.00 Successful pay Opay Date/Time Card number Card Type RRN min Pay Terminal type Description Transaction No. Opay Opay 26/10/2026 05:40 507872******8490 VERVE $299 629904121203 ATM UON ENUGU BR, NG 261026330100771165454343 CUSTOMER COPY REPRINT SUPPORT pos-service@opay-inc.com 07008888329 pay';
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      responses: [{ fullTextAnnotation: { text: receiptText } }],
+    }), { status: 200 })));
+
+    await expect(readBillingReceipt(Buffer.from('opay-card-receipt'))).resolves.toMatchObject({
+      reference: '261026330100771165454343',
+      amount: '16000.00',
+      amountLabel: 'CARD PAYMENT',
+      amountRaw: '#16,000.00',
+      amountEvidence: expect.stringContaining('CARD PAYMENT #16,000.00'),
+    });
+  });
+
   it('prefers Transaction No. over SessionID when both are present', () => {
     const text = [
       'SessionID 100004261011201851173996147230',
