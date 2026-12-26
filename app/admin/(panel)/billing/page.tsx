@@ -22,6 +22,13 @@ async function diagnoseBillingQuery<T>(queryName: string, query: Promise<T>): Pr
     return await query;
   } catch (error) {
     const dbError = error as Record<string, unknown>;
+    const cause = dbError.cause && typeof dbError.cause === 'object'
+      ? dbError.cause as Record<string, unknown>
+      : {};
+    const field = (name: string) => {
+      const value = dbError[name] ?? cause[name];
+      return typeof value === 'string' || typeof value === 'number' ? value : null;
+    };
     const diagnostic = {
       event: 'billing.database_query_failed',
       referenceId: randomUUID(),
@@ -29,14 +36,12 @@ async function diagnoseBillingQuery<T>(queryName: string, query: Promise<T>): Pr
       deploymentEnvironment: process.env.VERCEL_ENV ?? process.env.NODE_ENV ?? 'unknown',
       errorName: typeof dbError.name === 'string' ? dbError.name : 'UnknownError',
       message: typeof dbError.message === 'string' ? dbError.message : 'Database query failed',
-      code: dbError.code ?? dbError.cause && (dbError.cause as Record<string, unknown>).code ?? null,
-      detail: dbError.detail ?? dbError.cause && (dbError.cause as Record<string, unknown>).detail ?? null,
-      hint: dbError.hint ?? dbError.cause && (dbError.cause as Record<string, unknown>).hint ?? null,
-      table: dbError.table ?? dbError.cause && (dbError.cause as Record<string, unknown>).table ?? null,
-      column: dbError.column ?? dbError.cause && (dbError.cause as Record<string, unknown>).column ?? null,
-      constraint: dbError.constraint ?? dbError.cause && (dbError.cause as Record<string, unknown>).constraint ?? null,
-      schema: dbError.schema ?? dbError.cause && (dbError.cause as Record<string, unknown>).schema ?? null,
-      position: dbError.position ?? dbError.cause && (dbError.cause as Record<string, unknown>).position ?? null,
+      code: field('code'),
+      table: field('table'),
+      column: field('column'),
+      constraint: field('constraint'),
+      schema: field('schema'),
+      position: field('position'),
     };
     console.error('[billing-db-diagnostic]', JSON.stringify(diagnostic));
     throw error;
