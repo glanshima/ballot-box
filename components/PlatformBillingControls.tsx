@@ -1,14 +1,61 @@
 import { ActionForm } from '@/components/ActionForm';
-import { saveBillingSettings, grantBillingEntitlement, reviewManualPayment, requestBillingRefund, updateBillingRefund } from '@/lib/actions/billing-operations';
+import { ReceiptImagePreview } from '@/components/ReceiptImagePreview';
+import { PaymentRequestDetails } from '@/components/PaymentRequestDetails';
+import { PaymentRequestFilterList } from '@/components/PaymentRequestFilterList';
+import { formatMoney } from '@/lib/payments/pricing';
+import { saveBillingSettings, grantBillingEntitlement, reviewManualPayment, requestBillingRefund, updateBillingRefund, saveBillingPlan, saveManualApprovalThreshold } from '@/lib/actions/billing-operations';
 
 type Settings = { amountMinor: number; currency: string; bankInstructions: string | null; cashInstructions: string | null };
-type Order = { id: string; organisationName: string; orderStatus: string; provider: string | null; paymentStatus: string | null; entitlementStatus: string | null };
+type Order = {
+  id: string; organisationName: string; orderStatus: string; provider: string | null;
+  paymentStatus: string | null; entitlementStatus: string | null; amountMinor: number;
+  paymentAmountMinor: number | null; currency: string; reference: string | null; receiptId: string | null;
+  extractedReference: string | null; extractedAmount: string | null; extractedAmountLabel: string | null;
+  extractedAmountRaw: string | null; extractedAmountEvidence: string | null; extractionStatus: string | null;
+  referenceSource: string | null; amountSource: string | null; submittedByName: string | null;
+  submittedByEmail: string | null; receiptUploadedAt: Date | null; submittedAt: Date | null; receiptOcrText: string | null; reviewerNames: string[]; approvalCount: number;
+  isNewForAdmin: boolean;
+  firstViewedAt: Date | null;
+  reviewHistory: { actor: string; eventType: string; verifiedAmountMinor: number | null; note: string; createdAt: string }[];
+};
 type Refund = { orderId: string; reference: string; status: string; reason: string };
+type Plan = { id: string; name: string; description: string | null; amountMinor: number; currency: string; status: string; sortOrder: number };
 
-export function PlatformBillingControls({ settings, organisations, orders, refunds }: {
-  settings: Settings | null; organisations: { id: string; name: string }[]; orders: Order[]; refunds: Refund[];
+export function PlatformBillingControls({ settings, organisations, orders, refunds, plans, thresholdMinor }: {
+  settings: Settings | null; organisations: { id: string; name: string }[]; orders: Order[]; refunds: Refund[]; plans: Plan[]; thresholdMinor: number;
 }) {
   return <>
+    <section className="card space-y-3">
+      <h2 className="text-lg font-bold">Billing plans</h2>
+      <p className="hint">Each active plan grants one real-election entitlement. Changes affect new orders only.</p>
+      {plans.map(plan => <details key={plan.id} className="rounded-lg border border-slate-200 p-3">
+        <summary className="cursor-pointer text-sm font-semibold">{plan.name} · {formatMoney(plan.amountMinor, plan.currency)} · {plan.status}</summary>
+        <ActionForm action={saveBillingPlan} className="mt-3 grid gap-3 sm:grid-cols-2" submitLabel="Save plan">
+          <input type="hidden" name="planId" value={plan.id} />
+          <label className="label">Name<input className="input" name="name" required minLength={2} maxLength={100} defaultValue={plan.name} /></label>
+          <label className="label">Price in minor units<input className="input" name="amountMinor" type="number" min="1" max="2147483647" required defaultValue={plan.amountMinor} /></label>
+          <label className="label">Currency<input className="input" name="currency" maxLength={3} required defaultValue={plan.currency} /></label>
+          <label className="label">Display order<input className="input" name="sortOrder" type="number" min="0" max="10000" defaultValue={plan.sortOrder} /></label>
+          <label className="label sm:col-span-2">Description<textarea className="input" name="description" maxLength={500} defaultValue={plan.description ?? ''} /></label>
+          <label className="label">Status<select className="input" name="status" defaultValue={plan.status}><option value="draft">Draft</option><option value="active">Active</option><option value="archived">Archived</option></select></label>
+        </ActionForm>
+      </details>)}
+      <ActionForm action={saveBillingPlan} className="grid gap-3 rounded-lg border border-dashed border-slate-300 p-3 sm:grid-cols-2" submitLabel="Create plan">
+        <label className="label">Name<input className="input" name="name" required minLength={2} maxLength={100} /></label>
+        <label className="label">Price in minor units<input className="input" name="amountMinor" type="number" min="1" max="2147483647" required /></label>
+        <label className="label">Currency<input className="input" name="currency" maxLength={3} required defaultValue="NGN" /></label>
+        <label className="label">Display order<input className="input" name="sortOrder" type="number" min="0" max="10000" defaultValue="0" /></label>
+        <label className="label sm:col-span-2">Description<textarea className="input" name="description" maxLength={500} /></label>
+        <label className="label">Status<select className="input" name="status" defaultValue="draft"><option value="draft">Draft</option><option value="active">Active</option><option value="archived">Archived</option></select></label>
+      </ActionForm>
+    </section>
+    <section className="card space-y-3">
+      <h2 className="text-lg font-bold">High-value payment threshold</h2>
+      <p className="hint">Payments above this amount require two distinct Super Admin reviewers. Amount is in minor units (kobo for NGN); zero requires two reviewers for every payment.</p>
+      <ActionForm action={saveManualApprovalThreshold} className="flex flex-wrap items-end gap-3" submitLabel="Save threshold">
+        <label className="label">Threshold in minor units<input className="input" name="thresholdMinor" type="number" min="0" max="2147483647" required defaultValue={thresholdMinor} /></label>
+      </ActionForm>
+    </section>
     <section className="card space-y-3">
       <h2 className="text-lg font-bold">Platform billing settings</h2>
       <p className="hint">Price changes apply to new orders. Leave payment instructions blank to hide that manual method.</p>
@@ -32,15 +79,63 @@ export function PlatformBillingControls({ settings, organisations, orders, refun
     <section className="card space-y-3">
       <h2 className="text-lg font-bold">Payment review and refunds</h2>
       <p className="hint">Confirm manual payments only after checking receipt of funds. Full refunds are available for unused purchased entitlements.</p>
-      {orders.filter(o => o.paymentStatus === 'awaiting_verification' || o.orderStatus === 'paid').map(o => {
+      {(() => {
+        const visibleOrders = orders.filter(o => o.paymentStatus === 'awaiting_verification' || o.paymentStatus === 'rejected' || o.orderStatus === 'paid');
+        const counts = {
+          all: visibleOrders.length,
+          new: visibleOrders.filter(o => o.paymentStatus === 'awaiting_verification' && o.isNewForAdmin).length,
+          pending: visibleOrders.filter(o => o.paymentStatus === 'awaiting_verification' && !o.isNewForAdmin).length,
+          approved: visibleOrders.filter(o => o.orderStatus === 'paid').length,
+          rejected: visibleOrders.filter(o => o.paymentStatus === 'rejected' || o.orderStatus === 'failed').length,
+        };
+        return <PaymentRequestFilterList counts={counts}>
+          {visibleOrders.map(o => {
         const refund = refunds.find(r => r.orderId === o.id && r.status !== 'failed');
-        return <details key={o.id} className="rounded-lg border border-slate-200 p-3">
-          <summary className="cursor-pointer text-sm font-semibold">{o.organisationName} · {o.id}</summary>
-          {o.paymentStatus === 'awaiting_verification' ? <div className="mt-3 grid gap-3 sm:grid-cols-2">{(['approve','reject'] as const).map(decision =>
-            <ActionForm key={decision} action={reviewManualPayment} className="space-y-2" submitLabel={decision === 'approve' ? 'Confirm payment' : 'Reject payment'} confirm={'Confirm this review decision?'}>
-              <input type="hidden" name="orderId" value={o.id} /><input type="hidden" name="decision" value={decision} />
-              <label className="label">Review reason<input className="input" name="reason" required minLength={5} maxLength={500} /></label>
-            </ActionForm>)}</div> : refund ?
+        const isIncoming = o.paymentStatus === 'awaiting_verification';
+        const isNew = isIncoming && o.isNewForAdmin;
+        const statusLabel = isIncoming ? (isNew ? 'NEW' : 'PENDING') : o.orderStatus === 'paid' ? 'APPROVED' : 'REJECTED';
+        const statusKey = isIncoming ? (isNew ? 'new' : 'pending') : o.orderStatus === 'paid' ? 'approved' : 'rejected';
+        return <div key={o.id} data-payment-status={statusKey}>
+          <PaymentRequestDetails orderId={o.id} isNew={isNew}>
+          <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 text-sm font-semibold">
+            <span>{o.organisationName} · {o.id}</span>
+            <span className={isNew ? 'rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-800' : 'rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700'}>{statusLabel}</span>
+          </summary>
+          {o.paymentStatus === 'awaiting_verification' ? <>
+            <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+              <p><strong>Order price:</strong> {formatMoney(o.amountMinor, o.currency)}</p>
+              <p><strong>Submitted amount:</strong> {o.paymentAmountMinor == null ? 'Not recorded' : formatMoney(o.paymentAmountMinor, o.currency)}</p>
+              <p><strong>Submitted by:</strong> {o.submittedByName ?? 'Unknown'}{o.submittedByEmail ? ` · ${o.submittedByEmail}` : ''}</p>
+              <p><strong>Receipt uploaded:</strong> {o.receiptUploadedAt ? o.receiptUploadedAt.toLocaleString('en-NG', { timeZone: 'Africa/Lagos' }) : 'Not recorded'}</p>
+              <p><strong>Payment submitted:</strong> {o.submittedAt ? o.submittedAt.toLocaleString('en-NG', { timeZone: 'Africa/Lagos' }) : 'Not recorded'}</p>
+              {o.firstViewedAt && <p><strong>First viewed by you:</strong> {o.firstViewedAt.toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}</p>}
+              <p><strong>Reference:</strong> <code>{o.reference ?? '—'}</code> ({o.referenceSource ?? 'user-confirmed'})</p>
+              <p><strong>OCR reference:</strong> <code>{o.extractedReference ?? 'Not extracted'}</code></p>
+              <p><strong>OCR amount:</strong> {o.extractedAmount ? `${o.currency} ${o.extractedAmount}` : 'Not extracted'}{o.extractedAmountLabel ? ` · label: ${o.extractedAmountLabel}` : ''}</p>
+              <p><strong>Amount source:</strong> {o.amountSource ?? 'Not recorded'} · extraction: {o.extractionStatus ?? 'unknown'}</p>
+              <p><strong>Review approvals:</strong> {o.approvalCount} {o.approvalCount === 1 ? 'reviewer' : 'reviewers'}{o.reviewerNames.length ? ` · ${o.reviewerNames.join(', ')}` : ''}</p>
+            </div>
+            {o.extractedAmountEvidence && <p className="mt-2 rounded bg-slate-50 p-2 text-xs text-slate-700"><strong>OCR evidence:</strong> {o.extractedAmountEvidence}</p>}
+            {o.receiptOcrText && <details className="mt-2 rounded border border-slate-200 p-2"><summary className="cursor-pointer text-xs font-semibold">View full OCR text returned by Google Vision</summary><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs text-slate-700">{o.receiptOcrText.slice(0, 12000)}</pre></details>}
+            {o.reviewHistory.length > 0 && <div className="mt-3 space-y-2 text-xs">
+              <strong>Review history</strong>
+              <ul className="space-y-1">{o.reviewHistory.map((event, index) => <li key={index} className="rounded bg-slate-50 p-2">
+                <strong>{event.eventType.replaceAll('_', ' ')}</strong> · {event.actor} · {new Date(event.createdAt).toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}
+                {event.verifiedAmountMinor != null && <> · verified {formatMoney(event.verifiedAmountMinor, o.currency)}</>}
+                <p>{event.note}</p>
+              </li>)}</ul>
+            </div>}
+            {o.receiptId && <div className="mt-3 space-y-2">
+              <ReceiptImagePreview receiptUrl={`/api/billing/receipts/${o.receiptId}`} />
+              <a className="text-blue-700 underline" href={`/api/billing/receipts/${o.receiptId}?download=1`} target="_blank" rel="noreferrer">Download original receipt</a>
+            </div>}
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">{(['approve','reject'] as const).map(decision =>
+              <ActionForm key={decision} action={reviewManualPayment} className="space-y-2" submitLabel={decision === 'approve' ? 'Record approval' : 'Reject payment'} confirm={'Confirm this review decision?'}>
+                <input type="hidden" name="orderId" value={o.id} /><input type="hidden" name="decision" value={decision} />
+                {decision === 'approve' && <label className="label">Independently verified amount ({o.currency}, major units)<input className="input" name="verifiedAmount" type="text" inputMode="decimal" required placeholder="e.g. 20,000.00" /></label>}
+                <label className="label">Review reason<input className="input" name="reason" required minLength={5} maxLength={500} /></label>
+              </ActionForm>)}</div>
+          </> : refund ?
             <ActionForm action={updateBillingRefund} className="mt-3 space-y-2" submitLabel={o.provider === 'paystack' ? 'Refresh refund status' : 'Record refund completion'} confirm={o.provider === 'paystack' ? undefined : 'Have the funds been returned to the customer?'}>
               <input type="hidden" name="orderId" value={o.id} /><p className="text-sm">Refund {refund.status} · {refund.reference}</p>
               {o.provider !== 'paystack' && <label className="label">External refund receipt<input className="input" name="receipt" required minLength={5} maxLength={100} /></label>}
@@ -50,8 +145,11 @@ export function PlatformBillingControls({ settings, organisations, orders, refun
               <input type="hidden" name="orderId" value={o.id} />
               <label className="label">Refund reason<input className="input" name="reason" required minLength={5} maxLength={500} /></label>
             </ActionForm>}
-        </details>;
-      })}
+          </PaymentRequestDetails>
+        </div>;
+          })}
+        </PaymentRequestFilterList>;
+      })()}
     </section>
   </>;
 }

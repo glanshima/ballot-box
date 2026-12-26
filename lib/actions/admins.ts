@@ -8,7 +8,7 @@ import { AppError, getStr, run, type ActionState } from '@/lib/action-utils';
 import { isLastActiveSuperAdmin } from '@/lib/admin-guards';
 import { logAudit } from '@/lib/audit';
 import { hasOrganisationPermission, requireAdminAction, requireOrganisationAction, requireSuperAction } from '@/lib/authz';
-import { getDb } from '@/lib/db/client';
+import { getDb, rowsOf } from '@/lib/db/client';
 import { isUuid } from '@/lib/db/queries';
 import { adminOrganisationAssignments, admins, organisations } from '@/lib/db/schema';
 import { appUrl } from '@/lib/env';
@@ -62,18 +62,27 @@ export async function createAdmin(_p: ActionState, fd: FormData) {
       website: organisations.brandingWebsite, status: organisations.status,
     }).from(organisations).where(eq(organisations.id, organisationId)).limit(1);
     if (!organisation || organisation.status !== 'active') throw new AppError('Choose an active organisation for this System Admin.');
-    const created = await db.transaction(async (tx) => {
-      const [account] = await tx.insert(admins).values({
-        name: v.name, email: v.email, role: 'system_admin', accountStatus: 'invitation_pending',
-        isActive: true, passwordHash: await bcrypt.hash(generateToken(), 12),
-      }).onConflictDoNothing().returning({ id: admins.id });
-      if (!account) throw new AppError('An admin with that email already exists.');
-      await tx.insert(adminOrganisationAssignments).values({
-        adminId: account.id, organisationId, assignedBy: user.id, status: 'active',
-      });
-      return account;
-    });
-    const adminId = created.id;
+    // Neon HTTP does not support interactive db.transaction(). Use one atomic CTE
+    // so the account and organisation assignment either both commit or neither does.
+    const adminId = crypto.randomUUID();
+    const passwordHash = await bcrypt.hash(generateToken(), 12);
+    const result = await db.execute(sql`
+      WITH inserted_admin AS (
+        INSERT INTO admins (id, name, email, password_hash, role, account_status, is_active)
+        VALUES (${adminId}::uuid, ${v.name}, ${v.email}, ${passwordHash}, 'system_admin', 'invitation_pending', true)
+        ON CONFLICT (email) DO NOTHING
+        RETURNING id
+      ),
+      inserted_assignment AS (
+        INSERT INTO admin_organisation_assignments (admin_id, organisation_id, assigned_by, status)
+        SELECT id, ${organisationId}::uuid, ${user.id}::uuid, 'active'
+        FROM inserted_admin
+        RETURNING admin_id
+      )
+      SELECT admin_id AS id FROM inserted_assignment
+    `);
+    const [created] = rowsOf<{ id: string }>(result);
+    if (!created) throw new AppError('An admin with that email already exists.');
     const raw = await issuePasswordToken(adminId, 'invite');
     const link = resetLink(raw);
     let emailSent = false;
@@ -102,19 +111,27 @@ export async function createElectionAccount(organisationId: string, role: 'elect
     const user = await requireOrganisationAction(organisationId, role === 'election_manager' ? 'organisation.accounts.create_em' : 'organisation.accounts.create_aem');
     const v = adminCreateSchema.parse({ name: getStr(fd, 'name'), email: getStr(fd, 'email') });
     const db = getDb();
-    const created = await db.transaction(async (tx) => {
-      const [account] = await tx.insert(admins).values({
-        name: v.name,
-        email: v.email,
-        role,
-        accountStatus: 'invitation_pending',
-        isActive: true,
-        passwordHash: await bcrypt.hash(generateToken(), 12),
-      }).onConflictDoNothing().returning({ id: admins.id });
-      if (!account) throw new AppError('An account with that email already exists.');
-      await tx.insert(adminOrganisationAssignments).values({ adminId: account.id, organisationId, assignedBy: user.id, status: 'active' });
-      return account;
-    });
+    // Keep this atomic on Neon HTTP: an unsupported interactive transaction
+    // would fail before either statement can run.
+    const adminId = crypto.randomUUID();
+    const passwordHash = await bcrypt.hash(generateToken(), 12);
+    const result = await db.execute(sql`
+      WITH inserted_admin AS (
+        INSERT INTO admins (id, name, email, password_hash, role, account_status, is_active)
+        VALUES (${adminId}::uuid, ${v.name}, ${v.email}, ${passwordHash}, ${role}, 'invitation_pending', true)
+        ON CONFLICT (email) DO NOTHING
+        RETURNING id
+      ),
+      inserted_assignment AS (
+        INSERT INTO admin_organisation_assignments (admin_id, organisation_id, assigned_by, status)
+        SELECT id, ${organisationId}::uuid, ${user.id}::uuid, 'active'
+        FROM inserted_admin
+        RETURNING admin_id
+      )
+      SELECT admin_id AS id FROM inserted_assignment
+    `);
+    const [created] = rowsOf<{ id: string }>(result);
+    if (!created) throw new AppError('An account with that email already exists.');
     const [organisation] = await db.select({
       name: organisations.name,
       email: organisations.contactEmail,

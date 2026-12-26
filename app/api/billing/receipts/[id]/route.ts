@@ -7,7 +7,7 @@ import { billingReceipts } from '@/lib/db/schema';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const user = await getAdminUser();
   if (!user || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
@@ -27,7 +27,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   return new NextResponse(new Uint8Array(Buffer.from(receipt.contentBase64, 'base64')), {
     headers: {
       'Content-Type': receipt.contentType,
-      'Content-Disposition': `attachment; filename="receipt.${extension}"`,
+      'Content-Disposition': `${new URL(request.url).searchParams.get('download') === '1' ? 'attachment' : 'inline'}; filename="receipt.${extension}"`,
       'Cache-Control': 'private, no-store',
     },
   });

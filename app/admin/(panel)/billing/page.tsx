@@ -3,11 +3,11 @@ import { redirect } from 'next/navigation';
 import { BillingCheckoutForm } from '@/components/BillingCheckoutForm';
 import { requireAdminPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
-import { auditLog, electionEntitlements, electionOrders, organisations, paymentTransactions } from '@/lib/db/schema';
+import { admins, auditLog, billingPlans, electionEntitlements, electionOrders, organisations, paymentTransactions } from '@/lib/db/schema';
 import { startElectionEntitlementCheckout } from '@/lib/actions/billing';
 import { billingOrganisationsForSystemAdmin } from '@/lib/payments/queries';
 import { billingSurfaceForRole } from '@/lib/payments/access';
-import { getBillingSettings } from '@/lib/payments/settings';
+import { getActiveBillingPlans, getBillingSettings, getManualApprovalThresholdMinor } from '@/lib/payments/settings';
 import { billingRefunds, billingReceipts } from '@/lib/db/schema';
 import { ManualBillingForm } from '@/components/ManualBillingForm';
 import { PlatformBillingControls } from '@/components/PlatformBillingControls';
@@ -18,7 +18,7 @@ export const metadata = { title: 'Billing' };
 export default async function BillingPage() {
   const user = await requireAdminPage();
   const surface = billingSurfaceForRole(user.role);
-  if (surface === 'platform') return <PlatformBilling />;
+  if (surface === 'platform') return <PlatformBilling adminId={user.id} />;
   if (surface === 'denied') redirect('/admin');
 
   const db = getDb();
@@ -26,11 +26,11 @@ export default async function BillingPage() {
   const orgIds = orgs.map((org) => org.id);
   const [orders, credits] = orgIds.length ? await Promise.all([
     db.select({ id: electionOrders.id, organisationId: electionOrders.organisationId, amountMinor: electionOrders.amountMinor, currency: electionOrders.currency, paymentMethod: electionOrders.paymentMethod, status: electionOrders.status, createdAt: electionOrders.createdAt, reference: paymentTransactions.providerReference, paymentStatus: paymentTransactions.status })
-      .from(electionOrders).leftJoin(paymentTransactions, eq(paymentTransactions.orderId, electionOrders.id)).where(inArray(electionOrders.organisationId, orgIds)).orderBy(desc(electionOrders.createdAt)),
+      .from(electionOrders).leftJoin(paymentTransactions, eq(paymentTransactions.orderId, electionOrders.id)).where(inArray(electionOrders.organisationId, orgIds)).orderBy(desc(paymentTransactions.createdAt), desc(electionOrders.createdAt)),
     db.select({ organisationId: electionEntitlements.organisationId, status: electionEntitlements.status, count: sql<number>`count(*)::int` }).from(electionEntitlements)
       .where(inArray(electionEntitlements.organisationId, orgIds)).groupBy(electionEntitlements.organisationId, electionEntitlements.status),
   ]) : [[], []];
-  const price = await getBillingSettings();
+  const [price, plans] = await Promise.all([getBillingSettings(), getActiveBillingPlans()]);
 
   return <div className="space-y-6">
     <header><h1 className="text-2xl font-bold tracking-tight text-slate-900">Organisation Billing</h1><p className="mt-1 text-sm text-slate-600">Purchase and track election entitlements for your assigned organisation{orgs.length === 1 ? '' : 's'}.</p></header>
@@ -49,8 +49,8 @@ export default async function BillingPage() {
           <div className="rounded-lg bg-indigo-50 p-3"><dt className="text-indigo-800">In use</dt><dd className="mt-1 text-xl font-bold text-indigo-950">{reserved}</dd></div>
           <div className="rounded-lg bg-slate-100 p-3"><dt className="text-slate-600">Used</dt><dd className="mt-1 text-xl font-bold text-slate-900">{consumed}</dd></div>
         </dl>
-        <BillingCheckoutForm action={startElectionEntitlementCheckout} organisationId={org.id} email={user.email} disabled={!price} />
-        <ManualBillingForm organisationId={org.id} bank={price?.bankInstructions ?? null} cash={price?.cashInstructions ?? null} />
+        <BillingCheckoutForm action={startElectionEntitlementCheckout} organisationId={org.id} email={user.email} plans={plans.map((plan) => ({ id: plan.id, name: plan.name, amountMinor: plan.amountMinor, currency: plan.currency }))} disabled={plans.length === 0} />
+        <ManualBillingForm organisationId={org.id} bank={price?.bankInstructions ?? null} cash={price?.cashInstructions ?? null} plans={plans.map((plan) => ({ id: plan.id, name: plan.name, amountMinor: plan.amountMinor, currency: plan.currency }))} />
         <div className="mt-6 border-t border-slate-100 pt-4">
           <h3 className="text-sm font-semibold text-slate-800">Order and payment history</h3>
           {orgOrders.length === 0 ? <p className="hint mt-2">No orders yet.</p> : <ul className="mt-2 divide-y divide-slate-100">
@@ -65,12 +65,47 @@ export default async function BillingPage() {
   </div>;
 }
 
-async function PlatformBilling() {
+async function PlatformBilling({ adminId }: { adminId: string }) {
   const db = getDb();
   const [orgs, orders, orderCounts, entitlementCounts, credits, audit] = await Promise.all([
     db.select({ id: organisations.id, name: organisations.name, status: organisations.status }).from(organisations).orderBy(asc(organisations.name)),
-    db.select({ id: electionOrders.id, organisationId: electionOrders.organisationId, organisationName: organisations.name, amountMinor: electionOrders.amountMinor, currency: electionOrders.currency, paymentMethod: electionOrders.paymentMethod, orderStatus: electionOrders.status, createdAt: electionOrders.createdAt, reference: paymentTransactions.providerReference, provider: paymentTransactions.provider, paymentStatus: paymentTransactions.status, entitlementStatus: electionEntitlements.status, receiptId: billingReceipts.id, verifiedAt: paymentTransactions.verifiedAt })
-      .from(electionOrders).innerJoin(organisations, eq(electionOrders.organisationId, organisations.id)).leftJoin(paymentTransactions, eq(paymentTransactions.orderId, electionOrders.id)).leftJoin(electionEntitlements, eq(electionEntitlements.orderId, electionOrders.id)).leftJoin(billingReceipts, eq(billingReceipts.orderId, electionOrders.id)).orderBy(desc(electionOrders.createdAt)),
+    db.select({
+      id: electionOrders.id, organisationId: electionOrders.organisationId, organisationName: organisations.name,
+      amountMinor: electionOrders.amountMinor, currency: electionOrders.currency, paymentMethod: electionOrders.paymentMethod,
+      orderStatus: electionOrders.status, createdAt: electionOrders.createdAt, reference: paymentTransactions.providerReference,
+      paymentAmountMinor: paymentTransactions.amountMinor, provider: paymentTransactions.provider,
+      paymentStatus: paymentTransactions.status, entitlementStatus: electionEntitlements.status,
+      receiptId: billingReceipts.id, extractedReference: billingReceipts.extractedReference,
+      extractedAmount: billingReceipts.extractedAmount, extractedAmountLabel: billingReceipts.extractedAmountLabel,
+      extractedAmountRaw: billingReceipts.extractedAmountRaw, extractedAmountEvidence: billingReceipts.extractedAmountEvidence,
+      extractionStatus: billingReceipts.extractionStatus, referenceSource: billingReceipts.referenceSource,
+      amountSource: billingReceipts.amountSource, receiptUploadedAt: billingReceipts.createdAt, receiptOcrText: billingReceipts.ocrText,
+      submittedAt: paymentTransactions.createdAt, submittedByName: admins.name, submittedByEmail: admins.email,
+      firstViewedAt: sql<Date | null>`(SELECT v.first_viewed_at FROM billing_manual_payment_views v
+        WHERE v.payment_id = payment_transactions.id AND v.admin_id = ${adminId}::uuid LIMIT 1)`,
+      isNewForAdmin: sql<boolean>`payment_transactions.status = 'awaiting_verification' AND NOT EXISTS (
+        SELECT 1 FROM billing_manual_payment_views v
+        WHERE v.payment_id = payment_transactions.id AND v.admin_id = ${adminId}::uuid
+      )`,
+      approvalCount: sql<number>`(SELECT count(*)::int FROM billing_manual_payment_approvals a WHERE a.payment_id = payment_transactions.id)`,
+      reviewerNames: sql<string[]>`ARRAY(SELECT a.name FROM billing_manual_payment_approvals m JOIN admins a ON a.id = m.reviewer_admin_id WHERE m.payment_id = payment_transactions.id ORDER BY m.created_at)`,
+      reviewHistory: sql<Array<{ actor: string; eventType: string; verifiedAmountMinor: number | null; note: string; createdAt: string }>>`COALESCE((
+        SELECT jsonb_agg(jsonb_build_object(
+          'actor', COALESCE(a.name, 'Unknown reviewer'), 'eventType', e.event_type,
+          'verifiedAmountMinor', e.verified_amount_minor, 'note', e.note, 'createdAt', e.created_at::text
+        ) ORDER BY e.created_at)
+        FROM billing_manual_payment_review_events e
+        LEFT JOIN admins a ON a.id = e.actor_admin_id
+        WHERE e.payment_id = payment_transactions.id
+      ), '[]'::jsonb)`,
+      verifiedAt: paymentTransactions.verifiedAt,
+    })
+      .from(electionOrders).innerJoin(organisations, eq(electionOrders.organisationId, organisations.id))
+      .leftJoin(paymentTransactions, eq(paymentTransactions.orderId, electionOrders.id))
+      .leftJoin(electionEntitlements, eq(electionEntitlements.orderId, electionOrders.id))
+      .leftJoin(billingReceipts, eq(billingReceipts.orderId, electionOrders.id))
+      .leftJoin(admins, eq(paymentTransactions.submittedByAdminId, admins.id))
+      .orderBy(desc(electionOrders.createdAt)),
     db.select({ status: electionOrders.status, count: sql<number>`count(*)::int` }).from(electionOrders).groupBy(electionOrders.status),
     db.select({ organisationId: electionEntitlements.organisationId, source: electionEntitlements.source, status: electionEntitlements.status, count: sql<number>`count(*)::int` }).from(electionEntitlements).groupBy(electionEntitlements.organisationId, electionEntitlements.source, electionEntitlements.status),
     db.select({ id: electionEntitlements.id, organisationId: electionEntitlements.organisationId, source: electionEntitlements.source, status: electionEntitlements.status, issuedAt: electionEntitlements.issuedAt, orderId: electionEntitlements.orderId, organisationName: organisations.name })
@@ -79,7 +114,7 @@ async function PlatformBilling() {
       .from(auditLog).where(sql`${auditLog.action} LIKE 'billing.%'`).orderBy(desc(auditLog.createdAt)).limit(100),
   ]);
   const countEntitlements = (status: string) => entitlementCounts.reduce((sum, row) => sum + (row.status === status ? row.count : 0), 0);
-  const [settings, refunds] = await Promise.all([getBillingSettings(), db.select().from(billingRefunds)]);
+  const [settings, refunds, plans, thresholdMinor] = await Promise.all([getBillingSettings(), db.select().from(billingRefunds), getDb().select().from(billingPlans).orderBy(asc(billingPlans.sortOrder), asc(billingPlans.name)), getManualApprovalThresholdMinor()]);
   const available = countEntitlements('available');
   const reserved = countEntitlements('reserved');
   const consumed = countEntitlements('consumed');
@@ -130,7 +165,7 @@ async function PlatformBilling() {
 
     </section>
 
-    <PlatformBillingControls settings={settings} organisations={orgs} orders={orders} refunds={refunds} />
+    <PlatformBillingControls settings={settings} organisations={orgs} orders={orders} refunds={refunds} plans={plans} thresholdMinor={thresholdMinor} />
 
     <section className="card">
       <h2 className="text-lg font-bold text-slate-900">Recent billing audit history</h2>

@@ -452,11 +452,36 @@ export const auditLog = pgTable('audit_log', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
+
+/** Named platform prices; each plan still grants exactly one real-election entitlement. */
+export const billingPlans = pgTable('billing_plans', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: text('name').notNull(),
+  description: text('description'),
+  amountMinor: integer('amount_minor').notNull(),
+  currency: text('currency').notNull(),
+  status: text('status', { enum: ['draft', 'active', 'archived'] }).notNull().default('draft'),
+  sortOrder: integer('sort_order').notNull().default(0),
+  createdByAdminId: uuid('created_by_admin_id').references(() => admins.id, { onDelete: 'set null' }),
+  updatedByAdminId: uuid('updated_by_admin_id').references(() => admins.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  check('billing_plans_name_check', sql`length(trim(${t.name})) BETWEEN 2 AND 100`),
+  check('billing_plans_amount_check', sql`${t.amountMinor} > 0`),
+  check('billing_plans_currency_check', sql`${t.currency} ~ '^[A-Z]{3}$'`),
+  check('billing_plans_status_check', sql`${t.status} IN ('draft', 'active', 'archived')`),
+  index('billing_plans_status_sort_idx').on(t.status, t.sortOrder, t.createdAt),
+]);
+
 /** One immutable purchase request for one real-election entitlement. */
 export const electionOrders = pgTable('election_orders', {
   id: uuid('id').primaryKey().defaultRandom(),
   organisationId: uuid('organisation_id').notNull().references(() => organisations.id, { onDelete: 'restrict' }),
   productDescription: text('product_description').notNull().default('One real-election entitlement'),
+  planId: uuid('plan_id').references(() => billingPlans.id, { onDelete: 'set null' }),
+  planNameSnapshot: text('plan_name_snapshot'),
+  planDescriptionSnapshot: text('plan_description_snapshot'),
   amountMinor: integer('amount_minor').notNull(),
   currency: text('currency').notNull(),
   paymentMethod: text('payment_method', { enum: ['paystack', 'bank_transfer', 'cash'] }).notNull(),
@@ -976,12 +1001,63 @@ export type OutboxRow = typeof messageOutbox.$inferSelect;
 export type VoteClaimOtp = typeof voteClaimOtps.$inferSelect;
 
 /** Private receipt images submitted for manual billing review. */
+
+/** Independent reviewer decisions for manual payments; one reviewer may approve only once per payment. */
+export const billingManualPaymentApprovals = pgTable('billing_manual_payment_approvals', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  paymentId: uuid('payment_id').notNull().references(() => paymentTransactions.id, { onDelete: 'restrict' }),
+  reviewerAdminId: uuid('reviewer_admin_id').notNull().references(() => admins.id, { onDelete: 'restrict' }),
+  verifiedAmountMinor: integer('verified_amount_minor').notNull(),
+  note: text('note').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  unique('billing_manual_payment_approvals_reviewer_uq').on(t.paymentId, t.reviewerAdminId),
+  index('billing_manual_payment_approvals_payment_idx').on(t.paymentId, t.createdAt),
+  check('billing_manual_payment_approvals_amount_check', sql`${t.verifiedAmountMinor} > 0`),
+]);
+
+/** Per-Super-Admin first-view record for incoming manual payment requests. */
+export const billingManualPaymentViews = pgTable('billing_manual_payment_views', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  paymentId: uuid('payment_id').notNull().references(() => paymentTransactions.id, { onDelete: 'restrict' }),
+  adminId: uuid('admin_id').notNull().references(() => admins.id, { onDelete: 'restrict' }),
+  firstViewedAt: timestamp('first_viewed_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  unique('billing_manual_payment_views_payment_admin_uq').on(t.paymentId, t.adminId),
+  index('billing_manual_payment_views_payment_idx').on(t.paymentId, t.firstViewedAt),
+]);
+
+/** Append-only evidence of mismatch, approval and rejection review actions. */
+export const billingManualPaymentReviewEvents = pgTable('billing_manual_payment_review_events', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  paymentId: uuid('payment_id').notNull().references(() => paymentTransactions.id, { onDelete: 'restrict' }),
+  actorAdminId: uuid('actor_admin_id').references(() => admins.id, { onDelete: 'set null' }),
+  eventType: text('event_type').notNull(),
+  expectedAmountMinor: integer('expected_amount_minor').notNull(),
+  submittedAmountMinor: integer('submitted_amount_minor').notNull(),
+  verifiedAmountMinor: integer('verified_amount_minor'),
+  note: text('note').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index('billing_manual_payment_review_events_payment_idx').on(t.paymentId, t.createdAt),
+  check('billing_manual_payment_review_events_type_check', sql`${t.eventType} IN ('amount_mismatch','approval_recorded','rejected')`),
+]);
+
 export const billingReceipts = pgTable('billing_receipts', {
   id: uuid('id').primaryKey().defaultRandom(),
   organisationId: uuid('organisation_id').notNull().references(() => organisations.id, { onDelete: 'restrict' }),
   uploadedByAdminId: uuid('uploaded_by_admin_id').notNull().references(() => admins.id, { onDelete: 'restrict' }),
   orderId: uuid('order_id').references(() => electionOrders.id, { onDelete: 'restrict' }),
   reference: text('reference').notNull(),
+  extractedReference: text('extracted_reference'),
+  extractedAmount: text('extracted_amount'),
+  extractedAmountLabel: text('extracted_amount_label'),
+  extractedAmountRaw: text('extracted_amount_raw'),
+  extractedAmountEvidence: text('extracted_amount_evidence'),
+  ocrText: text('ocr_text'),
+  extractionStatus: text('extraction_status').notNull().default('pending'),
+  referenceSource: text('reference_source'),
+  amountSource: text('amount_source'),
   contentType: text('content_type').notNull(),
   contentBase64: text('content_base64').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
