@@ -110,12 +110,14 @@ export async function createPlatformStaff(_p: ActionState, fd: FormData) {
   return run(async () => {
     const actor = await requireSuperAction();
     const v = adminCreateSchema.parse({ name: getStr(fd, 'name'), email: getStr(fd, 'email') });
-    const roleKey = (getStr(fd, 'roleKey') ?? '').trim();
-    const [role] = await getDb().select({ id: platformRoles.id, name: platformRoles.name })
-      .from(platformRoles).where(and(eq(platformRoles.roleKey, roleKey), eq(platformRoles.isActive, true))).limit(1);
-    if (!role) throw new AppError('Choose an active platform staff role.');
+    const roleKeys = [...new Set(fd.getAll('roleKeys').filter((value): value is string => typeof value === 'string').map((value) => value.trim()).filter(Boolean))];
+    if (!roleKeys.length || roleKeys.length > 5) throw new AppError('Choose between one and five platform roles.');
+    const roles = await getDb().select({ id: platformRoles.id, roleKey: platformRoles.roleKey, name: platformRoles.name })
+      .from(platformRoles).where(and(inArray(platformRoles.roleKey, roleKeys), eq(platformRoles.isActive, true)));
+    if (roles.length !== roleKeys.length) throw new AppError('One or more selected platform roles are unavailable.');
     const adminId = crypto.randomUUID();
     const passwordHash = await bcrypt.hash(generateToken(), 12);
+    const roleIds = roles.map((role) => role.id);
     const created = rowsOf<{ id: string }>(await getDb().execute(sql`
       WITH inserted_admin AS (
         INSERT INTO admins (id, name, email, password_hash, role, account_status, is_active)
@@ -123,25 +125,27 @@ export async function createPlatformStaff(_p: ActionState, fd: FormData) {
         ON CONFLICT (email) DO NOTHING RETURNING id
       ), assigned AS (
         INSERT INTO platform_admin_role_assignments (admin_id, role_id, assigned_by_admin_id)
-        SELECT id, ${role.id}::uuid, ${actor.id}::uuid FROM inserted_admin
+        SELECT inserted_admin.id, selected.role_id, ${actor.id}::uuid
+        FROM inserted_admin CROSS JOIN unnest(${roleIds}::uuid[]) AS selected(role_id)
         RETURNING admin_id
-      ) SELECT admin_id AS id FROM assigned
+      ) SELECT DISTINCT admin_id AS id FROM assigned
     `));
     if (!created.length) throw new AppError('An account with that email already exists.');
     const raw = await issuePasswordToken(adminId, 'invite');
     const link = resetLink(raw);
+    const roleLabel = roles.map((role) => `Admin - ${role.name}`).join(', ');
     let emailSent = false;
     try {
-      await sendAdminSetupEmail({ to: v.email, name: v.name, roleLabel: `Admin - ${role.name}`, link });
+      await sendAdminSetupEmail({ to: v.email, name: v.name, roleLabel, link });
       emailSent = true;
     } catch {
       // The one-time setup link remains available to the Administrator as a fallback.
     }
-    await logAudit({ actor: actor.email, actorId: actor.id, action: 'platform.staff.invite', targetType: 'admin', targetId: adminId, meta: { roleKey, emailSent } });
+    await logAudit({ actor: actor.email, actorId: actor.id, action: 'platform.staff.invite', targetType: 'admin', targetId: adminId, meta: { roleKeys, emailSent } });
     revalidatePath('/admin/platform-staff');
     return { message: emailSent
-      ? `Admin - ${role.name} invited. A setup link was emailed to ${v.email}; it expires in 30 minutes.`
-      : `Admin - ${role.name} created, but email delivery failed. Copy or share the one-time setup link below; it expires in 30 minutes.`, link };
+      ? `${roleLabel} invited. A setup link was emailed to ${v.email}; it expires in 30 minutes.`
+      : `${roleLabel} created, but email delivery failed. Copy or share the one-time setup link below; it expires in 30 minutes.`, link };
   });
 }
 
@@ -150,30 +154,34 @@ export async function updatePlatformStaffRole(adminId: string, _p: ActionState, 
   return run(async () => {
     const actor = await requireSuperAction();
     if (!isUuid(adminId)) throw new AppError('Platform staff account not found.');
-    const roleKey = (getStr(fd, 'roleKey') ?? '').trim();
-    const [role] = await getDb().select({ id: platformRoles.id, name: platformRoles.name })
-      .from(platformRoles).where(and(eq(platformRoles.roleKey, roleKey), eq(platformRoles.isActive, true))).limit(1);
-    if (!role) throw new AppError('Choose an active platform staff role.');
+    const roleKeys = [...new Set(fd.getAll('roleKeys').filter((value): value is string => typeof value === 'string').map((value) => value.trim()).filter(Boolean))];
+    if (!roleKeys.length || roleKeys.length > 5) throw new AppError('Choose between one and five platform roles.');
+    const roles = await getDb().select({ id: platformRoles.id, roleKey: platformRoles.roleKey, name: platformRoles.name })
+      .from(platformRoles).where(and(inArray(platformRoles.roleKey, roleKeys), eq(platformRoles.isActive, true)));
+    if (roles.length !== roleKeys.length) throw new AppError('One or more selected platform roles are unavailable.');
+    const roleIds = roles.map((role) => role.id);
     const updated = rowsOf<{ id: string }>(await getDb().execute(sql`
       WITH target AS MATERIALIZED (
         SELECT id FROM admins WHERE id = ${adminId}::uuid AND role = 'platform_staff'
+          AND account_status IN ('active','suspended')
         FOR UPDATE
       ), cleared AS (
         DELETE FROM platform_admin_role_assignments WHERE admin_id IN (SELECT id FROM target)
         RETURNING admin_id
       ), assigned AS (
         INSERT INTO platform_admin_role_assignments (admin_id, role_id, assigned_by_admin_id)
-        SELECT id, ${role.id}::uuid, ${actor.id}::uuid FROM target
+        SELECT target.id, selected.role_id, ${actor.id}::uuid
+        FROM target CROSS JOIN unnest(${roleIds}::uuid[]) AS selected(role_id)
         RETURNING admin_id
       ), bumped AS (
         UPDATE admins SET session_version = session_version + 1
         WHERE id IN (SELECT admin_id FROM assigned) RETURNING id
       ) SELECT id FROM bumped
     `));
-    if (!updated.length) throw new AppError('Platform staff account not found or no longer eligible for role changes.');
-    await logAudit({ actor: actor.email, actorId: actor.id, action: 'platform.staff.role_update', targetType: 'admin', targetId: adminId, meta: { roleKey } });
+    if (!updated.length) throw new AppError('Platform staff account not found or invitation has not been redeemed.');
+    await logAudit({ actor: actor.email, actorId: actor.id, action: 'platform.staff.role_update', targetType: 'admin', targetId: adminId, meta: { roleKeys } });
     revalidatePath('/admin/platform-staff');
-    return `Platform role updated to Admin - ${role.name}. The staff member must sign in again.`;
+    return `Platform roles updated: ${roles.map((role) => `Admin - ${role.name}`).join(', ')}. The staff member must sign in again.`;
   });
 }
 
