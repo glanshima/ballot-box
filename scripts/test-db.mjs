@@ -45,12 +45,18 @@ async function api(key, method, path, body) {
 
 const local = readEnvFile(ENV_TEST);
 const apiKey = process.env.NEON_API_KEY || local.NEON_API_KEY;
+const orgId = process.env.NEON_ORG_ID || local.NEON_ORG_ID;
 if (!apiKey) {
   console.error('NEON_API_KEY is missing. Add it to .env.test (git-ignored) or export it in the shell.');
   process.exit(1);
 }
 
-const projects = (await api(apiKey, 'GET', '/projects')).projects ?? [];
+if (!orgId) {
+  console.error('NEON_ORG_ID is missing. Set it to the Neon organization that owns the test project.');
+  process.exit(1);
+}
+
+const projects = (await api(apiKey, 'GET', `/projects?org_id=${encodeURIComponent(orgId)}`)).projects ?? [];
 let projectId = process.env.NEON_PROJECT_ID || local.NEON_PROJECT_ID;
 if (!projectId) {
   const named = projects.filter((p) => /ballot/i.test(p.name));
