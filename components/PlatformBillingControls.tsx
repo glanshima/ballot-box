@@ -138,13 +138,12 @@ export function PlatformBillingControls({ settings, organisations, orders, refun
                 </ActionForm>)}
             </div>}
             {canFinalDecision && o.financeRecommendation && <div className="mt-3 grid gap-3 sm:grid-cols-2">
-              <ActionForm action={decideManualPayment} className="space-y-2" submitLabel="Verify payment and issue entitlement" confirm="This is the final Administrator approval. Confirm the amount and receipt of funds?">
+              {o.financeRecommendation === 'verified' ? <ActionForm action={decideManualPayment} className="space-y-2" submitLabel="Verify payment and issue entitlement" confirm="This is the final Administrator approval. Confirm the amount and receipt of funds?">
                 <input type="hidden" name="orderId" value={o.id} /><input type="hidden" name="decision" value="approve" />
-                <label className="label">Administrator-verified amount ({o.currency}, major units)<input className="input" name="verifiedAmount" type="text" inputMode="decimal" required placeholder="e.g. 20,000.00" disabled={o.financeRecommendation !== 'verified'} /></label>
+                <label className="label">Administrator-verified amount ({o.currency}, major units)<input className="input" name="verifiedAmount" type="text" inputMode="decimal" required placeholder="e.g. 20,000.00" /></label>
                 <label className="label">Final decision note<input className="input" name="reason" required minLength={5} maxLength={500} /></label>
-                <button type="submit" className="btn btn-primary w-full" disabled={o.financeRecommendation !== 'verified'}>Verify payment</button>
-              </ActionForm>
-              <ActionForm action={decideManualPayment} className="space-y-2" submitLabel="Reject payment" confirm="Record the Administrator's final rejection?">
+              </ActionForm> : <p className="hint">Finance recommends rejection. Final verification is unavailable; record the Administrator’s final rejection after reviewing the evidence.</p>}
+              <ActionForm action={decideManualPayment} className="space-y-2" submitLabel="Record final rejection" confirm="Record the Administrator's final rejection?">
                 <input type="hidden" name="orderId" value={o.id} /><input type="hidden" name="decision" value="reject" />
                 <label className="label">Final rejection reason<input className="input" name="reason" required minLength={5} maxLength={500} /></label>
               </ActionForm>
@@ -152,7 +151,7 @@ export function PlatformBillingControls({ settings, organisations, orders, refun
             {!isAdministrator && !canFinanceReview && <p className="hint mt-3">You have read-only billing access. You cannot review or decide this payment.</p>}
             {canFinanceReview && !isAdministrator && o.financeRecommendation && <p className="hint mt-3">Finance recommendation recorded. Awaiting the Administrator's final decision.</p>}
 
-          </> : refund ?
+          </> : isAdministrator && refund ?
             <ActionForm action={updateBillingRefund} className="mt-3 space-y-2" submitLabel={o.provider === 'paystack' ? 'Refresh refund status' : 'Record refund completion'} confirm={o.provider === 'paystack' ? undefined : 'Have the funds been returned to the customer?'}>
               <input type="hidden" name="orderId" value={o.id} /><p className="text-sm">Refund {refund.status} · {refund.reference}</p>
               {o.provider !== 'paystack' && <label className="label">External refund receipt<input className="input" name="receipt" required minLength={5} maxLength={100} /></label>}
