@@ -114,18 +114,11 @@ export function PlatformBillingControls({ settings, organisations, orders, refun
               <p><strong>Legacy approvals:</strong> {o.approvalCount} {o.approvalCount === 1 ? 'record' : 'records'}{o.reviewerNames.length ? ` · ${o.reviewerNames.join(', ')}` : ''}</p>
               {o.financeRecommendation && <p><strong>Latest Finance review{ o.financeReviewRound ? ` · round ${o.financeReviewRound}` : ''}:</strong> {o.financeRecommendation.replaceAll('_', ' ')}{o.financeReviewer ? ` · ${o.financeReviewer}` : ''}{o.financeReviewedAt ? ` · ${o.financeReviewedAt.toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}` : ''}</p>}
               {o.financeNote && <p className="sm:col-span-2"><strong>Finance note:</strong> {o.financeNote}</p>}
-              {o.financeReviewHistory.length > 0 && <div className="sm:col-span-2"><strong>Finance recommendation history</strong><ol className="mt-1 space-y-1">{o.financeReviewHistory.map((review) => <li key={review.round} className="rounded bg-slate-50 p-2 text-xs">Round {review.round} · {review.recommendation.replaceAll('_', ' ')} · {review.reviewer} · {new Date(review.createdAt).toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}<p>{review.note}</p><a className="mt-1 inline-block text-blue-700 underline" href={`/api/billing/receipts/${review.evidenceReceiptId}`} target="_blank" rel="noreferrer">Open evidence for round {review.round}</a></li>)}</ol></div>}
+
             </div>
             {o.extractedAmountEvidence && <p className="mt-2 rounded bg-slate-50 p-2 text-xs text-slate-700"><strong>OCR evidence:</strong> {o.extractedAmountEvidence}</p>}
             {o.receiptOcrText && <details className="mt-2 rounded border border-slate-200 p-2"><summary className="cursor-pointer text-xs font-semibold">View full OCR text returned by Google Vision</summary><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs text-slate-700">{o.receiptOcrText.slice(0, 12000)}</pre></details>}
-            {o.reviewHistory.length > 0 && <div className="mt-3 space-y-2 text-xs">
-              <strong>Review history</strong>
-              <ul className="space-y-1">{o.reviewHistory.map((event, index) => <li key={index} className="rounded bg-slate-50 p-2">
-                <strong>{event.eventType.replaceAll('_', ' ')}</strong> · {event.actor} · {new Date(event.createdAt).toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}
-                {event.verifiedAmountMinor != null && <> · verified {formatMoney(event.verifiedAmountMinor, o.currency)}</>}
-                <p>{event.note}</p>
-              </li>)}</ul>
-            </div>}
+
             {o.receiptId && <div className="mt-3 space-y-2">
               <ReceiptImagePreview receiptUrl={`/api/billing/receipts/${o.receiptId}`} />
               <a className="text-blue-700 underline" href={`/api/billing/receipts/${o.receiptId}?download=1`} target="_blank" rel="noreferrer">Download original receipt</a>
@@ -162,6 +155,14 @@ export function PlatformBillingControls({ settings, organisations, orders, refun
               <input type="hidden" name="orderId" value={o.id} />
               <label className="label">Refund reason<input className="input" name="reason" required minLength={5} maxLength={500} /></label>
             </ActionForm> : null}
+          {(o.submittedAt || o.financeReviewHistory.length > 0 || o.reviewHistory.length > 0 || o.finalDecision) && <section className="mt-3 space-y-2 rounded-lg border border-slate-200 p-3 text-xs">
+            <strong>Payment review audit history</strong>
+            {(o.submittedAt || o.submittedByName || o.submittedByEmail) && <p><strong>Submitted by:</strong> {o.submittedByName ?? 'Unknown'}{o.submittedByEmail ? ` · ${o.submittedByEmail}` : ''}{o.submittedAt ? ` · ${o.submittedAt.toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}` : ''}</p>}
+            {o.financeReviewHistory.length > 0 && <div><strong>Finance recommendations</strong><ol className="mt-1 space-y-1">{o.financeReviewHistory.map((review) => <li key={review.round} className="rounded bg-slate-50 p-2">Round {review.round} · {review.recommendation.replaceAll('_', ' ')} · {review.reviewer} · {new Date(review.createdAt).toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}<p>{review.note}</p><a className="mt-1 inline-block text-blue-700 underline" href={`/api/billing/receipts/${review.evidenceReceiptId}`} target="_blank" rel="noreferrer">Open evidence for round {review.round}</a></li>)}</ol></div>}
+            {o.finalDecision && <p><strong>Administrator final decision:</strong> {o.finalDecision === 'verified' ? 'Verified' : 'Rejected'}</p>}
+            {o.reviewHistory.length > 0 && <div><strong>Decision and evidence events</strong><ul className="mt-1 space-y-1">{o.reviewHistory.map((event, index) => <li key={index} className="rounded bg-slate-50 p-2"><strong>{event.eventType === 'approval_recorded' ? 'Administrator final approval' : event.eventType === 'rejected' ? 'Administrator final rejection' : event.eventType.replaceAll('_', ' ')}</strong> · {event.actor} · {new Date(event.createdAt).toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}{event.verifiedAmountMinor != null && <> · verified {formatMoney(event.verifiedAmountMinor, o.currency)}</>}<p>{event.note}</p></li>)}</ul></div>}
+            {o.finalDecision && <p><strong>Entitlement:</strong> {o.entitlementStatus ?? 'No entitlement issued'}</p>}
+          </section>}
           </PaymentRequestDetails>
         </div>;
           })}
