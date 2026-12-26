@@ -33,7 +33,7 @@ export function extractReceiptReference(text: string): string | null {
   // "Transaction No." label is separated from its 20+ digit value, while the
   // shorter RRN is read beside its own label. Recover only a unique long
   // numeric identifier when the receipt explicitly contains that label.
-  if (/\bopay\b/i.test(normalized) && /\btransaction\s+no\.?/i.test(normalized)) {
+  if (/\btransaction\s+no\s*\.?/i.test(normalized)) {
     const sessionValues = new Set(candidates.filter(candidate => candidate.priority === 5).map(candidate => candidate.value));
     const transactionNumbers = new Set([...normalized.matchAll(/\b\d{18,26}\b/g)]
       .map(match => match[0]).filter(value => !sessionValues.has(value)));
@@ -99,7 +99,7 @@ export function extractReceiptAmountEvidence(text: string): ReceiptAmountEvidenc
   if (/\bopay\b/i.test(lines.join(' ')) && /\btransfer\s+to\s+bank\b/i.test(lines.join(' '))) {
     const transferIndex = lines.findIndex(line => /\btransfer\s+to\s+bank\b/i.test(line));
     const context = lines.slice(transferIndex, transferIndex + 3).join(' ');
-    const match = context.match(/(?:₦|NGN|NGR|\bN\b|#)\s*((?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?)/i);
+    const match = context.match(/(?:₦|NGN|NGR|\bN\b|#)\s*((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?)(?![\d,])/i);
     const amount = match?.[1] ? normalizeReceiptAmount(match[1]) : null;
     if (amount) return {
       amount,
