@@ -331,7 +331,7 @@ export async function resendAdminInvite(adminId: string, _p: ActionState, _fd: F
     try {
       await sendAdminSetupEmail({
         to: target.email, name: target.name,
-        roleLabel: target.role === 'system_admin' ? 'System Admin' : target.role === 'election_manager' ? 'Election Manager' : 'Assistant Election Manager',
+        roleLabel: target.role === 'platform_staff' ? 'BallotBox Platform Staff' : target.role === 'system_admin' ? 'System Admin' : target.role === 'election_manager' ? 'Election Manager' : 'Assistant Election Manager',
         link,
         branding: assignment ? invitationBranding(assignment) : undefined,
       });
