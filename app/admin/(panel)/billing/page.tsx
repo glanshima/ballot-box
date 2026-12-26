@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { redirect } from 'next/navigation';
 import { BillingCheckoutForm } from '@/components/BillingCheckoutForm';
-import { requireAdminPage } from '@/lib/authz';
+import { hasPlatformPermission, requireAdminPage, requirePlatformPermissionPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
 import { admins, auditLog, billingPlans, electionEntitlements, electionOrders, organisations, paymentTransactions } from '@/lib/db/schema';
 import { startElectionEntitlementCheckout } from '@/lib/actions/billing';
@@ -50,7 +50,11 @@ async function diagnoseBillingQuery<T>(queryName: string, query: PromiseLike<T> 
 export default async function BillingPage() {
   const user = await requireAdminPage();
   const surface = billingSurfaceForRole(user.role);
-  if (surface === 'platform') return <PlatformBilling adminId={user.id} />;
+  if (surface === 'platform') {
+    const canView = await hasPlatformPermission(user, 'platform.billing.view') || await hasPlatformPermission(user, 'platform.billing.finance_review') || await hasPlatformPermission(user, 'platform.billing.final_decision');
+    if (!canView) redirect('/admin');
+    return <PlatformBilling adminId={user.id} isAdministrator={user.role === 'super_admin'} canFinanceReview={await hasPlatformPermission(user, 'platform.billing.finance_review')} canFinalDecision={await hasPlatformPermission(user, 'platform.billing.final_decision')} />;
+  }
   if (surface === 'denied') redirect('/admin');
 
   const db = getDb();
@@ -97,7 +101,7 @@ export default async function BillingPage() {
   </div>;
 }
 
-async function PlatformBilling({ adminId }: { adminId: string }) {
+async function PlatformBilling({ adminId, isAdministrator, canFinanceReview, canFinalDecision }: { adminId: string; isAdministrator: boolean; canFinanceReview: boolean; canFinalDecision: boolean }) {
   const db = getDb();
   const [orgs, orders, orderCounts, entitlementCounts, credits, audit] = await Promise.all([
     diagnoseBillingQuery('platform.organisations', db.select({ id: organisations.id, name: organisations.name, status: organisations.status }).from(organisations).orderBy(asc(organisations.name))),
@@ -120,6 +124,12 @@ async function PlatformBilling({ adminId }: { adminId: string }) {
         WHERE v.payment_id = payment_transactions.id AND v.admin_id = ${adminId}::uuid
       )`,
       approvalCount: sql<number>`(SELECT count(*)::int FROM billing_manual_payment_approvals a WHERE a.payment_id = payment_transactions.id)`,
+      financeRecommendation: sql<string | null>`(SELECT r.recommendation FROM billing_manual_payment_recommendations r WHERE r.payment_id = payment_transactions.id LIMIT 1)`,
+      financeNote: sql<string | null>`(SELECT r.note FROM billing_manual_payment_recommendations r WHERE r.payment_id = payment_transactions.id LIMIT 1)`,
+      financeReviewer: sql<string | null>`(SELECT a.name FROM billing_manual_payment_recommendations r JOIN admins a ON a.id = r.reviewer_admin_id WHERE r.payment_id = payment_transactions.id LIMIT 1)`,
+      financeReviewedAt: sql<Date | null>`(SELECT r.created_at FROM billing_manual_payment_recommendations r WHERE r.payment_id = payment_transactions.id LIMIT 1)`,
+      finalDecision: sql<string | null>`(SELECT d.decision FROM billing_manual_payment_final_decisions d WHERE d.payment_id = payment_transactions.id LIMIT 1)`,
+
       reviewerNames: sql<string[]>`ARRAY(SELECT a.name FROM billing_manual_payment_approvals m JOIN admins a ON a.id = m.reviewer_admin_id WHERE m.payment_id = payment_transactions.id ORDER BY m.created_at)`,
       reviewHistory: sql<Array<{ actor: string; eventType: string; verifiedAmountMinor: number | null; note: string; createdAt: string }>>`COALESCE((
         SELECT jsonb_agg(jsonb_build_object(
@@ -202,7 +212,7 @@ async function PlatformBilling({ adminId }: { adminId: string }) {
 
     </section>
 
-    <PlatformBillingControls settings={settings} organisations={orgs} orders={orders} refunds={refunds} plans={plans} thresholdMinor={thresholdMinor} />
+    <PlatformBillingControls settings={settings} organisations={orgs} orders={orders} refunds={refunds} plans={plans} thresholdMinor={thresholdMinor} isAdministrator={isAdministrator} canFinanceReview={canFinanceReview} canFinalDecision={canFinalDecision} />
 
     <section className="card">
       <h2 className="text-lg font-bold text-slate-900">Recent billing audit history</h2>
