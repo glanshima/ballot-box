@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { AppError, getStr, run, type ActionState } from '@/lib/action-utils';
-import { requireAdminAction, requirePlatformPermissionAction, requireSuperAction, requireSystemAdminOrganisationAction } from '@/lib/authz';
+import { hasPlatformPermission, requireAdminAction, requirePlatformPermissionAction, requireSuperAction, requireSystemAdminOrganisationAction } from '@/lib/authz';
 import { logAudit } from '@/lib/audit';
 import { getDb, rowsOf } from '@/lib/db/client';
 import { billingPlans, billingSettings, billingRefunds, billingReceipts, billingManualPaymentRecommendations, billingManualPaymentFinalDecisions, organisations } from '@/lib/db/schema';
@@ -256,6 +256,7 @@ export async function decideManualPayment(_prev: ActionState, fd: FormData) {
         JOIN billing_manual_payment_recommendations r ON r.payment_id = p.id
         WHERE p.id = ${target.payment_id}::uuid AND p.status = 'awaiting_verification'
           AND o.status = 'pending' AND r.recommendation = ${target.recommendation}
+          AND (${decision !== 'approve'} OR (o.amount_minor = p.amount_minor AND r.verified_amount_minor = o.amount_minor))
         FOR UPDATE OF p, o
       ), decision AS (
         INSERT INTO billing_manual_payment_final_decisions
@@ -318,9 +319,11 @@ export async function decideManualPayment(_prev: ActionState, fd: FormData) {
   });
 }
 
-/** Record the first time this Super Admin opens a manual payment request. */
+/** Record the first time an authorised platform billing reviewer opens a payment request. */
 export async function markManualPaymentViewed(orderId: string) {
-  const actor = await requireSuperAction();
+  const actor = await requireAdminAction();
+  const canView = await hasPlatformPermission(actor, 'platform.billing.view') || await hasPlatformPermission(actor, 'platform.billing.finance_review') || await hasPlatformPermission(actor, 'platform.billing.final_decision');
+  if (!canView) throw new AppError('You do not have permission to view platform payment requests.');
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(orderId)) {
     throw new AppError('Invalid payment request.');
   }
