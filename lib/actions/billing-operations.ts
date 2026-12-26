@@ -214,7 +214,7 @@ export async function resubmitManualPaymentEvidence(_prev: ActionState, fd: Form
       extractionStatus: receiptEvidence?.extractionStatus ?? 'unknown', submittedAmountMinor,
       expectedAmountMinor: target.amount_minor, amountMatches: submittedAmountMinor === target.amount_minor,
     });
-    await queueBillingNotice(orderId, 'manual.evidence_resubmitted', 'Additional payment evidence submitted', 'Your updated receipt and payment details have been submitted for Finance review.');
+    await queueBillingNotice(orderId, `manual.evidence_resubmitted:${receiptId}`, 'Additional payment evidence submitted', 'Your updated receipt and payment details have been submitted for Finance review.');
     refresh();
     return submittedAmountMinor === target.amount_minor
       ? 'Updated receipt and payment details submitted. The payment remains Awaiting Verification.'
