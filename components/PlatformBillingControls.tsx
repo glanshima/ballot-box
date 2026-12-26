@@ -18,7 +18,7 @@ type Order = {
   isNewForAdmin: boolean;
   firstViewedAt: Date | null;
   reviewHistory: { actor: string; eventType: string; verifiedAmountMinor: number | null; note: string; createdAt: string }[];
-  financeRecommendation: string | null; financeNote: string | null; financeReviewer: string | null; financeReviewedAt: Date | null; financeReviewRound: number | null; financeReviewHistory: { round: number; recommendation: string; reviewer: string; note: string; createdAt: string; evidenceReceiptId: string }[]; finalDecision: string | null;
+  financeRecommendation: string | null; financeNote: string | null; financeReviewer: string | null; financeReviewedAt: Date | null; financeReviewRound: number | null; financeEvidenceReceiptId: string | null; financeReviewHistory: { round: number; recommendation: string; reviewer: string; note: string; createdAt: string; evidenceReceiptId: string }[]; finalDecision: string | null;
 };
 type Refund = { orderId: string; reference: string; status: string; reason: string };
 type Plan = { id: string; name: string; description: string | null; amountMinor: number; currency: string; status: string; sortOrder: number };
@@ -130,7 +130,7 @@ export function PlatformBillingControls({ settings, organisations, orders, refun
               <ReceiptImagePreview receiptUrl={`/api/billing/receipts/${o.receiptId}`} />
               <a className="text-blue-700 underline" href={`/api/billing/receipts/${o.receiptId}?download=1`} target="_blank" rel="noreferrer">Download original receipt</a>
             </div>}
-            {canFinanceReview && !isAdministrator && (!o.financeRecommendation || (o.financeRecommendation === 'more_information' && o.receiptUploadedAt && o.financeReviewedAt && o.receiptUploadedAt > o.financeReviewedAt)) && <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            {canFinanceReview && !isAdministrator && (!o.financeRecommendation || (o.financeRecommendation === 'more_information' && o.receiptId && o.financeEvidenceReceiptId !== o.receiptId)) && <div className="mt-3 grid gap-3 sm:grid-cols-2">
               {(['verified','rejected','more_information'] as const).map(recommendation =>
                 <ActionForm key={recommendation} action={recommendManualPayment} className="space-y-2" submitLabel={recommendation === 'verified' ? 'Recommend verification' : recommendation === 'rejected' ? 'Recommend rejection' : 'Request more information'} confirm="Record this Finance recommendation?">
                   <input type="hidden" name="orderId" value={o.id} /><input type="hidden" name="recommendation" value={recommendation} />
