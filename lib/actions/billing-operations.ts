@@ -199,11 +199,10 @@ export async function recommendManualPayment(_prev: ActionState, fd: FormData) {
         FOR UPDATE OF p, o
       )
       INSERT INTO billing_manual_payment_recommendations
-        (payment_id, reviewer_admin_id, revision, recommendation, verified_amount_minor, note)
-      SELECT locked.id, ${actor.id}::uuid,
-        COALESCE((SELECT max(existing.revision) + 1 FROM billing_manual_payment_recommendations existing WHERE existing.payment_id = locked.id), 1),
-        ${recommendation}, ${verifiedAmountMinor}, ${note}
+        (payment_id, reviewer_admin_id, recommendation, verified_amount_minor, note)
+      SELECT id, ${actor.id}::uuid, ${recommendation}, ${verifiedAmountMinor}, ${note}
       FROM locked
+      ON CONFLICT (payment_id) DO NOTHING
       RETURNING payment_id
     `));
     if (!inserted.length) throw new AppError('The payment is no longer awaiting Finance review.');
@@ -256,7 +255,7 @@ export async function decideManualPayment(_prev: ActionState, fd: FormData) {
         JOIN election_orders o ON o.id = p.order_id
         JOIN billing_manual_payment_recommendations r ON r.payment_id = p.id
         WHERE p.id = ${target.payment_id}::uuid AND p.status = 'awaiting_verification'
-          AND o.status = 'pending' AND r.revision = ${target.recommendation_revision} AND r.recommendation = ${target.recommendation}
+          AND o.status = 'pending' AND r.recommendation = ${target.recommendation}
           AND (${decision !== 'approve'} OR (o.amount_minor = p.amount_minor AND r.verified_amount_minor = o.amount_minor))
         FOR UPDATE OF p, o
       ), decision AS (
