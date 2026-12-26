@@ -126,12 +126,29 @@ if (!endpoints.some((endpoint) => endpoint.type === 'read_write')) {
   console.log(`Created or confirmed a read-write endpoint for ${BRANCH_NAME}.`);
 }
 
-const databases = (await api(apiKey, 'GET', `/projects/${project.id}/branches/${testBranch.id}/databases`)).databases ?? [];
+const databasesPath = `/projects/${project.id}/branches/${testBranch.id}/databases`;
+let databases = (await api(apiKey, 'GET', databasesPath)).databases ?? [];
 if (!databases.some((d) => d.name === DATABASE_NAME)) {
-  await api(apiKey, 'POST', `/projects/${project.id}/branches/${testBranch.id}/databases`, {
-    database: { name: DATABASE_NAME, owner_name: role.name },
-  });
-  console.log(`Created empty database ${DATABASE_NAME} owned by ${role.name}.`);
+  let databaseReady = false;
+  for (let attempt = 1; attempt <= 12; attempt += 1) {
+    try {
+      await api(apiKey, 'POST', databasesPath, {
+        database: { name: DATABASE_NAME, owner_name: role.name },
+      });
+      databaseReady = true;
+      break;
+    } catch (error) {
+      if (!String(error).includes('-> 423:') || attempt === 12) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+      databases = (await api(apiKey, 'GET', databasesPath)).databases ?? [];
+      if (databases.some((d) => d.name === DATABASE_NAME)) {
+        databaseReady = true;
+        break;
+      }
+    }
+  }
+  if (!databaseReady) throw new Error(`Could not create ${DATABASE_NAME} after waiting for Neon project operations.`);
+  console.log(`Created or confirmed empty database ${DATABASE_NAME} owned by ${role.name}.`);
 } else {
   console.log(`Reusing database ${DATABASE_NAME}.`);
 }
