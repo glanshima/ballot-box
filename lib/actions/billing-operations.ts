@@ -285,6 +285,24 @@ export async function reviewManualPayment(_prev: ActionState, fd: FormData) {
   });
 }
 
+
+/** Record the first time this Super Admin opens a manual payment request. */
+export async function markManualPaymentViewed(orderId: string) {
+  const actor = await requireSuperAction();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(orderId)) {
+    throw new AppError('Invalid payment request.');
+  }
+  const result = rowsOf<{ payment_id: string }>(await getDb().execute(sql`
+    INSERT INTO billing_manual_payment_views (payment_id, admin_id)
+    SELECT p.id, ${actor.id}::uuid
+    FROM payment_transactions p
+    WHERE p.order_id = ${orderId}::uuid AND p.status = 'awaiting_verification'
+    ON CONFLICT (payment_id, admin_id) DO NOTHING
+    RETURNING payment_id
+  `));
+  if (result.length) revalidatePath('/admin/billing');
+}
+
 export async function saveManualApprovalThreshold(_prev: ActionState, fd: FormData) {
   return run(async () => {
     const actor = await requireSuperAction();
