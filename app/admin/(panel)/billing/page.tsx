@@ -11,6 +11,7 @@ import { billingSurfaceForRole } from '@/lib/payments/access';
 import { getActiveBillingPlans, getBillingSettings } from '@/lib/payments/settings';
 import { billingRefunds, billingReceipts } from '@/lib/db/schema';
 import { ManualBillingForm } from '@/components/ManualBillingForm';
+import { EvidenceResubmissionForm } from '@/components/EvidenceResubmissionForm';
 import { PlatformBillingControls } from '@/components/PlatformBillingControls';
 import { formatMoney } from '@/lib/payments/pricing';
 
@@ -61,7 +62,7 @@ export default async function BillingPage() {
   const orgs = await billingOrganisationsForSystemAdmin(user);
   const orgIds = orgs.map((org) => org.id);
   const [orders, credits] = orgIds.length ? await Promise.all([
-    db.select({ id: electionOrders.id, organisationId: electionOrders.organisationId, amountMinor: electionOrders.amountMinor, currency: electionOrders.currency, paymentMethod: electionOrders.paymentMethod, status: electionOrders.status, createdAt: electionOrders.createdAt, reference: paymentTransactions.providerReference, paymentStatus: paymentTransactions.status })
+    db.select({ id: electionOrders.id, organisationId: electionOrders.organisationId, amountMinor: electionOrders.amountMinor, currency: electionOrders.currency, paymentMethod: electionOrders.paymentMethod, status: electionOrders.status, createdAt: electionOrders.createdAt, reference: paymentTransactions.providerReference, paymentStatus: paymentTransactions.status, needsEvidenceResubmission: sql<boolean>`EXISTS (SELECT 1 FROM billing_manual_payment_recommendations r WHERE r.payment_id = payment_transactions.id AND r.recommendation = 'more_information' AND r.review_round = (SELECT max(r2.review_round) FROM billing_manual_payment_recommendations r2 WHERE r2.payment_id = payment_transactions.id))` })
       .from(electionOrders).leftJoin(paymentTransactions, eq(paymentTransactions.orderId, electionOrders.id)).where(inArray(electionOrders.organisationId, orgIds)).orderBy(desc(paymentTransactions.createdAt), desc(electionOrders.createdAt)),
     db.select({ organisationId: electionEntitlements.organisationId, status: electionEntitlements.status, count: sql<number>`count(*)::int` }).from(electionEntitlements)
       .where(inArray(electionEntitlements.organisationId, orgIds)).groupBy(electionEntitlements.organisationId, electionEntitlements.status),
@@ -93,6 +94,7 @@ export default async function BillingPage() {
             {orgOrders.map((order) => <li className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm" key={order.id}>
               <span>{formatMoney(order.amountMinor, order.currency)} · {order.paymentMethod.replaceAll('_', ' ')} · {order.createdAt.toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}{order.reference && <> · Ref <code>{order.reference}</code></>}</span>
               <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">Order: {order.status} · Payment: {order.paymentStatus === 'confirmed' ? 'Verified' : order.paymentStatus === 'rejected' ? 'Rejected' : order.paymentStatus === 'awaiting_verification' ? 'Awaiting Verification' : order.paymentStatus ?? 'Not started'}</span>
+              {order.needsEvidenceResubmission && <div className="basis-full pt-2"><EvidenceResubmissionForm organisationId={org.id} orderId={order.id} method={order.paymentMethod} amountMinor={order.amountMinor} currency={order.currency} /></div>}
             </li>)}
           </ul>}
         </div>

@@ -139,6 +139,89 @@ export async function submitManualPayment(_prev: ActionState, fd: FormData) {
   });
 }
 
+
+/** Append a new receipt revision after Finance has requested more information. */
+export async function resubmitManualPaymentEvidence(_prev: ActionState, fd: FormData) {
+  return run(async () => {
+    const organisationId = uuidField(fd, 'organisationId');
+    const orderId = uuidField(fd, 'orderId');
+    const receiptId = uuidField(fd, 'receiptId');
+    const actor = await requireSystemAdminOrganisationAction(organisationId, 'organisation.payments.manage');
+    const reference = (getStr(fd, 'reference') ?? '').trim();
+    if (reference.length < 3 || reference.length > 128 || [...reference].some((character) => { const code = character.charCodeAt(0); return code <= 0x1f || code === 0x7f; })) {
+      throw new AppError('Enter the receipt or transaction reference exactly as printed (3–128 characters).');
+    }
+    const [target] = rowsOf<{ payment_id: string; amount_minor: number; currency: string; provider: string }>(await getDb().execute(sql`
+      SELECT p.id AS payment_id, o.amount_minor, o.currency, p.provider
+      FROM election_orders o JOIN payment_transactions p ON p.order_id = o.id
+      WHERE o.id = ${orderId}::uuid AND o.organisation_id = ${organisationId}::uuid
+        AND o.status = 'pending' AND p.status = 'awaiting_verification'
+        AND p.provider IN ('bank_transfer','cash')
+        AND EXISTS (
+          SELECT 1 FROM billing_manual_payment_recommendations latest
+          WHERE latest.payment_id = p.id AND latest.recommendation = 'more_information'
+            AND latest.review_round = (SELECT max(r.review_round) FROM billing_manual_payment_recommendations r WHERE r.payment_id = p.id)
+        )
+      LIMIT 1
+    `));
+    if (!target) throw new AppError('This payment is not awaiting additional evidence. Refresh the page and try again.');
+    const submittedAmountMinor = amountToMinorUnits(getStr(fd, 'amount') ?? '', target.currency);
+    const [receiptEvidence] = await getDb().select({
+      extractedReference: billingReceipts.extractedReference,
+      extractedAmount: billingReceipts.extractedAmount,
+      extractedAmountRaw: billingReceipts.extractedAmountRaw,
+      extractionStatus: billingReceipts.extractionStatus,
+    }).from(billingReceipts).where(eq(billingReceipts.id, receiptId)).limit(1);
+    const referenceSource = receiptEvidence?.extractedReference === reference ? 'ocr_confirmed' : 'manual';
+    let extractedAmountMatches = false;
+    const extractedAmountForComparison = receiptEvidence?.extractedAmountRaw ?? receiptEvidence?.extractedAmount;
+    if (extractedAmountForComparison) {
+      try { extractedAmountMatches = amountToMinorUnits(extractedAmountForComparison, target.currency) === submittedAmountMinor; }
+      catch { extractedAmountMatches = false; }
+    }
+    const linked = rowsOf<{ payment_id: string }>(await getDb().execute(sql`
+      WITH locked AS MATERIALIZED (
+        SELECT p.id AS payment_id, o.id AS order_id
+        FROM election_orders o JOIN payment_transactions p ON p.order_id = o.id
+        WHERE o.id = ${orderId}::uuid AND o.organisation_id = ${organisationId}::uuid
+          AND o.status = 'pending' AND p.status = 'awaiting_verification'
+          AND p.provider = ${target.provider}
+          AND EXISTS (SELECT 1 FROM billing_manual_payment_recommendations latest
+            WHERE latest.payment_id = p.id AND latest.recommendation = 'more_information'
+              AND latest.review_round = (SELECT max(r.review_round) FROM billing_manual_payment_recommendations r WHERE r.payment_id = p.id))
+        FOR UPDATE OF o, p
+      ), receipt AS MATERIALIZED (
+        SELECT r.id FROM billing_receipts r, locked
+        WHERE r.id = ${receiptId}::uuid AND r.organisation_id = ${organisationId}::uuid
+          AND r.uploaded_by_admin_id = ${actor.id}::uuid AND r.order_id IS NULL
+        FOR UPDATE OF r
+      ), updated_payment AS (
+        UPDATE payment_transactions p SET amount_minor = ${submittedAmountMinor}, provider_reference = ${reference}, updated_at = now()
+        FROM locked WHERE p.id = locked.payment_id RETURNING p.id, p.order_id
+      ), linked_receipt AS (
+        UPDATE billing_receipts r SET order_id = p.order_id, reference = ${reference},
+          reference_source = ${referenceSource}, amount_source = ${extractedAmountMatches ? 'ocr_confirmed' : 'manual'}
+        FROM updated_payment p, receipt WHERE r.id = receipt.id RETURNING p.id AS payment_id
+      ), event AS (
+        INSERT INTO billing_manual_payment_review_events (payment_id, actor_admin_id, event_type, expected_amount_minor, submitted_amount_minor, note)
+        SELECT payment_id, ${actor.id}::uuid, 'evidence_resubmitted', ${target.amount_minor}, ${submittedAmountMinor}, 'Organisation submitted a new receipt and payment details after a request for more information.'
+        FROM linked_receipt RETURNING payment_id
+      ) SELECT payment_id FROM event
+    `));
+    if (!linked.length) throw new AppError('The receipt could not be attached. The request may have changed; refresh and try again.');
+    await audit(actor, 'manual.evidence_resubmitted', organisationId, orderId, {
+      receiptId, referenceSource, amountSource: extractedAmountMatches ? 'ocr_confirmed' : 'manual',
+      extractionStatus: receiptEvidence?.extractionStatus ?? 'unknown', submittedAmountMinor,
+      expectedAmountMinor: target.amount_minor, amountMatches: submittedAmountMinor === target.amount_minor,
+    });
+    await queueBillingNotice(orderId, 'manual.evidence_resubmitted', 'Additional payment evidence submitted', 'Your updated receipt and payment details have been submitted for Finance review.');
+    refresh();
+    return submittedAmountMinor === target.amount_minor
+      ? 'Updated receipt and payment details submitted. The payment remains Awaiting Verification.'
+      : 'Updated evidence submitted with an amount mismatch. The payment remains Awaiting Verification.';
+  });
+}
+
 /**
  * Legacy single-stage review endpoint is intentionally disabled. Manual
  * payments now require a Finance recommendation followed by Administrator's
