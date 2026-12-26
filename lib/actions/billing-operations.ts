@@ -197,7 +197,7 @@ export async function resubmitManualPaymentEvidence(_prev: ActionState, fd: Form
         FOR UPDATE OF r
       ), updated_payment AS (
         UPDATE payment_transactions p SET amount_minor = ${submittedAmountMinor}, provider_reference = ${reference}, updated_at = now()
-        FROM locked WHERE p.id = locked.payment_id RETURNING p.id, p.order_id
+        FROM locked, receipt WHERE p.id = locked.payment_id RETURNING p.id, p.order_id
       ), linked_receipt AS (
         UPDATE billing_receipts r SET order_id = p.order_id, reference = ${reference},
           reference_source = ${referenceSource}, amount_source = ${extractedAmountMatches ? 'ocr_confirmed' : 'manual'}
