@@ -37,12 +37,18 @@ export default async function PlatformStaffPage() {
           shareLink={{ title: 'BallotBox platform staff setup', message: 'Complete your BallotBox platform staff account setup. This one-time link expires in 30 minutes.', emailField: 'email' }}>
           <label className="label">Full name<input className="input" name="name" required maxLength={100} /></label>
           <label className="label">Email<input className="input" name="email" type="email" required maxLength={254} /></label>
-          <label className="label sm:col-span-2">Platform roles (you can select more than one)
-            <select className="input" name="roleKeys" required multiple size={Math.min(roles.length, 5)}>
-              
-              {roles.map((role) => <option key={role.id} value={role.roleKey}>Admin - {role.name}</option>)}
-            </select>
-          </label>
+          <fieldset className="space-y-2 sm:col-span-2">
+            <legend className="label">Assign platform roles</legend>
+            <p className="hint">Select one or more roles. Staff can hold more than one role.</p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {roles.map((role) => (
+                <label key={role.id} className="flex cursor-pointer items-center gap-3 rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700">
+                  <input className="h-4 w-4 accent-blue-700" type="checkbox" name="roleKeys" value={role.roleKey} />
+                  <span>Admin - {role.name}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
         </ActionForm>
         <p className="hint">Staff receive a one-time setup link. They cannot create or promote another Administrator.</p>
       </section>
@@ -64,12 +70,20 @@ export default async function PlatformStaffPage() {
                     <StatusBadge value={person.accountStatus} />
                   </div>
                   <div className="grid gap-2 sm:grid-cols-2">
-                    {['active', 'suspended'].includes(person.accountStatus) && <ActionForm action={updatePlatformStaffRole.bind(null, person.id)} className="flex flex-wrap items-end gap-2" submitLabel="Update roles" submitClass="btn btn-secondary btn-sm">
-                      <label className="label flex-1">Change platform roles
-                        <select className="input" name="roleKeys" required multiple size={Math.min(roles.length, 5)} defaultValue={currentRoles.map((role) => role.roleKey)}>
-                          {roles.map((role) => <option key={role.id} value={role.roleKey}>Admin - {role.name}</option>)}
-                        </select>
-                      </label>
+                    {['active', 'suspended'].includes(person.accountStatus) && <ActionForm action={updatePlatformStaffRole.bind(null, person.id)} className="space-y-3" submitLabel="Save role changes" submitClass="btn btn-secondary btn-sm" confirm="Save these platform role assignments? Removed roles will immediately lose their permissions, and the staff member will need to sign in again.">
+                      <fieldset className="space-y-2">
+                        <legend className="label">Manage role assignments</legend>
+                        <p className="hint">Tick a role to assign it. Untick a role to remove it. At least one role must remain assigned.</p>
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          {roles.map((role) => (
+                            <label key={role.id} className="flex cursor-pointer items-center gap-3 rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700">
+                              <input className="h-4 w-4 accent-blue-700" type="checkbox" name="roleKeys" value={role.roleKey} defaultChecked={currentRoles.some((current) => current.roleKey === role.roleKey)} />
+                              <span>Admin - {role.name}</span>
+                              {currentRoles.some((current) => current.roleKey === role.roleKey) && <span className="ml-auto text-xs text-slate-500">Assigned</span>}
+                            </label>
+                          ))}
+                        </div>
+                      </fieldset>
                     </ActionForm>}
                     {person.accountStatus === 'invitation_pending' ? <ActionForm action={resendAdminInvite.bind(null, person.id)}
                       submitLabel="Resend setup invitation" submitClass="btn btn-secondary btn-sm"
