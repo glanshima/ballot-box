@@ -97,12 +97,32 @@ if (!role) throw new Error('No role found on the default branch.');
 
 // Existing branches may have been created without a compute endpoint. Ensure
 // the test branch can accept connections before requesting its URI.
-const endpoints = (await api(apiKey, 'GET', `/projects/${project.id}/branches/${testBranch.id}/endpoints`)).endpoints ?? [];
+const endpointsPath = `/projects/${project.id}/branches/${testBranch.id}/endpoints`;
+let endpoints = (await api(apiKey, 'GET', endpointsPath)).endpoints ?? [];
 if (!endpoints.some((endpoint) => endpoint.type === 'read_write')) {
-  await api(apiKey, 'POST', `/projects/${project.id}/endpoints`, {
-    endpoint: { branch_id: testBranch.id, type: 'read_write' },
-  });
-  console.log(`Created a read-write endpoint for ${BRANCH_NAME}.`);
+  // Neon can briefly lock project operations immediately after branch creation.
+  // Retry only the endpoint-creation operation on 423; re-check first so a
+  // request that succeeded asynchronously is never duplicated.
+  let endpointReady = false;
+  for (let attempt = 1; attempt <= 12; attempt += 1) {
+    try {
+      await api(apiKey, 'POST', `/projects/${project.id}/endpoints`, {
+        endpoint: { branch_id: testBranch.id, type: 'read_write' },
+      });
+      endpointReady = true;
+      break;
+    } catch (error) {
+      if (!String(error).includes('-> 423:') || attempt === 12) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+      endpoints = (await api(apiKey, 'GET', endpointsPath)).endpoints ?? [];
+      if (endpoints.some((endpoint) => endpoint.type === 'read_write')) {
+        endpointReady = true;
+        break;
+      }
+    }
+  }
+  if (!endpointReady) throw new Error(`Could not provision a read-write endpoint for ${BRANCH_NAME} after waiting for Neon project operations.`);
+  console.log(`Created or confirmed a read-write endpoint for ${BRANCH_NAME}.`);
 }
 
 const databases = (await api(apiKey, 'GET', `/projects/${project.id}/branches/${testBranch.id}/databases`)).databases ?? [];
