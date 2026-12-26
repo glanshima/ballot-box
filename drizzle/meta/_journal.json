@@ -232,6 +232,13 @@
       "when": 1798233600000,
       "tag": "0032_receipt_extraction_evidence",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798237200000,
+      "tag": "0033_billing_payment_views",
+      "breakpoints": true
     }
   ]
 }
