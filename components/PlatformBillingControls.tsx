@@ -1,4 +1,5 @@
 import { ActionForm } from '@/components/ActionForm';
+import { ReceiptImagePreview } from '@/components/ReceiptImagePreview';
 import { formatMoney } from '@/lib/payments/pricing';
 import { saveBillingSettings, grantBillingEntitlement, reviewManualPayment, requestBillingRefund, updateBillingRefund, saveBillingPlan, saveManualApprovalThreshold } from '@/lib/actions/billing-operations';
 
@@ -102,11 +103,7 @@ export function PlatformBillingControls({ settings, organisations, orders, refun
               </li>)}</ul>
             </div>}
             {o.receiptId && <div className="mt-3 space-y-2">
-              <div className="overflow-hidden rounded-lg border border-slate-200 bg-slate-50 p-2">
-                <a href={`/api/billing/receipts/${o.receiptId}`} target="_blank" rel="noreferrer" aria-label="Open full receipt image">
-                  <img src={`/api/billing/receipts/${o.receiptId}`} alt="Uploaded payment receipt" className="mx-auto max-h-[520px] w-full object-contain" loading="lazy" />
-                </a>
-              </div>
+              <ReceiptImagePreview receiptUrl={`/api/billing/receipts/${o.receiptId}`} />
               <a className="text-blue-700 underline" href={`/api/billing/receipts/${o.receiptId}?download=1`} target="_blank" rel="noreferrer">Download original receipt</a>
             </div>}
             <div className="mt-3 grid gap-3 sm:grid-cols-2">{(['approve','reject'] as const).map(decision =>
