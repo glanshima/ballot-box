@@ -6,6 +6,10 @@ describe('receipt reference extraction', () => {
     const ocr = 'OPay CARD PAYMENT #16,000.00 Successful pay Opay Date/Time Card number Card Type RRN min Pay Terminal type Description Transaction No. Opay Opay 26/10/2026 05:40 507872******8490 VERVE $299 629904121203 ATM UON ENUGU BR, NG 261026330100771165454343 CUSTOMER COPY REPRINT SUPPORT';
     expect(extractReceiptReference(ocr)).toBe('261026330100771165454343');
   });
+  it('extracts the OPay wallet receipt Transaction No. when no Session ID or transfer heading exists', () => {
+    const ocr = 'OPay Transaction Receipt #10,000.00 Successful Jul 19th, 2026 18:38:37 Recipient Details GANDEPUUN LANSHIMA OPay 803 210 5862 Sender Details DOOSHIMA ABUR OPay 803****195 Transaction No. 260719010100767959854394';
+    expect(extractReceiptReference(ocr)).toBe('260719010100767959854394');
+  });
   it('recognises common reference labels and variants', () => {
     const values = [
       'Transaction Reference: 00123456789', 'Transaction Reference Number: 00123456789',
@@ -41,6 +45,12 @@ describe('receipt amount extraction', () => {
         amount: '20000.00', label: 'TRANSFER TO BANK',
       });
     }
+  });
+  it('recognises the unlabelled prominent amount on an OPay wallet receipt when Naira is read as #', () => {
+    const ocr = 'OPay Transaction Receipt\\n#10,000.00\\nSuccessful\\nTransaction No. 260719010100767959854394';
+    expect(extractReceiptAmountEvidence(ocr)).toMatchObject({
+      amount: '10000.00', label: 'Standalone currency amount', raw: '#10,000.00',
+    });
   });
   it('recognises OPay POS amounts when Vision misreads the Naira symbol as #', () => {
     const ocr = 'OPay CARD PAYMENT #16,000.00 Successful pay Opay Date/Time Card number';
