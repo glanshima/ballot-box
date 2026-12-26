@@ -9,7 +9,7 @@ import { startElectionEntitlementCheckout } from '@/lib/actions/billing';
 import { billingOrganisationsForSystemAdmin } from '@/lib/payments/queries';
 import { billingSurfaceForRole } from '@/lib/payments/access';
 import { getActiveBillingPlans, getBillingSettings } from '@/lib/payments/settings';
-import { billingRefunds, billingReceipts } from '@/lib/db/schema';
+import { billingRefunds } from '@/lib/db/schema';
 import { ManualBillingForm } from '@/components/ManualBillingForm';
 import { EvidenceResubmissionForm } from '@/components/EvidenceResubmissionForm';
 import { PlatformBillingControls } from '@/components/PlatformBillingControls';
