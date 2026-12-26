@@ -170,6 +170,8 @@ export async function recommendManualPayment(_prev: ActionState, fd: FormData) {
         AND p.currency = o.currency AND p.provider IN ('bank_transfer','cash')
         AND p.status = 'awaiting_verification'
         AND p.submitted_by_admin_id IS DISTINCT FROM ${actor.id}::uuid
+        AND NOT EXISTS (SELECT 1 FROM billing_manual_payment_recommendations prior WHERE prior.payment_id = p.id)
+        AND NOT EXISTS (SELECT 1 FROM billing_manual_payment_final_decisions d WHERE d.payment_id = p.id)
       LIMIT 1
     `));
     if (!target) throw new AppError('This payment is no longer awaiting Finance review.');
@@ -240,6 +242,7 @@ export async function decideManualPayment(_prev: ActionState, fd: FormData) {
         AND p.currency = o.currency AND p.provider IN ('bank_transfer','cash')
         AND p.status = 'awaiting_verification'
         AND p.submitted_by_admin_id IS DISTINCT FROM ${actor.id}::uuid
+        AND NOT EXISTS (SELECT 1 FROM billing_manual_payment_final_decisions d WHERE d.payment_id = p.id)
       LIMIT 1
     `));
     if (!target) throw new AppError('This payment has no Finance recommendation or is no longer awaiting the Administrator’s decision.');
@@ -259,6 +262,7 @@ export async function decideManualPayment(_prev: ActionState, fd: FormData) {
         JOIN billing_manual_payment_recommendations r ON r.payment_id = p.id
         WHERE p.id = ${target.payment_id}::uuid AND p.status = 'awaiting_verification'
           AND o.status = 'pending' AND r.id = ${target.recommendation_id} AND r.recommendation = ${target.recommendation}
+          AND NOT EXISTS (SELECT 1 FROM billing_manual_payment_final_decisions existing WHERE existing.payment_id = p.id)
           AND (${decision !== 'approve'} OR (o.amount_minor = p.amount_minor AND r.verified_amount_minor = o.amount_minor))
         FOR UPDATE OF p, o
       ), decision AS (
@@ -302,7 +306,7 @@ export async function decideManualPayment(_prev: ActionState, fd: FormData) {
       )
       SELECT c.id AS payment_id, o.organisation_id,
         p.status AS payment_status,
-        (EXISTS (SELECT 1 FROM issued) OR EXISTS (SELECT 1 FROM election_entitlements e WHERE e.order_id = o.id AND e.status = 'available')) AS entitlement_issued
+        (EXISTS (SELECT 1 FROM issued) OR EXISTS (SELECT 1 FROM election_entitlements e WHERE e.order_id = o.id)) AS entitlement_issued
       FROM changed c
       JOIN order_update o ON o.id = c.order_id
       JOIN payment_transactions p ON p.id = c.id
