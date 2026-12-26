@@ -143,7 +143,7 @@ export function PlatformBillingControls({ settings, organisations, orders, refun
                 <label className="label">Administrator-verified amount ({o.currency}, major units)<input className="input" name="verifiedAmount" type="text" inputMode="decimal" required placeholder="e.g. 20,000.00" /></label>
                 <label className="label">Final decision note<input className="input" name="reason" required minLength={5} maxLength={500} /></label>
               </ActionForm> : <p className="hint">Finance recommends rejection. Review the evidence and record the Administrator’s final rejection.</p>}
-              <ActionForm action={decideManualPayment} className="space-y-2" submitLabel="Record final rejection" confirm="Record the Administrator's final rejection?">
+              <ActionForm action={decideManualPayment} className="space-y-2" submitLabel="Record final rejection" confirm="Record the Administrator&apos;s final rejection?">
                 <input type="hidden" name="orderId" value={o.id} /><input type="hidden" name="decision" value="reject" />
                 <label className="label">Final rejection reason<input className="input" name="reason" required minLength={5} maxLength={500} /></label>
               </ActionForm>
