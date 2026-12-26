@@ -149,7 +149,7 @@ export function PlatformBillingControls({ settings, organisations, orders, refun
               </ActionForm>
             </div>}
             {!isAdministrator && !canFinanceReview && <p className="hint mt-3">You have read-only billing access. You cannot review or decide this payment.</p>}
-            {canFinanceReview && !isAdministrator && (o.financeRecommendation === 'verified' || o.financeRecommendation === 'rejected') && <p className="hint mt-3">Finance review recorded. Awaiting the Administrator's final decision.</p>}
+            {canFinanceReview && !isAdministrator && (o.financeRecommendation === 'verified' || o.financeRecommendation === 'rejected') && <p className="hint mt-3">Finance review recorded. Awaiting the Administrator&apos;s final decision.</p>}
 
           </> : isAdministrator && refund ?
             <ActionForm action={updateBillingRefund} className="mt-3 space-y-2" submitLabel={o.provider === 'paystack' ? 'Refresh refund status' : 'Record refund completion'} confirm={o.provider === 'paystack' ? undefined : 'Have the funds been returned to the customer?'}>
