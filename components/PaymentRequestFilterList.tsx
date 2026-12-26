@@ -28,7 +28,8 @@ export function PaymentRequestFilterList({
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap gap-2" aria-label="Filter payment requests">
+      <div className="flex flex-wrap items-center gap-2" aria-label="Filter payment requests">
+        <span className="mr-1 text-xs font-semibold text-slate-600">Incoming requests</span>
         {options.map(option => (
           <button
             key={option.value}
