@@ -29,17 +29,14 @@ export function extractReceiptReference(text: string): string | null {
     candidates.push({ value, priority });
   }
 
-  // OPay can return the transaction number far away from its label in
-  // Vision's column-reading order. For OPay bank transfers, prefer the
-  // unique 18–26 digit transaction number; the longer Session ID is not a
-  // transaction reference. Keep the explicit label check for POS receipts.
-  const isOpay = /\\bopay\\b/i.test(normalized);
-  const isOpayTransfer = isOpay && /\\btransfer\\s+to\\s+bank\\b/i.test(normalized);
-  if ((isOpay && /\\btransaction\\s+no\\s*\\.?/i.test(normalized)) || isOpayTransfer) {
-    const sessionValues = new Set(candidates.filter(candidate => candidate.priority === 5).map(candidate => candidate.value));
-    const transactionNumbers = new Set([...normalized.matchAll(/\\b\\d{18,26}\\b/g)]
-      .map(match => match[0]).filter(value => !sessionValues.has(value)));
-    if (transactionNumbers.size === 1) candidates.push({ value: [...transactionNumbers][0]!, priority: 0 });
+  // OPay transfer receipts use a 30-digit SessionID and a separate
+  // 24-digit Transaction No. Vision may flatten or reorder both labels and
+  // values, so identify the transaction number by its receipt-specific
+  // length and override any generic SessionID candidate.
+  const isOpayTransfer = /\bopay\b/i.test(normalized) && /\btransfer\s+to\s+bank\b/i.test(normalized);
+  if (isOpayTransfer) {
+    const transactionNumbers = new Set([...normalized.matchAll(/\b\d{18,26}\b/g)].map(match => match[0]));
+    if (transactionNumbers.size === 1) return [...transactionNumbers][0]!;
   }
 
   if (!candidates.length) return null;
