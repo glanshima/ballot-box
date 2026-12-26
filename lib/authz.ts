@@ -14,6 +14,7 @@ import {
   organisations,
   platformAdminRoleAssignments,
   platformRolePermissions,
+  platformRoles,
   type AdminRole,
   type Election,
   type ElectionMembershipRole,
@@ -64,8 +65,9 @@ export async function hasPlatformPermission(user: AdminUser, permission: Platfor
   if (user.role !== 'platform_staff') return false;
   const rows = await getDb().select({ permission: platformRolePermissions.permission })
     .from(platformAdminRoleAssignments)
+    .innerJoin(platformRoles, eq(platformRoles.id, platformAdminRoleAssignments.roleId))
     .innerJoin(platformRolePermissions, eq(platformRolePermissions.roleId, platformAdminRoleAssignments.roleId))
-    .where(eq(platformAdminRoleAssignments.adminId, user.id));
+    .where(and(eq(platformAdminRoleAssignments.adminId, user.id), eq(platformRoles.isActive, true)));
   return rows.some((row) => row.permission === permission);
 }
 
