@@ -33,8 +33,9 @@ export function extractReceiptReference(text: string): string | null {
   // 24-digit Transaction No. Vision may flatten or reorder both labels and
   // values, so identify the transaction number by its receipt-specific
   // length and override any generic SessionID candidate.
-  const isOpayTransfer = /\bopay\b/i.test(normalized) && /\btransfer\s+to\s+bank\b/i.test(normalized);
-  if (isOpayTransfer) {
+  const isOpay = /\bopay\b/i.test(normalized);
+  const hasTransactionNoLabel = /\btransaction\s+no\s*\.?/i.test(normalized);
+  if (isOpay && hasTransactionNoLabel) {
     const transactionNumbers = new Set([...normalized.matchAll(/\b\d{18,26}\b/g)].map(match => match[0]));
     if (transactionNumbers.size === 1) return [...transactionNumbers][0]!;
   }
@@ -112,7 +113,7 @@ export function extractReceiptAmountEvidence(text: string): ReceiptAmountEvidenc
   // currency figure (for example, beneath "TRANSFER TO BANK") with no label.
   // Only accept a currency-marked standalone line and only when it is unique.
   const standalone = new Map<string, ReceiptAmountEvidence>();
-  const currencyLine = /^\s*(₦|NGN|NGR|N)\s*((?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?)\s*$/i;
+  const currencyLine = /^\s*(₦|NGN|NGR|N|#)\s*((?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?)\s*$/i;
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index]!;
     const match = line.match(currencyLine);
