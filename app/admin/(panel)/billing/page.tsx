@@ -92,7 +92,7 @@ export default async function BillingPage() {
           {orgOrders.length === 0 ? <p className="hint mt-2">No orders yet.</p> : <ul className="mt-2 divide-y divide-slate-100">
             {orgOrders.map((order) => <li className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm" key={order.id}>
               <span>{formatMoney(order.amountMinor, order.currency)} · {order.paymentMethod.replaceAll('_', ' ')} · {order.createdAt.toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}{order.reference && <> · Ref <code>{order.reference}</code></>}</span>
-              <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">Order: {order.status} · Payment: {order.paymentStatus ?? 'not started'}</span>
+              <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">Order: {order.status} · Payment: {order.paymentStatus === 'confirmed' ? 'Verified' : order.paymentStatus === 'rejected' ? 'Rejected' : order.paymentStatus === 'awaiting_verification' ? 'Awaiting Verification' : order.paymentStatus ?? 'Not started'}</span>
             </li>)}
           </ul>}
         </div>
@@ -124,9 +124,9 @@ async function PlatformBilling({ adminId, isAdministrator, canFinanceReview, can
         WHERE v.payment_id = payment_transactions.id AND v.admin_id = ${adminId}::uuid
       )`,
       approvalCount: sql<number>`(SELECT count(*)::int FROM billing_manual_payment_approvals a WHERE a.payment_id = payment_transactions.id)`,
-      financeRecommendation: sql<string | null>`(SELECT r.recommendation FROM billing_manual_payment_recommendations r WHERE r.payment_id = payment_transactions.id LIMIT 1)`,
-      financeNote: sql<string | null>`(SELECT r.note FROM billing_manual_payment_recommendations r WHERE r.payment_id = payment_transactions.id LIMIT 1)`,
-      financeReviewer: sql<string | null>`(SELECT a.name FROM billing_manual_payment_recommendations r JOIN admins a ON a.id = r.reviewer_admin_id WHERE r.payment_id = payment_transactions.id LIMIT 1)`,
+      financeRecommendation: sql<string | null>`(SELECT r.recommendation FROM billing_manual_payment_recommendations r WHERE r.payment_id = payment_transactions.id ORDER BY r.revision DESC LIMIT 1)`,
+      financeNote: sql<string | null>`(SELECT r.note FROM billing_manual_payment_recommendations r WHERE r.payment_id = payment_transactions.id ORDER BY r.revision DESC LIMIT 1)`,
+      financeReviewer: sql<string | null>`(SELECT a.name FROM billing_manual_payment_recommendations r JOIN admins a ON a.id = r.reviewer_admin_id WHERE r.payment_id = payment_transactions.id ORDER BY r.revision DESC LIMIT 1)`,
       financeReviewedAt: sql<Date | null>`(SELECT r.created_at FROM billing_manual_payment_recommendations r WHERE r.payment_id = payment_transactions.id LIMIT 1)`,
       finalDecision: sql<string | null>`(SELECT d.decision FROM billing_manual_payment_final_decisions d WHERE d.payment_id = payment_transactions.id LIMIT 1)`,
 
@@ -156,11 +156,10 @@ async function PlatformBilling({ adminId, isAdministrator, canFinanceReview, can
       .from(auditLog).where(sql`${auditLog.action} LIKE 'billing.%'`).orderBy(desc(auditLog.createdAt)).limit(100)),
   ]);
   const countEntitlements = (status: string) => entitlementCounts.reduce((sum, row) => sum + (row.status === status ? row.count : 0), 0);
-  const [settings, refunds, plans, thresholdMinor] = await Promise.all([
+  const [settings, refunds, plans] = await Promise.all([
     diagnoseBillingQuery('platform.billing_settings', getBillingSettings()),
     diagnoseBillingQuery('platform.refunds', db.select().from(billingRefunds)),
     diagnoseBillingQuery('platform.plans', db.select().from(billingPlans).orderBy(asc(billingPlans.sortOrder), asc(billingPlans.name))),
-    diagnoseBillingQuery('platform.approval_threshold', getManualApprovalThresholdMinor()),
   ]);
   const available = countEntitlements('available');
   const reserved = countEntitlements('reserved');
@@ -212,7 +211,7 @@ async function PlatformBilling({ adminId, isAdministrator, canFinanceReview, can
 
     </section>
 
-    <PlatformBillingControls settings={settings} organisations={orgs} orders={orders} refunds={refunds} plans={plans} thresholdMinor={thresholdMinor} isAdministrator={isAdministrator} canFinanceReview={canFinanceReview} canFinalDecision={canFinalDecision} />
+    <PlatformBillingControls settings={settings} organisations={orgs} orders={orders} refunds={refunds} plans={plans} isAdministrator={isAdministrator} canFinanceReview={canFinanceReview} canFinalDecision={canFinalDecision} />
 
     <section className="card">
       <h2 className="text-lg font-bold text-slate-900">Recent billing audit history</h2>
