@@ -156,11 +156,20 @@ export async function updatePlatformStaffRole(adminId: string, _p: ActionState, 
     if (!isUuid(adminId)) throw new AppError('Platform staff account not found.');
     const roleKeys = [...new Set(fd.getAll('roleKeys').filter((value): value is string => typeof value === 'string').map((value) => value.trim()).filter(Boolean))];
     if (!roleKeys.length || roleKeys.length > 5) throw new AppError('Choose between one and five platform roles.');
-    const roles = await getDb().select({ id: platformRoles.id, roleKey: platformRoles.roleKey, name: platformRoles.name })
+    const db = getDb();
+    const roles = await db.select({ id: platformRoles.id, roleKey: platformRoles.roleKey, name: platformRoles.name })
       .from(platformRoles).where(and(inArray(platformRoles.roleKey, roleKeys), eq(platformRoles.isActive, true)));
     if (roles.length !== roleKeys.length) throw new AppError('One or more selected platform roles are unavailable.');
+    const previousAssignments = await db.select({ roleKey: platformRoles.roleKey })
+      .from(platformAdminRoleAssignments)
+      .innerJoin(platformRoles, eq(platformRoles.id, platformAdminRoleAssignments.roleId))
+      .where(eq(platformAdminRoleAssignments.adminId, adminId));
+    const previousRoleKeys = previousAssignments.map((assignment) => assignment.roleKey);
+    const nextRoleKeys = roles.map((role) => role.roleKey);
+    const addedRoleKeys = nextRoleKeys.filter((key) => !previousRoleKeys.includes(key));
+    const removedRoleKeys = previousRoleKeys.filter((key) => !nextRoleKeys.includes(key));
     const roleIds = roles.map((role) => role.id);
-    const updated = rowsOf<{ id: string }>(await getDb().execute(sql`
+    const updated = rowsOf<{ id: string }>(await db.execute(sql`
       WITH target AS MATERIALIZED (
         SELECT id FROM admins WHERE id = ${adminId}::uuid AND role = 'platform_staff'
           AND account_status IN ('active','suspended')
@@ -179,7 +188,11 @@ export async function updatePlatformStaffRole(adminId: string, _p: ActionState, 
       ) SELECT id FROM bumped
     `));
     if (!updated.length) throw new AppError('Platform staff account not found or invitation has not been redeemed.');
-    await logAudit({ actor: actor.email, actorId: actor.id, action: 'platform.staff.role_update', targetType: 'admin', targetId: adminId, meta: { roleKeys } });
+    await logAudit({
+      actor: actor.email, actorId: actor.id, action: 'platform.staff.role_update',
+      targetType: 'admin', targetId: adminId,
+      meta: { assignedRoleKeys: nextRoleKeys, addedRoleKeys, removedRoleKeys },
+    });
     revalidatePath('/admin/platform-staff');
     return `Platform roles updated: ${roles.map((role) => `Admin - ${role.name}`).join(', ')}. The staff member must sign in again.`;
   });
