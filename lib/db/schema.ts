@@ -1089,3 +1089,25 @@ export const platformAdminRoleAssignments = pgTable('platform_admin_role_assignm
   assignedByAdminId: uuid('assigned_by_admin_id').references(() => admins.id, { onDelete: 'set null' }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [primaryKey({ columns: [t.adminId, t.roleId] }), index('platform_admin_role_assignments_role_idx').on(t.roleId)]);
+
+/** Immutable Finance recommendation for a manual payment. */
+export const billingManualPaymentRecommendations = pgTable('billing_manual_payment_recommendations', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  paymentId: uuid('payment_id').notNull().references(() => paymentTransactions.id, { onDelete: 'restrict' }),
+  reviewerAdminId: uuid('reviewer_admin_id').notNull().references(() => admins.id, { onDelete: 'restrict' }),
+  recommendation: text('recommendation', { enum: ['verified', 'rejected', 'more_information'] }).notNull(),
+  verifiedAmountMinor: integer('verified_amount_minor'),
+  note: text('note').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [unique('billing_manual_payment_recommendations_payment_uq').on(t.paymentId), index('billing_manual_payment_recommendations_reviewer_idx').on(t.reviewerAdminId, t.createdAt)]);
+
+/** Administrator's final, immutable decision after Finance recommendation. */
+export const billingManualPaymentFinalDecisions = pgTable('billing_manual_payment_final_decisions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  paymentId: uuid('payment_id').notNull().references(() => paymentTransactions.id, { onDelete: 'restrict' }),
+  administratorId: uuid('administrator_id').notNull().references(() => admins.id, { onDelete: 'restrict' }),
+  decision: text('decision', { enum: ['verified', 'rejected'] }).notNull(),
+  verifiedAmountMinor: integer('verified_amount_minor'),
+  note: text('note').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [unique('billing_manual_payment_final_decisions_payment_uq').on(t.paymentId), index('billing_manual_payment_final_decisions_admin_idx').on(t.administratorId, t.createdAt)]);
