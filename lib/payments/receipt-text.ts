@@ -33,9 +33,11 @@ export function extractReceiptReference(text: string): string | null {
   // "Transaction No." label is separated from its 20+ digit value, while the
   // shorter RRN is read beside its own label. Recover only a unique long
   // numeric identifier when the receipt explicitly contains that label.
-  if (/\bopay\b/i.test(normalized) && /\btransaction\s+no\.?(?=\s|$)/i.test(normalized)) {
-    const longNumbers = new Set([...normalized.matchAll(/\b\d{18,30}\b/g)].map(match => match[0]));
-    if (longNumbers.size === 1) candidates.push({ value: [...longNumbers][0]!, priority: 0 });
+  if (/\bopay\b/i.test(normalized) && /\btransaction\s+no\.?/i.test(normalized)) {
+    const sessionValues = new Set(candidates.filter(candidate => candidate.priority === 5).map(candidate => candidate.value));
+    const transactionNumbers = new Set([...normalized.matchAll(/\b\d{18,26}\b/g)]
+      .map(match => match[0]).filter(value => !sessionValues.has(value)));
+    if (transactionNumbers.size === 1) candidates.push({ value: [...transactionNumbers][0]!, priority: 0 });
   }
 
   if (!candidates.length) return null;
@@ -89,6 +91,23 @@ export function extractReceiptAmountEvidence(text: string): ReceiptAmountEvidenc
     }
   }
   if (candidates.size === 1) return [...candidates.values()][0]!;
+
+  // OPay transfer receipts place the prominent amount directly under
+  // "TRANSFER TO BANK". Vision may merge the heading, currency and status
+  // onto one line, or misread the Naira glyph as '#'. Use this layout only
+  // when the OPay transfer heading is present and one amount is unambiguous.
+  if (/\bopay\b/i.test(lines.join(' ')) && /\btransfer\s+to\s+bank\b/i.test(lines.join(' '))) {
+    const transferIndex = lines.findIndex(line => /\btransfer\s+to\s+bank\b/i.test(line));
+    const context = lines.slice(transferIndex, transferIndex + 3).join(' ');
+    const match = context.match(/(?:₦|NGN|NGR|\bN\b|#)\s*((?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?)/i);
+    const amount = match?.[1] ? normalizeReceiptAmount(match[1]) : null;
+    if (amount) return {
+      amount,
+      label: 'TRANSFER TO BANK',
+      raw: match![0].trim(),
+      evidence: context.trim(),
+    };
+  }
 
   // Many bank and wallet receipts show the amount as a large, standalone
   // currency figure (for example, beneath "TRANSFER TO BANK") with no label.
