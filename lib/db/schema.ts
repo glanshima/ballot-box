@@ -1062,7 +1062,7 @@ export const billingReceipts = pgTable('billing_receipts', {
   contentBase64: text('content_base64').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
-  uniqueIndex('billing_receipts_order_uq').on(t.orderId),
+  index('billing_receipts_order_created_idx').on(t.orderId, t.createdAt),
   index('billing_receipts_org_created_idx').on(t.organisationId, t.createdAt),
 ]);
 
@@ -1095,19 +1095,31 @@ export const billingManualPaymentRecommendations = pgTable('billing_manual_payme
   id: uuid('id').primaryKey().defaultRandom(),
   paymentId: uuid('payment_id').notNull().references(() => paymentTransactions.id, { onDelete: 'restrict' }),
   reviewerAdminId: uuid('reviewer_admin_id').notNull().references(() => admins.id, { onDelete: 'restrict' }),
-  recommendation: text('recommendation', { enum: ['verified', 'rejected'] }).notNull(),
+  reviewRound: integer('review_round').notNull().default(1),
+  evidenceReceiptId: uuid('evidence_receipt_id').notNull().references(() => billingReceipts.id, { onDelete: 'restrict' }),
+  recommendation: text('recommendation', { enum: ['verified', 'rejected', 'more_information'] }).notNull(),
   verifiedAmountMinor: integer('verified_amount_minor'),
   note: text('note').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-}, (t) => [unique('billing_manual_payment_recommendations_payment_uq').on(t.paymentId), index('billing_manual_payment_recommendations_reviewer_idx').on(t.reviewerAdminId, t.createdAt)]);
+}, (t) => [
+  unique('billing_manual_payment_recommendations_payment_round_uq').on(t.paymentId, t.reviewRound),
+  index('billing_manual_payment_recommendations_reviewer_idx').on(t.reviewerAdminId, t.createdAt),
+  index('billing_manual_payment_recommendations_evidence_idx').on(t.evidenceReceiptId),
+]);
 
 /** Administrator's final, immutable decision after Finance recommendation. */
 export const billingManualPaymentFinalDecisions = pgTable('billing_manual_payment_final_decisions', {
   id: uuid('id').primaryKey().defaultRandom(),
   paymentId: uuid('payment_id').notNull().references(() => paymentTransactions.id, { onDelete: 'restrict' }),
   administratorId: uuid('administrator_id').notNull().references(() => admins.id, { onDelete: 'restrict' }),
+  recommendationId: uuid('recommendation_id').notNull().references(() => billingManualPaymentRecommendations.id, { onDelete: 'restrict' }),
+  evidenceReceiptId: uuid('evidence_receipt_id').notNull().references(() => billingReceipts.id, { onDelete: 'restrict' }),
   decision: text('decision', { enum: ['verified', 'rejected'] }).notNull(),
   verifiedAmountMinor: integer('verified_amount_minor'),
   note: text('note').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-}, (t) => [unique('billing_manual_payment_final_decisions_payment_uq').on(t.paymentId), index('billing_manual_payment_final_decisions_admin_idx').on(t.administratorId, t.createdAt)]);
+}, (t) => [
+  unique('billing_manual_payment_final_decisions_payment_uq').on(t.paymentId),
+  index('billing_manual_payment_final_decisions_admin_idx').on(t.administratorId, t.createdAt),
+  index('billing_manual_payment_final_decisions_recommendation_idx').on(t.recommendationId),
+]);
