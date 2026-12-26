@@ -129,7 +129,7 @@ export function PlatformBillingControls({ settings, organisations, orders, refun
               <ReceiptImagePreview receiptUrl={`/api/billing/receipts/${o.receiptId}`} />
               <a className="text-blue-700 underline" href={`/api/billing/receipts/${o.receiptId}?download=1`} target="_blank" rel="noreferrer">Download original receipt</a>
             </div>}
-            {canFinanceReview && !isAdministrator && <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            {canFinanceReview && !isAdministrator && !o.financeRecommendation && <div className="mt-3 grid gap-3 sm:grid-cols-2">
               {(['verified','rejected'] as const).map(recommendation =>
                 <ActionForm key={recommendation} action={recommendManualPayment} className="space-y-2" submitLabel={recommendation === 'verified' ? 'Recommend verification' : 'Recommend rejection'} confirm="Record this Finance recommendation?">
                   <input type="hidden" name="orderId" value={o.id} /><input type="hidden" name="recommendation" value={recommendation} />
