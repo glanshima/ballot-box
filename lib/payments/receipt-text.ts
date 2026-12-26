@@ -29,13 +29,15 @@ export function extractReceiptReference(text: string): string | null {
     candidates.push({ value, priority });
   }
 
-  // Some OPay POS receipts are returned by OCR in column-reading order: the
-  // "Transaction No." label is separated from its 20+ digit value, while the
-  // shorter RRN is read beside its own label. Recover only a unique long
-  // numeric identifier when the receipt explicitly contains that label.
-  if (/\btransaction\s+no\s*\.?/i.test(normalized)) {
+  // OPay can return the transaction number far away from its label in
+  // Vision's column-reading order. For OPay bank transfers, prefer the
+  // unique 18–26 digit transaction number; the longer Session ID is not a
+  // transaction reference. Keep the explicit label check for POS receipts.
+  const isOpay = /\\bopay\\b/i.test(normalized);
+  const isOpayTransfer = isOpay && /\\btransfer\\s+to\\s+bank\\b/i.test(normalized);
+  if ((isOpay && /\\btransaction\\s+no\\s*\\.?/i.test(normalized)) || isOpayTransfer) {
     const sessionValues = new Set(candidates.filter(candidate => candidate.priority === 5).map(candidate => candidate.value));
-    const transactionNumbers = new Set([...normalized.matchAll(/\b\d{18,26}\b/g)]
+    const transactionNumbers = new Set([...normalized.matchAll(/\\b\\d{18,26}\\b/g)]
       .map(match => match[0]).filter(value => !sessionValues.has(value)));
     if (transactionNumbers.size === 1) candidates.push({ value: [...transactionNumbers][0]!, priority: 0 });
   }
