@@ -75,6 +75,21 @@ describe('Google Vision receipt reading', () => {
     });
   });
 
+  it('extracts the exact OPay bank-transfer receipt even when OCR separates or flattens its fields', async () => {
+    vi.stubEnv('GOOGLE_CLOUD_VISION_API_KEY', 'test-vision-key');
+    const receiptText = 'OPay Transaction Receipt TRANSFER TO BANK #20,000.00 Successful Date/Time 11/10/2026 21:18 Sender Details GANDEPUUN LANSHIMA OPay|8032****62 Recipient Details UGWUANYI ROMANUS ONYEKA FCMB 1534****10 SessionID 100004261011201851173996147230 Transaction No. 261011020100187443530814 CUSTOMER COPY REPRINT';
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      responses: [{ fullTextAnnotation: { text: receiptText } }],
+    }), { status: 200 })));
+
+    await expect(readBillingReceipt(Buffer.from('opay-bank-transfer'))).resolves.toMatchObject({
+      reference: '261011020100187443530814',
+      amount: '20000.00',
+      amountLabel: 'TRANSFER TO BANK',
+      amountRaw: '#20,000.00',
+    });
+  });
+
   it('prefers Transaction No. over SessionID when both are present', () => {
     const text = [
       'SessionID 100004261011201851173996147230',
