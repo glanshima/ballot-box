@@ -61,7 +61,7 @@ export type PlatformPermission =
   | 'platform.support.manage';
 
 export async function hasPlatformPermission(user: AdminUser, permission: PlatformPermission): Promise<boolean> {
-  if (isSuper(user)) return permission !== 'platform.billing.finance_review';
+  if (isSuper(user)) return true;
   if (user.role !== 'platform_staff') return false;
   const rows = await getDb().select({ permission: platformRolePermissions.permission })
     .from(platformAdminRoleAssignments)
