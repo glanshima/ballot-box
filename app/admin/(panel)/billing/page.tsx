@@ -35,7 +35,6 @@ async function diagnoseBillingQuery<T>(queryName: string, query: Promise<T>): Pr
       queryName,
       deploymentEnvironment: process.env.VERCEL_ENV ?? process.env.NODE_ENV ?? 'unknown',
       errorName: typeof dbError.name === 'string' ? dbError.name : 'UnknownError',
-      message: typeof dbError.message === 'string' ? dbError.message : 'Database query failed',
       code: field('code'),
       table: field('table'),
       column: field('column'),
