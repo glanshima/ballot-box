@@ -124,7 +124,7 @@ async function PlatformBilling({ adminId, isAdministrator, canFinanceReview, can
         WHERE v.payment_id = payment_transactions.id AND v.admin_id = ${adminId}::uuid
       )`,
       approvalCount: sql<number>`(SELECT count(*)::int FROM billing_manual_payment_approvals a WHERE a.payment_id = payment_transactions.id)`,
-      financeRecommendation: sql<string | null>`(SELECT r.recommendation FROM billing_manual_payment_recommendations r WHERE r.payment_id = payment_transactions.id ORDER BY r.revision DESC LIMIT 1)`,
+      financeRecommendation: sql<string | null>`(SELECT r.recommendation FROM billing_manual_payment_recommendations r WHERE r.payment_id = payment_transactions.id LIMIT 1)`,
       financeNote: sql<string | null>`(SELECT r.note FROM billing_manual_payment_recommendations r WHERE r.payment_id = payment_transactions.id ORDER BY r.revision DESC LIMIT 1)`,
       financeReviewer: sql<string | null>`(SELECT a.name FROM billing_manual_payment_recommendations r JOIN admins a ON a.id = r.reviewer_admin_id WHERE r.payment_id = payment_transactions.id ORDER BY r.revision DESC LIMIT 1)`,
       financeReviewedAt: sql<Date | null>`(SELECT r.created_at FROM billing_manual_payment_recommendations r WHERE r.payment_id = payment_transactions.id LIMIT 1)`,
