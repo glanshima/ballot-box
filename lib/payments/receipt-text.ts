@@ -33,7 +33,7 @@ export function extractReceiptReference(text: string): string | null {
   // "Transaction No." label is separated from its 20+ digit value, while the
   // shorter RRN is read beside its own label. Recover only a unique long
   // numeric identifier when the receipt explicitly contains that label.
-  if (/\bopay\b/i.test(normalized) && /\btransaction\s+no\.?\b/i.test(normalized)) {
+  if (/\bopay\b/i.test(normalized) && /\btransaction\s+no\.?(?=\s|$)/i.test(normalized)) {
     const longNumbers = new Set([...normalized.matchAll(/\b\d{18,30}\b/g)].map(match => match[0]));
     if (longNumbers.size === 1) candidates.push({ value: [...longNumbers][0]!, priority: 0 });
   }
