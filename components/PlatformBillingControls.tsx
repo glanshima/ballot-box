@@ -1,6 +1,7 @@
 import { ActionForm } from '@/components/ActionForm';
 import { ReceiptImagePreview } from '@/components/ReceiptImagePreview';
 import { PaymentRequestDetails } from '@/components/PaymentRequestDetails';
+import { PaymentRequestFilterList } from '@/components/PaymentRequestFilterList';
 import { formatMoney } from '@/lib/payments/pricing';
 import { saveBillingSettings, grantBillingEntitlement, reviewManualPayment, requestBillingRefund, updateBillingRefund, saveBillingPlan, saveManualApprovalThreshold } from '@/lib/actions/billing-operations';
 
@@ -77,12 +78,25 @@ export function PlatformBillingControls({ settings, organisations, orders, refun
     <section className="card space-y-3">
       <h2 className="text-lg font-bold">Payment review and refunds</h2>
       <p className="hint">Confirm manual payments only after checking receipt of funds. Full refunds are available for unused purchased entitlements.</p>
-      {orders.filter(o => o.paymentStatus === 'awaiting_verification' || o.orderStatus === 'paid').map(o => {
+      {(() => {
+        const visibleOrders = orders.filter(o => o.paymentStatus === 'awaiting_verification' || o.paymentStatus === 'rejected' || o.orderStatus === 'paid');
+        const counts = {
+          all: visibleOrders.length,
+          new: visibleOrders.filter(o => o.paymentStatus === 'awaiting_verification' && o.isNewForAdmin).length,
+          pending: visibleOrders.filter(o => o.paymentStatus === 'awaiting_verification' && !o.isNewForAdmin).length,
+          approved: visibleOrders.filter(o => o.orderStatus === 'paid').length,
+          rejected: visibleOrders.filter(o => o.paymentStatus === 'rejected' || o.orderStatus === 'failed').length,
+        };
+        return <PaymentRequestFilterList counts={counts}>
+          {visibleOrders.map(o => {
         const refund = refunds.find(r => r.orderId === o.id && r.status !== 'failed');
         const isIncoming = o.paymentStatus === 'awaiting_verification';
         const isNew = isIncoming && o.isNewForAdmin;
-        const statusLabel = isIncoming ? (isNew ? 'NEW' : 'PENDING') : o.orderStatus === 'paid' ? 'APPROVED' : o.orderStatus.toUpperCase();
-        return <PaymentRequestDetails key={o.id} orderId={o.id} isNew={isNew}>
+        const isRejected = o.paymentStatus === 'rejected' || o.orderStatus === 'failed';
+        const statusLabel = isIncoming ? (isNew ? 'NEW' : 'PENDING') : o.orderStatus === 'paid' ? 'APPROVED' : 'REJECTED';
+        const statusKey = isIncoming ? (isNew ? 'new' : 'pending') : o.orderStatus === 'paid' ? 'approved' : 'rejected';
+        return <div key={o.id} data-payment-status={statusKey}>
+          <PaymentRequestDetails orderId={o.id} isNew={isNew}>
           <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 text-sm font-semibold">
             <span>{o.organisationName} · {o.id}</span>
             <span className={isNew ? 'rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-800' : 'rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700'}>{statusLabel}</span>
@@ -130,8 +144,11 @@ export function PlatformBillingControls({ settings, organisations, orders, refun
               <input type="hidden" name="orderId" value={o.id} />
               <label className="label">Refund reason<input className="input" name="reason" required minLength={5} maxLength={500} /></label>
             </ActionForm>}
-        </PaymentRequestDetails>;
-      })}
+          </PaymentRequestDetails>
+        </div>;
+          })}
+        </PaymentRequestFilterList>;
+      })()}
     </section>
   </>;
 }
