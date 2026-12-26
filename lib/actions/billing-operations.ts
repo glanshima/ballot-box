@@ -7,9 +7,9 @@ import { AppError, getStr, run, type ActionState } from '@/lib/action-utils';
 import { hasPlatformPermission, requireAdminAction, requirePlatformPermissionAction, requireSuperAction, requireSystemAdminOrganisationAction } from '@/lib/authz';
 import { logAudit } from '@/lib/audit';
 import { getDb, rowsOf } from '@/lib/db/client';
-import { billingPlans, billingSettings, billingRefunds, billingReceipts, billingManualPaymentRecommendations, billingManualPaymentFinalDecisions, organisations } from '@/lib/db/schema';
+import { billingPlans, billingSettings, billingRefunds, billingReceipts, organisations } from '@/lib/db/schema';
 
-import { getBillingSettings, getManualApprovalThresholdMinor } from '@/lib/payments/settings';
+import { getBillingSettings } from '@/lib/payments/settings';
 
 import { parseReceiptAmountToMinorUnits } from '@/lib/payments/pricing';
 
