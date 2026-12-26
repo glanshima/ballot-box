@@ -79,7 +79,8 @@ async function PlatformBilling() {
       extractedAmount: billingReceipts.extractedAmount, extractedAmountLabel: billingReceipts.extractedAmountLabel,
       extractedAmountRaw: billingReceipts.extractedAmountRaw, extractedAmountEvidence: billingReceipts.extractedAmountEvidence,
       extractionStatus: billingReceipts.extractionStatus, referenceSource: billingReceipts.referenceSource,
-      amountSource: billingReceipts.amountSource, submittedByName: admins.name, submittedByEmail: admins.email,
+      amountSource: billingReceipts.amountSource, receiptUploadedAt: billingReceipts.createdAt, receiptOcrText: billingReceipts.ocrText,
+      submittedAt: paymentTransactions.createdAt, submittedByName: admins.name, submittedByEmail: admins.email,
       approvalCount: sql<number>`(SELECT count(*)::int FROM billing_manual_payment_approvals a WHERE a.payment_id = payment_transactions.id)`,
       reviewerNames: sql<string[]>`ARRAY(SELECT a.name FROM billing_manual_payment_approvals m JOIN admins a ON a.id = m.reviewer_admin_id WHERE m.payment_id = payment_transactions.id ORDER BY m.created_at)`,
       reviewHistory: sql<Array<{ actor: string; eventType: string; verifiedAmountMinor: number | null; note: string; createdAt: string }>>`COALESCE((
