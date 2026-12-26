@@ -1,7 +1,6 @@
 'use client';
 
 import { useState } from 'react';
-import { Copy, Check } from 'lucide-react';
 
 export function OrderIdDisplay({ value }: { value: string }) {
   const [revealed, setRevealed] = useState(false);
@@ -39,7 +38,7 @@ export function OrderIdDisplay({ value }: { value: string }) {
         aria-label={copied ? 'Order ID copied' : 'Copy full order ID'}
         title={copied ? 'Copied full order ID' : 'Copy full order ID'}
       >
-        {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+        {copied ? <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg> : <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2" /><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3" /></svg>}
       </button>
       {copied && <span role="status" className="text-xs text-emerald-700">Copied</span>}
     </span>
