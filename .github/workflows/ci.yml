@@ -47,6 +47,7 @@ jobs:
     env:
       NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
       NEON_PROJECT_ID: old-silence-23313105
+      NEON_ORG_ID: org-polished-tree-48675637
     steps:
       - uses: actions/checkout@v4
 
@@ -60,7 +61,8 @@ jobs:
       - name: Verify Neon test credentials are configured
         run: |
           test -n "$NEON_API_KEY" || { echo "::error::Add NEON_API_KEY to repository Actions secrets."; exit 1; }
-          test -n "$NEON_PROJECT_ID" || { echo "::error::Add NEON_PROJECT_ID to repository Actions secrets."; exit 1; }
+          test -n "$NEON_PROJECT_ID" || { echo "::error::NEON_PROJECT_ID is not configured."; exit 1; }
+          test -n "$NEON_ORG_ID" || { echo "::error::NEON_ORG_ID is not configured."; exit 1; }
 
       - name: Provision a fresh isolated test branch and database
         run: |
