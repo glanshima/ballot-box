@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { HelpTip } from '@/components/HelpTip';
 import { MonitoringDashboard } from '@/components/MonitoringDashboard';
-import { requireAdminPage, isSuper } from '@/lib/authz';
+import { hasPlatformPermission, requireAdminPage, isSuper } from '@/lib/authz';
 import { getMonitoringSnapshot, type MonitoringFilters } from '@/lib/monitoring';
 
 export const metadata = { title: 'Election monitoring' };
@@ -13,6 +13,11 @@ const num = (value: string) => value && Number.isFinite(Number(value)) ? Number(
 export default async function Dashboard({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
   const user = await requireAdminPage();
+  if (user.role === 'platform_staff') {
+    const canViewBilling = await hasPlatformPermission(user, 'platform.billing.view') || await hasPlatformPermission(user, 'platform.billing.finance_review') || await hasPlatformPermission(user, 'platform.billing.final_decision');
+    if (canViewBilling) redirect('/admin/billing');
+    redirect('/admin/access-denied?reason=permission');
+  }
   const filters: MonitoringFilters = {
     status: one(params, 'status') || 'all',
     type: one(params, 'type') === 'candidate' || one(params, 'type') === 'poll' ? one(params, 'type') as 'candidate' | 'poll' : undefined,
