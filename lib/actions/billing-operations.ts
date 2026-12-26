@@ -4,10 +4,10 @@ import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { AppError, getStr, run, type ActionState } from '@/lib/action-utils';
-import { requireSuperAction, requireSystemAdminOrganisationAction } from '@/lib/authz';
+import { requireAdminAction, requirePlatformPermissionAction, requireSuperAction, requireSystemAdminOrganisationAction } from '@/lib/authz';
 import { logAudit } from '@/lib/audit';
 import { getDb, rowsOf } from '@/lib/db/client';
-import { billingPlans, billingSettings, billingRefunds, billingReceipts, organisations } from '@/lib/db/schema';
+import { billingPlans, billingSettings, billingRefunds, billingReceipts, billingManualPaymentRecommendations, billingManualPaymentFinalDecisions, organisations } from '@/lib/db/schema';
 
 import { getBillingSettings, getManualApprovalThresholdMinor } from '@/lib/payments/settings';
 
@@ -139,152 +139,184 @@ export async function submitManualPayment(_prev: ActionState, fd: FormData) {
   });
 }
 
-export async function reviewManualPayment(_prev: ActionState, fd: FormData) {
+/**
+ * Legacy single-stage review endpoint is intentionally disabled. Manual
+ * payments now require a Finance recommendation followed by Administrator's
+ * final decision. Keeping this exported stub prevents stale clients from
+ * bypassing the staged workflow.
+ */
+export async function reviewManualPayment(_prev: ActionState, _fd: FormData) {
   return run(async () => {
-    const actor = await requireSuperAction();
-    const orderId = uuidField(fd, 'orderId');
-    const decision = getStr(fd, 'decision');
-    if (decision !== 'approve' && decision !== 'reject') throw new AppError('Choose a review decision.');
-    const note = reason(fd);
-    const db = getDb();
-    const [target] = rowsOf<{ payment_id: string; organisation_id: string; amount_minor: number; currency: string; submitted_amount_minor: number }>(await db.execute(sql`
-      SELECT p.id AS payment_id, o.organisation_id, o.amount_minor, o.currency, p.amount_minor AS submitted_amount_minor
-      FROM election_orders o JOIN payment_transactions p ON p.order_id = o.id
-      JOIN billing_receipts r ON r.order_id = o.id AND r.reference = p.provider_reference
-      WHERE o.id = ${orderId}::uuid AND o.status = 'pending' AND p.currency = o.currency
-        AND p.provider IN ('bank_transfer','cash') AND p.status = 'awaiting_verification'
-        AND p.submitted_by_admin_id IS DISTINCT FROM ${actor.id}::uuid
-      LIMIT 1
-    `));
-    if (!target) throw new AppError('This payment is no longer awaiting review.');
-    if (decision === 'reject') {
-      const rejected = rowsOf<{ organisation_id: string }>(await db.execute(sql`
-        WITH changed AS (
-          UPDATE payment_transactions SET status = 'rejected', verified_by_admin_id = ${actor.id}::uuid,
-            verified_at = now(), updated_at = now(),
-            verification_metadata = verification_metadata || jsonb_build_object('reviewNote', ${note}::text)
-          WHERE id = ${target.payment_id}::uuid AND status = 'awaiting_verification'
-            AND submitted_by_admin_id IS DISTINCT FROM ${actor.id}::uuid
-            AND EXISTS (SELECT 1 FROM election_orders o WHERE o.id = payment_transactions.order_id AND o.status = 'pending')
-          RETURNING order_id
-        ), order_update AS (
-          UPDATE election_orders SET status = 'failed', updated_at = now()
-          WHERE id IN (SELECT order_id FROM changed) RETURNING organisation_id
-        ), event AS (
-          INSERT INTO billing_manual_payment_review_events (payment_id, actor_admin_id, event_type,
-            expected_amount_minor, submitted_amount_minor, note)
-          SELECT ${target.payment_id}::uuid, ${actor.id}::uuid, 'rejected',
-            ${target.amount_minor}, ${target.submitted_amount_minor}, ${note}
-          FROM order_update RETURNING payment_id
-        ) SELECT organisation_id FROM order_update
-      `));
-      if (!rejected.length) throw new AppError('This payment is no longer awaiting review.');
-      await audit(actor, 'manual.reject', target.organisation_id, orderId, { note });
-      await queueBillingNotice(orderId, 'manual.reject', 'Payment review completed', 'Your payment was not confirmed. Contact BallotBox support for details.');
-      refresh();
-      return 'Payment rejected.';
-    }
-
-    const verifiedAmountMinor = amountToMinorUnits(getStr(fd, 'verifiedAmount') ?? '', target.currency);
-    if (verifiedAmountMinor !== target.amount_minor || target.submitted_amount_minor !== target.amount_minor) {
-      await db.execute(sql`
-        INSERT INTO billing_manual_payment_review_events (payment_id, actor_admin_id, event_type,
-          expected_amount_minor, submitted_amount_minor, verified_amount_minor, note)
-        VALUES (${target.payment_id}::uuid, ${actor.id}::uuid, 'amount_mismatch',
-          ${target.amount_minor}, ${target.submitted_amount_minor}, ${verifiedAmountMinor}, ${note})
-      `);
-      await audit(actor, 'manual.amount_mismatch', target.organisation_id, orderId, {
-        expectedAmountMinor: target.amount_minor, submittedAmountMinor: target.submitted_amount_minor,
-        verifiedAmountMinor, note,
-      });
-      throw new AppError('The submitted and independently verified amounts must both exactly match the election price. No entitlement was issued.');
-    }
-
-    const threshold = await getManualApprovalThresholdMinor();
-    const requiredApprovals = target.amount_minor > threshold ? 2 : 1;
-    const approvalRows = rowsOf<{ approvals: number; inserted: number }>(await db.execute(sql`
-      WITH locked AS MATERIALIZED (
-        SELECT p.id FROM payment_transactions p JOIN election_orders o ON o.id = p.order_id
-        WHERE p.id = ${target.payment_id}::uuid AND p.status = 'awaiting_verification'
-          AND o.status = 'pending' AND p.submitted_by_admin_id IS DISTINCT FROM ${actor.id}::uuid
-        FOR UPDATE OF p, o
-      ), approval AS (
-        INSERT INTO billing_manual_payment_approvals (payment_id, reviewer_admin_id, verified_amount_minor, note)
-        SELECT id, ${actor.id}::uuid, ${verifiedAmountMinor}, ${note} FROM locked
-        ON CONFLICT (payment_id, reviewer_admin_id) DO NOTHING RETURNING payment_id
-      ), event AS (
-        INSERT INTO billing_manual_payment_review_events (payment_id, actor_admin_id, event_type,
-          expected_amount_minor, submitted_amount_minor, verified_amount_minor, note)
-        SELECT ${target.payment_id}::uuid, ${actor.id}::uuid, 'approval_recorded',
-          ${target.amount_minor}, ${target.submitted_amount_minor}, ${verifiedAmountMinor}, ${note}
-        FROM approval RETURNING payment_id
-      )
-      SELECT
-        (SELECT count(*)::int FROM billing_manual_payment_approvals
-          WHERE payment_id = ${target.payment_id}::uuid
-            AND verified_amount_minor = ${target.amount_minor}) AS approvals,
-        (SELECT count(*)::int FROM approval) AS inserted
-    `));
-    const recorded = approvalRows[0];
-    if (!recorded || recorded.inserted !== 1) throw new AppError('This reviewer has already approved this payment, or it is no longer awaiting review.');
-
-    const completionRows = rowsOf<{ completed: boolean; entitlement_issued: boolean; payment_status: string | null }>(await db.execute(sql`
-      WITH locked AS MATERIALIZED (
-        SELECT p.id, p.order_id FROM payment_transactions p JOIN election_orders o ON o.id = p.order_id
-        WHERE p.id = ${target.payment_id}::uuid AND p.status = 'awaiting_verification'
-          AND o.status = 'pending'
-        FOR UPDATE OF p, o
-      ), counts AS (
-        SELECT count(*)::int AS approvals FROM billing_manual_payment_approvals
-        WHERE payment_id = ${target.payment_id}::uuid
-          AND verified_amount_minor = ${target.amount_minor}
-      ), completed AS (
-        UPDATE payment_transactions p SET status = 'confirmed', verified_by_admin_id = ${actor.id}::uuid,
-          verified_at = now(), updated_at = now(),
-          verification_metadata = p.verification_metadata || jsonb_build_object(
-            'reviewNote', ${note}::text, 'requiredApprovals', ${requiredApprovals}, 'verifiedAmountMinor', ${verifiedAmountMinor})
-        FROM locked l, counts c
-        WHERE p.id = l.id AND c.approvals >= ${requiredApprovals}
-        RETURNING p.order_id
-      ), paid AS (
-        UPDATE election_orders o SET status = 'paid', updated_at = now()
-        FROM completed c WHERE o.id = c.order_id RETURNING o.id, o.organisation_id
-      ), issued AS (
-        INSERT INTO election_entitlements (organisation_id, source, order_id, status)
-        SELECT organisation_id, 'purchase', id, 'available' FROM paid
-        ON CONFLICT (order_id) DO NOTHING RETURNING id
-      )
-      SELECT
-        (EXISTS(SELECT 1 FROM completed) OR EXISTS(
-          SELECT 1 FROM payment_transactions p
-          WHERE p.id = ${target.payment_id}::uuid AND p.status = 'confirmed'
-        )) AS completed,
-        (EXISTS(SELECT 1 FROM issued) OR EXISTS(
-          SELECT 1 FROM election_entitlements e
-          WHERE e.order_id = ${orderId}::uuid AND e.status = 'available'
-        )) AS entitlement_issued,
-        (SELECT p.status FROM payment_transactions p WHERE p.id = ${target.payment_id}::uuid) AS payment_status
-    `));
-    const completion = completionRows[0];
-    if (!completion) throw new AppError('Payment review completion could not be confirmed. Inspect the order before retrying.');
-    if (completion.completed && !completion.entitlement_issued) throw new AppError('Payment status changed, but no available entitlement was found. Stop and inspect the order before retrying.');
-    await audit(actor, 'manual.approval_recorded', target.organisation_id, orderId, {
-      verifiedAmountMinor, requiredApprovals, approvalsRecorded: recorded.approvals + recorded.inserted, note,
-    });
-    refresh();
-    if (!completion.completed) {
-      if (completion.payment_status !== 'awaiting_verification') {
-        throw new AppError('The payment is no longer awaiting review. Refresh the billing page and inspect its current status.');
-      }
-      return requiredApprovals > 1
-        ? 'Approval recorded. A second distinct Super Admin must verify this payment before the entitlement is issued.'
-        : 'Approval recorded, but the payment is still pending. Refresh and inspect its status before taking further action.';
-    }
-    await queueBillingNotice(orderId, 'manual.approve', 'Payment review completed', 'Your payment was confirmed and your election entitlement is available.');
-    return 'Payment confirmed and entitlement issued.';
+    await requireAdminAction();
+    throw new AppError('The old payment review flow is disabled. Use the Finance recommendation and Administrator final-decision stages.');
   });
 }
 
+export async function recommendManualPayment(_prev: ActionState, fd: FormData) {
+  return run(async () => {
+    const actor = await requirePlatformPermissionAction('platform.billing.finance_review');
+    const orderId = uuidField(fd, 'orderId');
+    const recommendation = getStr(fd, 'recommendation');
+    if (recommendation !== 'verified' && recommendation !== 'rejected') throw new AppError('Choose a Finance recommendation.');
+    const note = reason(fd);
+    const db = getDb();
+    const [target] = rowsOf<{ payment_id: string; organisation_id: string; amount_minor: number; currency: string; submitted_amount_minor: number }>(await db.execute(sql`
+      SELECT p.id AS payment_id, o.organisation_id, o.amount_minor, o.currency,
+        p.amount_minor AS submitted_amount_minor
+      FROM election_orders o
+      JOIN payment_transactions p ON p.order_id = o.id
+      JOIN billing_receipts r ON r.order_id = o.id AND r.reference = p.provider_reference
+      WHERE o.id = ${orderId}::uuid AND o.status = 'pending'
+        AND p.currency = o.currency AND p.provider IN ('bank_transfer','cash')
+        AND p.status = 'awaiting_verification'
+        AND p.submitted_by_admin_id IS DISTINCT FROM ${actor.id}::uuid
+      LIMIT 1
+    `));
+    if (!target) throw new AppError('This payment is no longer awaiting Finance review.');
+    let verifiedAmountMinor: number | null = null;
+    if (recommendation === 'verified') {
+      verifiedAmountMinor = amountToMinorUnits(getStr(fd, 'verifiedAmount') ?? '', target.currency);
+      if (verifiedAmountMinor !== target.amount_minor || target.submitted_amount_minor !== target.amount_minor) {
+        await db.execute(sql`
+          INSERT INTO billing_manual_payment_review_events (payment_id, actor_admin_id, event_type,
+            expected_amount_minor, submitted_amount_minor, verified_amount_minor, note)
+          VALUES (${target.payment_id}::uuid, ${actor.id}::uuid, 'amount_mismatch',
+            ${target.amount_minor}, ${target.submitted_amount_minor}, ${verifiedAmountMinor}, ${note})
+        `);
+        await audit(actor, 'manual.finance_amount_mismatch', target.organisation_id, orderId, {
+          expectedAmountMinor: target.amount_minor, submittedAmountMinor: target.submitted_amount_minor,
+          verifiedAmountMinor, note,
+        });
+        throw new AppError('The submitted and independently verified amounts must both exactly match the election price. No entitlement was issued.');
+      }
+    }
+    const inserted = rowsOf<{ payment_id: string }>(await db.execute(sql`
+      WITH locked AS MATERIALIZED (
+        SELECT p.id FROM payment_transactions p
+        JOIN election_orders o ON o.id = p.order_id
+        WHERE p.id = ${target.payment_id}::uuid AND p.status = 'awaiting_verification'
+          AND o.status = 'pending' AND p.submitted_by_admin_id IS DISTINCT FROM ${actor.id}::uuid
+        FOR UPDATE OF p, o
+      )
+      INSERT INTO billing_manual_payment_recommendations
+        (payment_id, reviewer_admin_id, recommendation, verified_amount_minor, note)
+      SELECT id, ${actor.id}::uuid, ${recommendation}, ${verifiedAmountMinor}, ${note}
+      FROM locked
+      ON CONFLICT (payment_id) DO NOTHING
+      RETURNING payment_id
+    `));
+    if (!inserted.length) throw new AppError('A Finance recommendation has already been recorded, or the payment is no longer awaiting review.');
+    await audit(actor, 'manual.finance_recommendation', target.organisation_id, orderId, {
+      recommendation, verifiedAmountMinor, note,
+    });
+    refresh();
+    return recommendation === 'verified'
+      ? 'Finance recommendation recorded. The payment is now ready for the Administrator’s final decision.'
+      : 'Finance recommends rejection. The payment remains Awaiting Verification until the Administrator makes the final decision.';
+  });
+}
+
+export async function decideManualPayment(_prev: ActionState, fd: FormData) {
+  return run(async () => {
+    const actor = await requirePlatformPermissionAction('platform.billing.final_decision');
+    if (actor.role !== 'super_admin') throw new AppError('Only the Administrator can make the final payment decision.');
+    const orderId = uuidField(fd, 'orderId');
+    const decision = getStr(fd, 'decision');
+    if (decision !== 'approve' && decision !== 'reject') throw new AppError('Choose a final decision.');
+    const note = reason(fd);
+    const db = getDb();
+    const [target] = rowsOf<{ payment_id: string; organisation_id: string; amount_minor: number; currency: string; submitted_amount_minor: number; recommendation: string; finance_amount_minor: number | null }>(await db.execute(sql`
+      SELECT p.id AS payment_id, o.organisation_id, o.amount_minor, o.currency,
+        p.amount_minor AS submitted_amount_minor, r.recommendation,
+        r.verified_amount_minor AS finance_amount_minor
+      FROM election_orders o
+      JOIN payment_transactions p ON p.order_id = o.id
+      JOIN billing_receipts receipt ON receipt.order_id = o.id AND receipt.reference = p.provider_reference
+      JOIN billing_manual_payment_recommendations r ON r.payment_id = p.id
+      WHERE o.id = ${orderId}::uuid AND o.status = 'pending'
+        AND p.currency = o.currency AND p.provider IN ('bank_transfer','cash')
+        AND p.status = 'awaiting_verification'
+        AND p.submitted_by_admin_id IS DISTINCT FROM ${actor.id}::uuid
+      LIMIT 1
+    `));
+    if (!target) throw new AppError('This payment has no Finance recommendation or is no longer awaiting the Administrator’s decision.');
+    if (decision === 'approve') {
+      if (target.recommendation !== 'verified') throw new AppError('Finance did not recommend verification. The Administrator may record a final rejection only.');
+      const independentlyVerified = amountToMinorUnits(getStr(fd, 'verifiedAmount') ?? '', target.currency);
+      if (independentlyVerified !== target.amount_minor || target.finance_amount_minor !== target.amount_minor || target.submitted_amount_minor !== target.amount_minor) {
+        throw new AppError('The submitted amount, Finance-verified amount and Administrator-verified amount must all match the order price.');
+      }
+    }
+    const result = rowsOf<{ payment_id: string; organisation_id: string; payment_status: string; entitlement_issued: boolean }>(await db.execute(sql`
+      WITH locked AS MATERIALIZED (
+        SELECT p.id, p.order_id, o.organisation_id, o.amount_minor, p.amount_minor AS submitted_amount_minor,
+          r.verified_amount_minor AS finance_amount_minor
+        FROM payment_transactions p
+        JOIN election_orders o ON o.id = p.order_id
+        JOIN billing_manual_payment_recommendations r ON r.payment_id = p.id
+        WHERE p.id = ${target.payment_id}::uuid AND p.status = 'awaiting_verification'
+          AND o.status = 'pending' AND r.recommendation = ${target.recommendation}
+        FOR UPDATE OF p, o
+      ), decision AS (
+        INSERT INTO billing_manual_payment_final_decisions
+          (payment_id, administrator_id, decision, verified_amount_minor, note)
+        SELECT id, ${actor.id}::uuid, ${decision === 'approve' ? 'verified' : 'rejected'},
+          ${decision === 'approve' ? target.amount_minor : null}, ${note}
+        FROM locked
+        WHERE ${decision === 'reject' || target.recommendation === 'verified'}
+        ON CONFLICT (payment_id) DO NOTHING
+        RETURNING payment_id
+      ), changed AS (
+        UPDATE payment_transactions p SET
+          status = ${decision === 'approve' ? 'confirmed' : 'rejected'},
+          verified_by_admin_id = ${actor.id}::uuid,
+          verified_at = now(), updated_at = now(),
+          verification_metadata = p.verification_metadata || jsonb_build_object(
+            'administratorDecision', ${decision === 'approve' ? 'verified' : 'rejected'},
+            'administratorNote', ${note}, 'financeRecommendation', ${target.recommendation})
+        FROM locked l, decision d
+        WHERE p.id = l.id
+        RETURNING p.order_id, p.id
+      ), order_update AS (
+        UPDATE election_orders o SET status = ${decision === 'approve' ? 'paid' : 'failed'}, updated_at = now()
+        FROM changed c WHERE o.id = c.order_id
+        RETURNING o.id, o.organisation_id
+      ), issued AS (
+        INSERT INTO election_entitlements (organisation_id, source, order_id, status)
+        SELECT organisation_id, 'purchase', id, 'available' FROM order_update
+        WHERE ${decision === 'approve'}
+        ON CONFLICT (order_id) DO NOTHING
+        RETURNING id
+      ), event AS (
+        INSERT INTO billing_manual_payment_review_events (payment_id, actor_admin_id, event_type,
+          expected_amount_minor, submitted_amount_minor, verified_amount_minor, note)
+        SELECT l.id, ${actor.id}::uuid, ${decision === 'approve' ? 'approval_recorded' : 'rejected'},
+          l.amount_minor, l.submitted_amount_minor,
+          ${decision === 'approve' ? target.amount_minor : null}, ${note}
+        FROM locked l JOIN order_update o ON o.id = l.order_id
+        RETURNING payment_id
+      )
+      SELECT c.id AS payment_id, o.organisation_id,
+        p.status AS payment_status,
+        (EXISTS (SELECT 1 FROM election_entitlements e WHERE e.order_id = o.id AND e.status = 'available')) AS entitlement_issued
+      FROM changed c
+      JOIN order_update o ON o.id = c.order_id
+      JOIN payment_transactions p ON p.id = c.id
+    `));
+    if (!result.length) throw new AppError('The final decision was already recorded or the payment state changed. Refresh and inspect the payment before retrying.');
+    const completed = result[0];
+    if (decision === 'approve' && !completed.entitlement_issued) throw new AppError('Payment was confirmed, but the entitlement could not be verified. Stop and inspect this order before retrying.');
+    await audit(actor, decision === 'approve' ? 'manual.administrator_verified' : 'manual.administrator_rejected', target.organisation_id, orderId, {
+      financeRecommendation: target.recommendation, verifiedAmountMinor: decision === 'approve' ? target.amount_minor : null, note,
+    });
+    await queueBillingNotice(orderId, decision === 'approve' ? 'manual.approve' : 'manual.reject', 'Payment review completed',
+      decision === 'approve'
+        ? 'Your payment was confirmed and your election entitlement is available.'
+        : 'Your payment was not confirmed. Contact BallotBox support for details.');
+    refresh();
+    return decision === 'approve' ? 'Payment verified and entitlement issued.' : 'Payment rejected by the Administrator.';
+  });
+}
 
 /** Record the first time this Super Admin opens a manual payment request. */
 export async function markManualPaymentViewed(orderId: string) {
