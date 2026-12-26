@@ -15,6 +15,7 @@ type Order = {
   referenceSource: string | null; amountSource: string | null; submittedByName: string | null;
   submittedByEmail: string | null; receiptUploadedAt: Date | null; submittedAt: Date | null; receiptOcrText: string | null; reviewerNames: string[]; approvalCount: number;
   isNewForAdmin: boolean;
+  firstViewedAt: Date | null;
   reviewHistory: { actor: string; eventType: string; verifiedAmountMinor: number | null; note: string; createdAt: string }[];
 };
 type Refund = { orderId: string; reference: string; status: string; reason: string };
@@ -92,7 +93,6 @@ export function PlatformBillingControls({ settings, organisations, orders, refun
         const refund = refunds.find(r => r.orderId === o.id && r.status !== 'failed');
         const isIncoming = o.paymentStatus === 'awaiting_verification';
         const isNew = isIncoming && o.isNewForAdmin;
-        const isRejected = o.paymentStatus === 'rejected' || o.orderStatus === 'failed';
         const statusLabel = isIncoming ? (isNew ? 'NEW' : 'PENDING') : o.orderStatus === 'paid' ? 'APPROVED' : 'REJECTED';
         const statusKey = isIncoming ? (isNew ? 'new' : 'pending') : o.orderStatus === 'paid' ? 'approved' : 'rejected';
         return <div key={o.id} data-payment-status={statusKey}>
@@ -108,6 +108,7 @@ export function PlatformBillingControls({ settings, organisations, orders, refun
               <p><strong>Submitted by:</strong> {o.submittedByName ?? 'Unknown'}{o.submittedByEmail ? ` · ${o.submittedByEmail}` : ''}</p>
               <p><strong>Receipt uploaded:</strong> {o.receiptUploadedAt ? o.receiptUploadedAt.toLocaleString('en-NG', { timeZone: 'Africa/Lagos' }) : 'Not recorded'}</p>
               <p><strong>Payment submitted:</strong> {o.submittedAt ? o.submittedAt.toLocaleString('en-NG', { timeZone: 'Africa/Lagos' }) : 'Not recorded'}</p>
+              {o.firstViewedAt && <p><strong>First viewed by you:</strong> {o.firstViewedAt.toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}</p>}
               <p><strong>Reference:</strong> <code>{o.reference ?? '—'}</code> ({o.referenceSource ?? 'user-confirmed'})</p>
               <p><strong>OCR reference:</strong> <code>{o.extractedReference ?? 'Not extracted'}</code></p>
               <p><strong>OCR amount:</strong> {o.extractedAmount ? `${o.currency} ${o.extractedAmount}` : 'Not extracted'}{o.extractedAmountLabel ? ` · label: ${o.extractedAmountLabel}` : ''}</p>
