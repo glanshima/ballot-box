@@ -130,11 +130,11 @@ export function PlatformBillingControls({ settings, organisations, orders, refun
               <a className="text-blue-700 underline" href={`/api/billing/receipts/${o.receiptId}?download=1`} target="_blank" rel="noreferrer">Download original receipt</a>
             </div>}
             {canFinanceReview && !isAdministrator && <div className="mt-3 grid gap-3 sm:grid-cols-2">
-              {(['verified','rejected','more_information'] as const).map(recommendation =>
-                <ActionForm key={recommendation} action={recommendManualPayment} className="space-y-2" submitLabel={recommendation === 'verified' ? 'Recommend verification' : recommendation === 'rejected' ? 'Recommend rejection' : 'Request more information'} confirm="Record this Finance review outcome?">
+              {(['verified','rejected'] as const).map(recommendation =>
+                <ActionForm key={recommendation} action={recommendManualPayment} className="space-y-2" submitLabel={recommendation === 'verified' ? 'Recommend verification' : 'Recommend rejection'} confirm="Record this Finance recommendation?">
                   <input type="hidden" name="orderId" value={o.id} /><input type="hidden" name="recommendation" value={recommendation} />
                   {recommendation === 'verified' && <label className="label">Finance-verified amount ({o.currency}, major units)<input className="input" name="verifiedAmount" type="text" inputMode="decimal" required placeholder="e.g. 20,000.00" /></label>}
-                  <label className="label">{recommendation === 'more_information' ? 'Information required' : 'Finance review note'}<input className="input" name="reason" required minLength={5} maxLength={500} /></label>
+                  <label className="label">Finance review note<input className="input" name="reason" required minLength={5} maxLength={500} /></label>
                 </ActionForm>)}
             </div>}
             {canFinalDecision && (o.financeRecommendation === 'verified' || o.financeRecommendation === 'rejected') && <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -149,7 +149,6 @@ export function PlatformBillingControls({ settings, organisations, orders, refun
               </ActionForm>
             </div>}
             {!isAdministrator && !canFinanceReview && <p className="hint mt-3">You have read-only billing access. You cannot review or decide this payment.</p>}
-            {canFinanceReview && !isAdministrator && o.financeRecommendation === 'more_information' && <p className="hint mt-3">Awaiting additional information from the organisation. You can record a new Finance review after updated evidence is submitted.</p>}
             {canFinanceReview && !isAdministrator && (o.financeRecommendation === 'verified' || o.financeRecommendation === 'rejected') && <p className="hint mt-3">Finance review recorded. Awaiting the Administrator's final decision.</p>}
 
           </> : isAdministrator && refund ?
