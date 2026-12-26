@@ -186,6 +186,8 @@ export async function setPlatformStaffActive(adminId: string, active: boolean, _
       UPDATE admins SET is_active = ${active}, account_status = ${active ? 'active' : 'suspended'},
         session_version = session_version + 1
       WHERE id = ${adminId}::uuid AND role = 'platform_staff'
+        AND account_status <> 'invitation_pending'
+        AND (account_status = 'active' OR ${active} = true)
       RETURNING id
     `));
     if (!changed.length) throw new AppError('Platform staff account not found.');
