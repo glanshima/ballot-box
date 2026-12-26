@@ -18,7 +18,7 @@ export const metadata = { title: 'Billing' };
 export default async function BillingPage() {
   const user = await requireAdminPage();
   const surface = billingSurfaceForRole(user.role);
-  if (surface === 'platform') return <PlatformBilling />;
+  if (surface === 'platform') return <PlatformBilling adminId={user.id} />;
   if (surface === 'denied') redirect('/admin');
 
   const db = getDb();
@@ -26,7 +26,7 @@ export default async function BillingPage() {
   const orgIds = orgs.map((org) => org.id);
   const [orders, credits] = orgIds.length ? await Promise.all([
     db.select({ id: electionOrders.id, organisationId: electionOrders.organisationId, amountMinor: electionOrders.amountMinor, currency: electionOrders.currency, paymentMethod: electionOrders.paymentMethod, status: electionOrders.status, createdAt: electionOrders.createdAt, reference: paymentTransactions.providerReference, paymentStatus: paymentTransactions.status })
-      .from(electionOrders).leftJoin(paymentTransactions, eq(paymentTransactions.orderId, electionOrders.id)).where(inArray(electionOrders.organisationId, orgIds)).orderBy(desc(electionOrders.createdAt)),
+      .from(electionOrders).leftJoin(paymentTransactions, eq(paymentTransactions.orderId, electionOrders.id)).where(inArray(electionOrders.organisationId, orgIds)).orderBy(desc(paymentTransactions.createdAt), desc(electionOrders.createdAt)),
     db.select({ organisationId: electionEntitlements.organisationId, status: electionEntitlements.status, count: sql<number>`count(*)::int` }).from(electionEntitlements)
       .where(inArray(electionEntitlements.organisationId, orgIds)).groupBy(electionEntitlements.organisationId, electionEntitlements.status),
   ]) : [[], []];
@@ -65,7 +65,7 @@ export default async function BillingPage() {
   </div>;
 }
 
-async function PlatformBilling() {
+async function PlatformBilling({ adminId }: { adminId: string }) {
   const db = getDb();
   const [orgs, orders, orderCounts, entitlementCounts, credits, audit] = await Promise.all([
     db.select({ id: organisations.id, name: organisations.name, status: organisations.status }).from(organisations).orderBy(asc(organisations.name)),
@@ -81,6 +81,10 @@ async function PlatformBilling() {
       extractionStatus: billingReceipts.extractionStatus, referenceSource: billingReceipts.referenceSource,
       amountSource: billingReceipts.amountSource, receiptUploadedAt: billingReceipts.createdAt, receiptOcrText: billingReceipts.ocrText,
       submittedAt: paymentTransactions.createdAt, submittedByName: admins.name, submittedByEmail: admins.email,
+      isNewForAdmin: sql<boolean>`payment_transactions.status = 'awaiting_verification' AND NOT EXISTS (
+        SELECT 1 FROM billing_manual_payment_views v
+        WHERE v.payment_id = payment_transactions.id AND v.admin_id = ${adminId}::uuid
+      )`,
       approvalCount: sql<number>`(SELECT count(*)::int FROM billing_manual_payment_approvals a WHERE a.payment_id = payment_transactions.id)`,
       reviewerNames: sql<string[]>`ARRAY(SELECT a.name FROM billing_manual_payment_approvals m JOIN admins a ON a.id = m.reviewer_admin_id WHERE m.payment_id = payment_transactions.id ORDER BY m.created_at)`,
       reviewHistory: sql<Array<{ actor: string; eventType: string; verifiedAmountMinor: number | null; note: string; createdAt: string }>>`COALESCE((
