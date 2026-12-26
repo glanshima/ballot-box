@@ -13,7 +13,7 @@ describe('Google Vision receipt reading', () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
       responses: [{
         fullTextAnnotation: {
-          text: 'Transaction Reference: ABC123456\\nAmount Paid: NGN 20,000.00',
+          text: 'Transaction Reference: ABC123456\nAmount Paid: NGN 20,000.00',
         },
       }],
     }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
@@ -45,7 +45,7 @@ describe('Google Vision receipt reading', () => {
       'Date/Time 11/10/2026 21:18',
       'SessionID 100004261011201851173996147230',
       'Transaction No. 261011020100187443530814',
-    ].join('\\n');
+    ].join('\n');
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({
       responses: [{ fullTextAnnotation: { text: receiptText } }],
     }), { status: 200 })));
@@ -63,7 +63,7 @@ describe('Google Vision receipt reading', () => {
     const text = [
       'SessionID 100004261011201851173996147230',
       'Transaction No. 261011020100187443530814',
-    ].join('\\n');
+    ].join('\n');
     expect(extractReceiptReference(text)).toBe('261011020100187443530814');
   });
 
@@ -71,12 +71,12 @@ describe('Google Vision receipt reading', () => {
     const text = [
       'Transaction No. 261011020100187443530814',
       'Transaction Reference: ABC123456',
-    ].join('\\n');
+    ].join('\n');
     expect(extractReceiptReference(text)).toBeNull();
   });
 
   it('does not guess between multiple standalone currency amounts', () => {
-    expect(extractReceiptAmountEvidence('₦20,000.00\\n₦5,000.00')).toBeNull();
+    expect(extractReceiptAmountEvidence('₦20,000.00\n₦5,000.00')).toBeNull();
   });
 
   it('keeps the receipt readable when neither field can be extracted', async () => {
