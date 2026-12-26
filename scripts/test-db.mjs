@@ -72,8 +72,9 @@ if (!project) {
 }
 
 const branches = (await api(apiKey, 'GET', `/projects/${project.id}/branches`)).branches ?? [];
-const parent = branches.find((b) => b.default) ?? branches.find((b) => b.primary);
-if (!parent) throw new Error('No default branch found in the Neon project.');
+// Integration testing must branch from DEVELOPMENT, never production.
+const parent = branches.find((b) => b.name === 'development');
+if (!parent) throw new Error('No Neon development branch found. Refusing to create an integration-test branch from production.');
 
 const recreate = process.argv.includes('--recreate');
 let testBranch = branches.find((b) => b.name === BRANCH_NAME);
