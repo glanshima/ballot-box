@@ -10,7 +10,7 @@ type Order = {
   extractedReference: string | null; extractedAmount: string | null; extractedAmountLabel: string | null;
   extractedAmountRaw: string | null; extractedAmountEvidence: string | null; extractionStatus: string | null;
   referenceSource: string | null; amountSource: string | null; submittedByName: string | null;
-  submittedByEmail: string | null; reviewerNames: string[]; approvalCount: number;
+  submittedByEmail: string | null; receiptUploadedAt: Date | null; submittedAt: Date | null; receiptOcrText: string | null; reviewerNames: string[]; approvalCount: number;
   reviewHistory: { actor: string; eventType: string; verifiedAmountMinor: number | null; note: string; createdAt: string }[];
 };
 type Refund = { orderId: string; reference: string; status: string; reason: string };
@@ -83,6 +83,8 @@ export function PlatformBillingControls({ settings, organisations, orders, refun
               <p><strong>Order price:</strong> {formatMoney(o.amountMinor, o.currency)}</p>
               <p><strong>Submitted amount:</strong> {o.paymentAmountMinor == null ? 'Not recorded' : formatMoney(o.paymentAmountMinor, o.currency)}</p>
               <p><strong>Submitted by:</strong> {o.submittedByName ?? 'Unknown'}{o.submittedByEmail ? ` · ${o.submittedByEmail}` : ''}</p>
+              <p><strong>Receipt uploaded:</strong> {o.receiptUploadedAt ? o.receiptUploadedAt.toLocaleString('en-NG', { timeZone: 'Africa/Lagos' }) : 'Not recorded'}</p>
+              <p><strong>Payment submitted:</strong> {o.submittedAt ? o.submittedAt.toLocaleString('en-NG', { timeZone: 'Africa/Lagos' }) : 'Not recorded'}</p>
               <p><strong>Reference:</strong> <code>{o.reference ?? '—'}</code> ({o.referenceSource ?? 'user-confirmed'})</p>
               <p><strong>OCR reference:</strong> <code>{o.extractedReference ?? 'Not extracted'}</code></p>
               <p><strong>OCR amount:</strong> {o.extractedAmount ? `${o.currency} ${o.extractedAmount}` : 'Not extracted'}{o.extractedAmountLabel ? ` · label: ${o.extractedAmountLabel}` : ''}</p>
@@ -90,6 +92,7 @@ export function PlatformBillingControls({ settings, organisations, orders, refun
               <p><strong>Review approvals:</strong> {o.approvalCount} {o.approvalCount === 1 ? 'reviewer' : 'reviewers'}{o.reviewerNames.length ? ` · ${o.reviewerNames.join(', ')}` : ''}</p>
             </div>
             {o.extractedAmountEvidence && <p className="mt-2 rounded bg-slate-50 p-2 text-xs text-slate-700"><strong>OCR evidence:</strong> {o.extractedAmountEvidence}</p>}
+            {o.receiptOcrText && <details className="mt-2 rounded border border-slate-200 p-2"><summary className="cursor-pointer text-xs font-semibold">View full OCR text returned by Google Vision</summary><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs text-slate-700">{o.receiptOcrText.slice(0, 12000)}</pre></details>}
             {o.reviewHistory.length > 0 && <div className="mt-3 space-y-2 text-xs">
               <strong>Review history</strong>
               <ul className="space-y-1">{o.reviewHistory.map((event, index) => <li key={index} className="rounded bg-slate-50 p-2">
@@ -98,7 +101,14 @@ export function PlatformBillingControls({ settings, organisations, orders, refun
                 <p>{event.note}</p>
               </li>)}</ul>
             </div>}
-            {o.receiptId && <p className="mt-2"><a className="text-blue-700 underline" href={`/api/billing/receipts/${o.receiptId}`} target="_blank" rel="noreferrer">Open original receipt</a></p>}
+            {o.receiptId && <div className="mt-3 space-y-2">
+              <div className="overflow-hidden rounded-lg border border-slate-200 bg-slate-50 p-2">
+                <a href={`/api/billing/receipts/${o.receiptId}`} target="_blank" rel="noreferrer" aria-label="Open full receipt image">
+                  <img src={`/api/billing/receipts/${o.receiptId}`} alt="Uploaded payment receipt" className="mx-auto max-h-[520px] w-full object-contain" loading="lazy" />
+                </a>
+              </div>
+              <a className="text-blue-700 underline" href={`/api/billing/receipts/${o.receiptId}`} target="_blank" rel="noreferrer">Open original receipt</a>
+            </div>}
             <div className="mt-3 grid gap-3 sm:grid-cols-2">{(['approve','reject'] as const).map(decision =>
               <ActionForm key={decision} action={reviewManualPayment} className="space-y-2" submitLabel={decision === 'approve' ? 'Record approval' : 'Reject payment'} confirm={'Confirm this review decision?'}>
                 <input type="hidden" name="orderId" value={o.id} /><input type="hidden" name="decision" value={decision} />
