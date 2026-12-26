@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { redirect } from 'next/navigation';
 import { BillingCheckoutForm } from '@/components/BillingCheckoutForm';
 import { hasPlatformPermission, requireAdminPage, requirePlatformPermissionPage } from '@/lib/authz';
@@ -104,7 +104,7 @@ export default async function BillingPage() {
 async function PlatformBilling({ adminId, isAdministrator, canFinanceReview, canFinalDecision }: { adminId: string; isAdministrator: boolean; canFinanceReview: boolean; canFinalDecision: boolean }) {
   const db = getDb();
   const [orgs, orders, orderCounts, entitlementCounts, credits, audit] = await Promise.all([
-    diagnoseBillingQuery('platform.organisations', db.select({ id: organisations.id, name: organisations.name, status: organisations.status }).from(organisations).orderBy(asc(organisations.name))),
+    isAdministrator ? diagnoseBillingQuery('platform.organisations', db.select({ id: organisations.id, name: organisations.name, status: organisations.status }).from(organisations).orderBy(asc(organisations.name))) : Promise.resolve([]),
     diagnoseBillingQuery('platform.payment_orders', db.select({
       id: electionOrders.id, organisationId: electionOrders.organisationId, organisationName: organisations.name,
       amountMinor: electionOrders.amountMinor, currency: electionOrders.currency, paymentMethod: electionOrders.paymentMethod,
@@ -147,19 +147,20 @@ async function PlatformBilling({ adminId, isAdministrator, canFinanceReview, can
       .leftJoin(electionEntitlements, eq(electionEntitlements.orderId, electionOrders.id))
       .leftJoin(billingReceipts, eq(billingReceipts.orderId, electionOrders.id))
       .leftJoin(admins, eq(paymentTransactions.submittedByAdminId, admins.id))
+      .where(isAdministrator ? undefined : and(eq(paymentTransactions.status, 'awaiting_verification'), inArray(paymentTransactions.provider, ['bank_transfer', 'cash'])))
       .orderBy(desc(electionOrders.createdAt))),
-    diagnoseBillingQuery('platform.order_counts', db.select({ status: electionOrders.status, count: sql<number>`count(*)::int` }).from(electionOrders).groupBy(electionOrders.status)),
-    diagnoseBillingQuery('platform.entitlement_counts', db.select({ organisationId: electionEntitlements.organisationId, source: electionEntitlements.source, status: electionEntitlements.status, count: sql<number>`count(*)::int` }).from(electionEntitlements).groupBy(electionEntitlements.organisationId, electionEntitlements.source, electionEntitlements.status)),
-    diagnoseBillingQuery('platform.entitlement_history', db.select({ id: electionEntitlements.id, organisationId: electionEntitlements.organisationId, source: electionEntitlements.source, status: electionEntitlements.status, issuedAt: electionEntitlements.issuedAt, orderId: electionEntitlements.orderId, organisationName: organisations.name })
-      .from(electionEntitlements).innerJoin(organisations, eq(electionEntitlements.organisationId, organisations.id)).orderBy(desc(electionEntitlements.issuedAt))),
-    diagnoseBillingQuery('platform.billing_audit', db.select({ actor: auditLog.actor, action: auditLog.action, organisationId: auditLog.organisationId, targetId: auditLog.targetId, createdAt: auditLog.createdAt })
-      .from(auditLog).where(sql`${auditLog.action} LIKE 'billing.%'`).orderBy(desc(auditLog.createdAt)).limit(100)),
+    isAdministrator ? diagnoseBillingQuery('platform.order_counts', db.select({ status: electionOrders.status, count: sql<number>`count(*)::int` }).from(electionOrders).groupBy(electionOrders.status)) : Promise.resolve([]),
+    isAdministrator ? diagnoseBillingQuery('platform.entitlement_counts', db.select({ organisationId: electionEntitlements.organisationId, source: electionEntitlements.source, status: electionEntitlements.status, count: sql<number>`count(*)::int` }).from(electionEntitlements).groupBy(electionEntitlements.organisationId, electionEntitlements.source, electionEntitlements.status)) : Promise.resolve([]),
+    isAdministrator ? diagnoseBillingQuery('platform.entitlement_history', db.select({ id: electionEntitlements.id, organisationId: electionEntitlements.organisationId, source: electionEntitlements.source, status: electionEntitlements.status, issuedAt: electionEntitlements.issuedAt, orderId: electionEntitlements.orderId, organisationName: organisations.name })
+      .from(electionEntitlements).innerJoin(organisations, eq(electionEntitlements.organisationId, organisations.id)).orderBy(desc(electionEntitlements.issuedAt))) : Promise.resolve([]),
+    isAdministrator ? diagnoseBillingQuery('platform.billing_audit', db.select({ actor: auditLog.actor, action: auditLog.action, organisationId: auditLog.organisationId, targetId: auditLog.targetId, createdAt: auditLog.createdAt })
+      .from(auditLog).where(sql`${auditLog.action} LIKE 'billing.%'`).orderBy(desc(auditLog.createdAt)).limit(100)) : Promise.resolve([]),
   ]);
   const countEntitlements = (status: string) => entitlementCounts.reduce((sum, row) => sum + (row.status === status ? row.count : 0), 0);
   const [settings, refunds, plans] = await Promise.all([
-    diagnoseBillingQuery('platform.billing_settings', getBillingSettings()),
-    diagnoseBillingQuery('platform.refunds', db.select().from(billingRefunds)),
-    diagnoseBillingQuery('platform.plans', db.select().from(billingPlans).orderBy(asc(billingPlans.sortOrder), asc(billingPlans.name))),
+    isAdministrator ? diagnoseBillingQuery('platform.billing_settings', getBillingSettings()) : Promise.resolve(null),
+    isAdministrator ? diagnoseBillingQuery('platform.refunds', db.select().from(billingRefunds)) : Promise.resolve([]),
+    isAdministrator ? diagnoseBillingQuery('platform.plans', db.select().from(billingPlans).orderBy(asc(billingPlans.sortOrder), asc(billingPlans.name))) : Promise.resolve([]),
   ]);
   const available = countEntitlements('available');
   const reserved = countEntitlements('reserved');
@@ -168,12 +169,12 @@ async function PlatformBilling({ adminId, isAdministrator, canFinanceReview, can
   const pending = orderCounts.find((row) => row.status === 'pending')?.count ?? 0;
 
   return <div className="space-y-6">
-    <header><h1 className="text-2xl font-bold tracking-tight text-slate-900">Platform Billing</h1><p className="mt-1 text-sm text-slate-600">Read-only overview of organisation orders, payment attempts, and election entitlements.</p></header>
-    <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+    <header><h1 className="text-2xl font-bold tracking-tight text-slate-900">{isAdministrator ? 'Platform Billing' : 'Finance Review'}</h1><p className="mt-1 text-sm text-slate-600">{isAdministrator ? 'Manage platform billing, review Finance recommendations, and make final payment decisions.' : 'Review incoming manual payment requests and record Finance recommendations for the Administrator.'}</p></header>
+    {isAdministrator && <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
       {[['Organisations', orgs.length], ['Paid orders', paid], ['Pending orders', pending], ['Available credits', available], ['Reserved / consumed', `${reserved} / ${consumed}`]].map(([label, value]) => <div key={label} className="card p-4"><dt className="text-xs text-slate-500">{label}</dt><dd className="mt-1 text-xl font-bold text-slate-900">{value}</dd></div>)}
-    </dl>
+    </dl>}
 
-    <section className="card overflow-x-auto">
+    {isAdministrator && <section className="card overflow-x-auto">
       <h2 className="text-lg font-bold text-slate-900">Organisations and entitlement balances</h2>
       <table className="mt-3 w-full min-w-[640px] text-left text-sm">
         <thead><tr className="border-b text-xs text-slate-500"><th className="py-2 pr-3">Organisation</th><th className="py-2 pr-3">Status</th><th className="py-2 pr-3">Available</th><th className="py-2 pr-3">Reserved</th><th className="py-2 pr-3">Consumed</th><th className="py-2">Entitlement sources</th></tr></thead>
@@ -192,30 +193,30 @@ async function PlatformBilling({ adminId, isAdministrator, canFinanceReview, can
         <h3 className="mt-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Entitlements</h3>
         {credits.filter((credit) => credit.organisationId === org.id).length === 0 ? <p className="hint mt-1">No entitlements recorded.</p> : <ul className="divide-y divide-slate-100">{credits.filter((credit) => credit.organisationId === org.id).map((credit) => <li key={credit.id} className="py-2 text-sm">{credit.source} · {credit.status} · order <code>{credit.orderId ?? '—'}</code> · {credit.issuedAt.toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}</li>)}</ul>}
       </details>)}</div>
-    </section>
+    </section>}
 
-    <section className="card overflow-x-auto">
+    {isAdministrator && <section className="card overflow-x-auto">
       <h2 className="text-lg font-bold text-slate-900">Orders and payment transactions</h2>
       {orders.length === 0 ? <p className="hint mt-2">No orders recorded.</p> : <table className="mt-3 w-full min-w-[900px] text-left text-sm">
         <thead><tr className="border-b text-xs text-slate-500"><th className="py-2 pr-3">Organisation</th><th className="py-2 pr-3">Amount</th><th className="py-2 pr-3">Method / provider</th><th className="py-2 pr-3">Order</th><th className="py-2 pr-3">Payment</th><th className="py-2 pr-3">Reference</th><th className="py-2">Created</th></tr></thead>
         <tbody>{orders.map((order) => <tr key={order.id} className="border-b border-slate-100"><td className="py-2 pr-3">{order.organisationName}</td><td className="py-2 pr-3">{formatMoney(order.amountMinor, order.currency)}</td><td className="py-2 pr-3">{order.paymentMethod}{order.provider ? ` / ${order.provider}` : ''}</td><td className="py-2 pr-3">{order.orderStatus}</td><td className="py-2 pr-3">{order.paymentStatus ?? 'not started'}{order.verifiedAt ? ` · verified ${order.verifiedAt.toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}` : ''}</td><td className="py-2 pr-3"><code>{order.reference ?? '—'}</code>{order.receiptId && <a className="ml-2 text-blue-700 underline" href={`/api/billing/receipts/${order.receiptId}`}>Receipt</a>}</td><td className="py-2">{order.createdAt.toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}</td></tr>)}</tbody>
       </table>}
-    </section>
+    </section>}
 
-    <section className="card overflow-x-auto">
+    {isAdministrator && <section className="card overflow-x-auto">
       <h2 className="text-lg font-bold text-slate-900">Entitlement history</h2>
       {credits.length === 0 ? <p className="hint mt-2">No entitlements recorded.</p> : <table className="mt-3 w-full min-w-[640px] text-left text-sm">
         <thead><tr className="border-b text-xs text-slate-500"><th className="py-2 pr-3">Organisation</th><th className="py-2 pr-3">Source</th><th className="py-2 pr-3">Status</th><th className="py-2 pr-3">Order ID</th><th className="py-2">Issued</th></tr></thead>
         <tbody>{credits.map((credit) => <tr key={credit.id} className="border-b border-slate-100"><td className="py-2 pr-3">{credit.organisationName}</td><td className="py-2 pr-3">{credit.source}</td><td className="py-2 pr-3">{credit.status}</td><td className="py-2 pr-3"><code>{credit.orderId ?? '—'}</code></td><td className="py-2">{credit.issuedAt.toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}</td></tr>)}</tbody>
       </table>}
 
-    </section>
+    </section>}
 
     <PlatformBillingControls settings={settings} organisations={orgs} orders={orders} refunds={refunds} plans={plans} isAdministrator={isAdministrator} canFinanceReview={canFinanceReview} canFinalDecision={canFinalDecision} />
 
-    <section className="card">
+    {isAdministrator && <section className="card">
       <h2 className="text-lg font-bold text-slate-900">Recent billing audit history</h2>
       {audit.length === 0 ? <p className="hint mt-2">No billing audit events recorded.</p> : <ul className="mt-3 divide-y divide-slate-100">{audit.map((event, index) => <li key={`${event.action}-${event.targetId}-${index}`} className="flex flex-wrap justify-between gap-2 py-2 text-sm"><span><strong>{event.action}</strong> · {event.actor} · Organisation {event.organisationId ?? '—'} · Target {event.targetId ?? '—'}</span><time>{event.createdAt.toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}</time></li>)}</ul>}
-    </section>
+    </section>}
   </div>;
 }
