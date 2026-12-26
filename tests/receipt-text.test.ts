@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { extractReceiptAmount, extractReceiptAmountEvidence, extractReceiptReference } from '@/lib/payments/receipt-text';
 
 describe('receipt reference extraction', () => {
+  it('prioritises the OPay POS Transaction No. over its shorter RRN when OCR reads columns out of order', () => {
+    const ocr = 'OPay CARD PAYMENT #16,000.00 Successful pay Opay Date/Time Card number Card Type RRN min Pay Terminal type Description Transaction No. Opay Opay 26/10/2026 05:40 507872******8490 VERVE $299 629904121203 ATM UON ENUGU BR, NG 261026330100771165454343 CUSTOMER COPY REPRINT SUPPORT';
+    expect(extractReceiptReference(ocr)).toBe('261026330100771165454343');
+  });
   it('recognises common reference labels and variants', () => {
     const values = [
       'Transaction Reference: 00123456789', 'Transaction Reference Number: 00123456789',
@@ -28,6 +32,13 @@ describe('receipt reference extraction', () => {
 });
 
 describe('receipt amount extraction', () => {
+  it('recognises OPay POS amounts when Vision misreads the Naira symbol as #', () => {
+    const ocr = 'OPay CARD PAYMENT #16,000.00 Successful pay Opay Date/Time Card number';
+    expect(extractReceiptAmount(ocr)).toBe('16000.00');
+    expect(extractReceiptAmountEvidence(ocr)).toMatchObject({
+      amount: '16000.00', label: 'CARD PAYMENT', raw: '#16,000.00'
+    });
+  });
   it('recognises Naira symbol, N, NGN and suffix currency formats', () => {
     for (const value of ['₦20,000.00', '₦ 20,000.00', 'N20,000.00', 'N 20,000.00', 'NGN20,000.00', 'NGN 20,000.00', '20,000.00 NGN']) {
       expect(extractReceiptAmount('Amount Paid: ' + value), value).toBe('20000.00');
