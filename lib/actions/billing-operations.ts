@@ -313,6 +313,7 @@ export async function decideManualPayment(_prev: ActionState, fd: FormData) {
     `));
     if (!result.length) throw new AppError('The final decision was already recorded or the payment state changed. Refresh and inspect the payment before retrying.');
     const completed = result[0];
+    if (!completed) throw new AppError('The final decision could not be confirmed. Refresh and inspect the payment before retrying.');
     if (decision === 'approve' && !completed.entitlement_issued) throw new AppError('Payment was confirmed, but the entitlement could not be verified. Stop and inspect this order before retrying.');
     await audit(actor, decision === 'approve' ? 'manual.administrator_verified' : 'manual.administrator_rejected', target.organisation_id, orderId, {
       financeRecommendation: target.recommendation, verifiedAmountMinor: decision === 'approve' ? target.amount_minor : null, note,
