@@ -113,11 +113,17 @@ async function PlatformBilling({ adminId, isAdministrator, canFinanceReview, can
       orderStatus: electionOrders.status, createdAt: electionOrders.createdAt, reference: paymentTransactions.providerReference,
       paymentAmountMinor: paymentTransactions.amountMinor, provider: paymentTransactions.provider,
       paymentStatus: paymentTransactions.status, entitlementStatus: electionEntitlements.status,
-      receiptId: billingReceipts.id, extractedReference: billingReceipts.extractedReference,
-      extractedAmount: billingReceipts.extractedAmount, extractedAmountLabel: billingReceipts.extractedAmountLabel,
-      extractedAmountRaw: billingReceipts.extractedAmountRaw, extractedAmountEvidence: billingReceipts.extractedAmountEvidence,
-      extractionStatus: billingReceipts.extractionStatus, referenceSource: billingReceipts.referenceSource,
-      amountSource: billingReceipts.amountSource, receiptUploadedAt: billingReceipts.createdAt, receiptOcrText: billingReceipts.ocrText,
+      receiptId: sql<string | null>`(SELECT r.id FROM billing_receipts r WHERE r.order_id = election_orders.id ORDER BY r.created_at DESC, r.id DESC LIMIT 1)`,
+      extractedReference: sql<string | null>`(SELECT r.extracted_reference FROM billing_receipts r WHERE r.order_id = election_orders.id ORDER BY r.created_at DESC, r.id DESC LIMIT 1)`,
+      extractedAmount: sql<string | null>`(SELECT r.extracted_amount FROM billing_receipts r WHERE r.order_id = election_orders.id ORDER BY r.created_at DESC, r.id DESC LIMIT 1)`,
+      extractedAmountLabel: sql<string | null>`(SELECT r.extracted_amount_label FROM billing_receipts r WHERE r.order_id = election_orders.id ORDER BY r.created_at DESC, r.id DESC LIMIT 1)`,
+      extractedAmountRaw: sql<string | null>`(SELECT r.extracted_amount_raw FROM billing_receipts r WHERE r.order_id = election_orders.id ORDER BY r.created_at DESC, r.id DESC LIMIT 1)`,
+      extractedAmountEvidence: sql<string | null>`(SELECT r.extracted_amount_evidence FROM billing_receipts r WHERE r.order_id = election_orders.id ORDER BY r.created_at DESC, r.id DESC LIMIT 1)`,
+      extractionStatus: sql<string | null>`(SELECT r.extraction_status FROM billing_receipts r WHERE r.order_id = election_orders.id ORDER BY r.created_at DESC, r.id DESC LIMIT 1)`,
+      referenceSource: sql<string | null>`(SELECT r.reference_source FROM billing_receipts r WHERE r.order_id = election_orders.id ORDER BY r.created_at DESC, r.id DESC LIMIT 1)`,
+      amountSource: sql<string | null>`(SELECT r.amount_source FROM billing_receipts r WHERE r.order_id = election_orders.id ORDER BY r.created_at DESC, r.id DESC LIMIT 1)`,
+      receiptUploadedAt: sql<Date | null>`(SELECT r.created_at FROM billing_receipts r WHERE r.order_id = election_orders.id ORDER BY r.created_at DESC, r.id DESC LIMIT 1)`,
+      receiptOcrText: sql<string | null>`(SELECT r.ocr_text FROM billing_receipts r WHERE r.order_id = election_orders.id ORDER BY r.created_at DESC, r.id DESC LIMIT 1)`,
       submittedAt: paymentTransactions.createdAt, submittedByName: admins.name, submittedByEmail: admins.email,
       firstViewedAt: sql<Date | null>`(SELECT v.first_viewed_at FROM billing_manual_payment_views v
         WHERE v.payment_id = payment_transactions.id AND v.admin_id = ${adminId}::uuid LIMIT 1)`,
@@ -126,10 +132,12 @@ async function PlatformBilling({ adminId, isAdministrator, canFinanceReview, can
         WHERE v.payment_id = payment_transactions.id AND v.admin_id = ${adminId}::uuid
       )`,
       approvalCount: sql<number>`(SELECT count(*)::int FROM billing_manual_payment_approvals a WHERE a.payment_id = payment_transactions.id)`,
-      financeRecommendation: sql<string | null>`(SELECT r.recommendation FROM billing_manual_payment_recommendations r WHERE r.payment_id = payment_transactions.id LIMIT 1)`,
-      financeNote: sql<string | null>`(SELECT r.note FROM billing_manual_payment_recommendations r WHERE r.payment_id = payment_transactions.id LIMIT 1)`,
+      financeRecommendation: sql<string | null>`(SELECT r.recommendation FROM billing_manual_payment_recommendations r WHERE r.payment_id = payment_transactions.id ORDER BY r.review_round DESC LIMIT 1)`,
+      financeNote: sql<string | null>`(SELECT r.note FROM billing_manual_payment_recommendations r WHERE r.payment_id = payment_transactions.id ORDER BY r.review_round DESC LIMIT 1)`,
       financeReviewer: sql<string | null>`(SELECT a.name FROM billing_manual_payment_recommendations r JOIN admins a ON a.id = r.reviewer_admin_id WHERE r.payment_id = payment_transactions.id ORDER BY r.created_at DESC LIMIT 1)`,
       financeReviewedAt: sql<Date | null>`(SELECT r.created_at FROM billing_manual_payment_recommendations r WHERE r.payment_id = payment_transactions.id ORDER BY r.created_at DESC LIMIT 1)`,
+      financeReviewRound: sql<number | null>`(SELECT r.review_round FROM billing_manual_payment_recommendations r WHERE r.payment_id = payment_transactions.id ORDER BY r.review_round DESC LIMIT 1)`,
+      financeReviewHistory: sql<Array<{ round: number; recommendation: string; reviewer: string; note: string; createdAt: string }>>`COALESCE((SELECT jsonb_agg(jsonb_build_object('round', r.review_round, 'recommendation', r.recommendation, 'reviewer', a.name, 'note', r.note, 'createdAt', r.created_at::text) ORDER BY r.review_round) FROM billing_manual_payment_recommendations r JOIN admins a ON a.id = r.reviewer_admin_id WHERE r.payment_id = payment_transactions.id), '[]'::jsonb)`,
       finalDecision: sql<string | null>`(SELECT d.decision FROM billing_manual_payment_final_decisions d WHERE d.payment_id = payment_transactions.id LIMIT 1)`,
 
       reviewerNames: sql<string[]>`ARRAY(SELECT a.name FROM billing_manual_payment_approvals m JOIN admins a ON a.id = m.reviewer_admin_id WHERE m.payment_id = payment_transactions.id ORDER BY m.created_at)`,
@@ -147,7 +155,6 @@ async function PlatformBilling({ adminId, isAdministrator, canFinanceReview, can
       .from(electionOrders).innerJoin(organisations, eq(electionOrders.organisationId, organisations.id))
       .leftJoin(paymentTransactions, eq(paymentTransactions.orderId, electionOrders.id))
       .leftJoin(electionEntitlements, eq(electionEntitlements.orderId, electionOrders.id))
-      .leftJoin(billingReceipts, eq(billingReceipts.orderId, electionOrders.id))
       .leftJoin(admins, eq(paymentTransactions.submittedByAdminId, admins.id))
       .where(isAdministrator ? undefined : and(eq(paymentTransactions.status, 'awaiting_verification'), inArray(paymentTransactions.provider, ['bank_transfer', 'cash'])))
       .orderBy(desc(electionOrders.createdAt))),

@@ -18,7 +18,7 @@ type Order = {
   isNewForAdmin: boolean;
   firstViewedAt: Date | null;
   reviewHistory: { actor: string; eventType: string; verifiedAmountMinor: number | null; note: string; createdAt: string }[];
-  financeRecommendation: string | null; financeNote: string | null; financeReviewer: string | null; financeReviewedAt: Date | null; finalDecision: string | null;
+  financeRecommendation: string | null; financeNote: string | null; financeReviewer: string | null; financeReviewedAt: Date | null; financeReviewRound: number | null; financeReviewHistory: { round: number; recommendation: string; reviewer: string; note: string; createdAt: string }[]; finalDecision: string | null;
 };
 type Refund = { orderId: string; reference: string; status: string; reason: string };
 type Plan = { id: string; name: string; description: string | null; amountMinor: number; currency: string; status: string; sortOrder: number };
@@ -114,6 +114,7 @@ export function PlatformBillingControls({ settings, organisations, orders, refun
               <p><strong>Legacy approvals:</strong> {o.approvalCount} {o.approvalCount === 1 ? 'record' : 'records'}{o.reviewerNames.length ? ` · ${o.reviewerNames.join(', ')}` : ''}</p>
               {o.financeRecommendation && <p><strong>Latest Finance review:</strong> {o.financeRecommendation.replaceAll('_', ' ')}{o.financeReviewer ? ` · ${o.financeReviewer}` : ''}{o.financeReviewedAt ? ` · ${o.financeReviewedAt.toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}` : ''}</p>}
               {o.financeNote && <p className="sm:col-span-2"><strong>Finance note:</strong> {o.financeNote}</p>}
+              {o.financeReviewHistory.length > 0 && <div className="sm:col-span-2"><strong>Finance recommendation history</strong><ol className="mt-1 space-y-1">{o.financeReviewHistory.map((review) => <li key={review.round} className="rounded bg-slate-50 p-2 text-xs">Round {review.round} · {review.recommendation.replaceAll('_', ' ')} · {review.reviewer} · {new Date(review.createdAt).toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}<p>{review.note}</p></li>)}</ol></div>}
             </div>
             {o.extractedAmountEvidence && <p className="mt-2 rounded bg-slate-50 p-2 text-xs text-slate-700"><strong>OCR evidence:</strong> {o.extractedAmountEvidence}</p>}
             {o.receiptOcrText && <details className="mt-2 rounded border border-slate-200 p-2"><summary className="cursor-pointer text-xs font-semibold">View full OCR text returned by Google Vision</summary><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs text-slate-700">{o.receiptOcrText.slice(0, 12000)}</pre></details>}
@@ -129,12 +130,12 @@ export function PlatformBillingControls({ settings, organisations, orders, refun
               <ReceiptImagePreview receiptUrl={`/api/billing/receipts/${o.receiptId}`} />
               <a className="text-blue-700 underline" href={`/api/billing/receipts/${o.receiptId}?download=1`} target="_blank" rel="noreferrer">Download original receipt</a>
             </div>}
-            {canFinanceReview && !isAdministrator && !o.financeRecommendation && <div className="mt-3 grid gap-3 sm:grid-cols-2">
-              {(['verified','rejected'] as const).map(recommendation =>
-                <ActionForm key={recommendation} action={recommendManualPayment} className="space-y-2" submitLabel={recommendation === 'verified' ? 'Recommend verification' : 'Recommend rejection'} confirm="Record this Finance recommendation?">
+            {canFinanceReview && !isAdministrator && (!o.financeRecommendation || (o.financeRecommendation === 'more_information' && o.receiptUploadedAt && o.financeReviewedAt && o.receiptUploadedAt > o.financeReviewedAt)) && <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              {(['verified','rejected','more_information'] as const).map(recommendation =>
+                <ActionForm key={recommendation} action={recommendManualPayment} className="space-y-2" submitLabel={recommendation === 'verified' ? 'Recommend verification' : recommendation === 'rejected' ? 'Recommend rejection' : 'Request more information'} confirm="Record this Finance recommendation?">
                   <input type="hidden" name="orderId" value={o.id} /><input type="hidden" name="recommendation" value={recommendation} />
                   {recommendation === 'verified' && <label className="label">Finance-verified amount ({o.currency}, major units)<input className="input" name="verifiedAmount" type="text" inputMode="decimal" required placeholder="e.g. 20,000.00" /></label>}
-                  <label className="label">Finance review note<input className="input" name="reason" required minLength={5} maxLength={500} /></label>
+                  <label className="label">{recommendation === 'more_information' ? 'What must the organisation provide?' : 'Finance review note'}<input className="input" name="reason" required minLength={5} maxLength={500} /></label>
                 </ActionForm>)}
             </div>}
             {canFinalDecision && (o.financeRecommendation === 'verified' || o.financeRecommendation === 'rejected') && <div className="mt-3 grid gap-3 sm:grid-cols-2">
