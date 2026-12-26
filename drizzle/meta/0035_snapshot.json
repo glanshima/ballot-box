@@ -7214,6 +7214,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "revision": {
+          "name": "revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
         }
       },
       "indexes": {
@@ -7228,6 +7234,27 @@
             },
             {
               "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "billing_manual_payment_recommendations_payment_idx": {
+          "name": "billing_manual_payment_recommendations_payment_idx",
+          "columns": [
+            {
+              "expression": "payment_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "revision",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -7269,11 +7296,12 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "billing_manual_payment_recommendations_payment_uq": {
-          "name": "billing_manual_payment_recommendations_payment_uq",
+        "billing_manual_payment_recommendations_payment_revision_uq": {
+          "name": "billing_manual_payment_recommendations_payment_revision_uq",
           "nullsNotDistinct": false,
           "columns": [
-            "payment_id"
+            "payment_id",
+            "revision"
           ]
         }
       },
@@ -7286,6 +7314,10 @@
         "billing_manual_payment_recommendations_amount_check": {
           "name": "billing_manual_payment_recommendations_amount_check",
           "value": "\"verified_amount_minor\" IS NULL OR \"verified_amount_minor\" > 0"
+        },
+        "billing_manual_payment_recommendations_revision_check": {
+          "name": "billing_manual_payment_recommendations_revision_check",
+          "value": "\"revision\" > 0"
         }
       },
       "isRLSEnabled": false
