@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
-import { getAdminUser, requireSystemAdminOrganisationAction } from '@/lib/authz';
+import { getAdminUser, hasPlatformPermission, requireSystemAdminOrganisationAction } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
 import { billingReceipts } from '@/lib/db/schema';
 
@@ -15,7 +15,14 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   }
   const [receipt] = await getDb().select().from(billingReceipts).where(eq(billingReceipts.id, id)).limit(1);
   if (!receipt) return new NextResponse(null, { status: 404 });
-  if (user.role !== 'super_admin') {
+  if (user.role === 'platform_staff') {
+    // Platform billing reviewers must be able to inspect the evidence they are
+    // assigned to review; organisation ownership checks do not apply to them.
+    const canView = await hasPlatformPermission(user, 'platform.billing.view')
+      || await hasPlatformPermission(user, 'platform.billing.finance_review')
+      || await hasPlatformPermission(user, 'platform.billing.final_decision');
+    if (!canView) return new NextResponse(null, { status: 404 });
+  } else if (user.role !== 'super_admin') {
     try {
       await requireSystemAdminOrganisationAction(receipt.organisationId, 'organisation.payments.manage');
       if (receipt.uploadedByAdminId !== user.id) return new NextResponse(null, { status: 404 });
