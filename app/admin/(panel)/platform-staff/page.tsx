@@ -64,20 +64,19 @@ export default async function PlatformStaffPage() {
                     <StatusBadge value={person.accountStatus} />
                   </div>
                   <div className="grid gap-2 sm:grid-cols-2">
-                    <ActionForm action={updatePlatformStaffRole.bind(null, person.id)} className="flex flex-wrap items-end gap-2" submitLabel="Update role" submitClass="btn btn-secondary btn-sm">
+                    {['active', 'suspended'].includes(person.accountStatus) && <ActionForm action={updatePlatformStaffRole.bind(null, person.id)} className="flex flex-wrap items-end gap-2" submitLabel="Update roles" submitClass="btn btn-secondary btn-sm">
                       <label className="label flex-1">Change platform roles
                         <select className="input" name="roleKeys" required multiple size={Math.min(roles.length, 5)} defaultValue={currentRoles.map((role) => role.roleKey)}>
-                          
                           {roles.map((role) => <option key={role.id} value={role.roleKey}>Admin - {role.name}</option>)}
                         </select>
                       </label>
-                    </ActionForm>
+                    </ActionForm>}
                     {person.accountStatus === 'invitation_pending' ? <ActionForm action={resendAdminInvite.bind(null, person.id)}
                       submitLabel="Resend setup invitation" submitClass="btn btn-secondary btn-sm"
                       shareLink={{ title: 'BallotBox platform staff setup', message: 'Complete your BallotBox platform staff account setup. This one-time link expires in 30 minutes.', email: person.email }} />
-                      : <ActionForm action={setPlatformStaffActive.bind(null, person.id, person.accountStatus === 'suspended')}
+                      : ['active', 'suspended'].includes(person.accountStatus) ? <ActionForm action={setPlatformStaffActive.bind(null, person.id, person.accountStatus === 'suspended')}
                         submitLabel={person.accountStatus === 'active' ? 'Suspend account' : 'Activate account'}
-                        submitClass="btn btn-secondary btn-sm" />}
+                        submitClass="btn btn-secondary btn-sm" /> : <p className="hint">This account is deactivated and cannot be reactivated.</p>}
                   </div>
                 </li>
               );
