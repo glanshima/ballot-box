@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { HelpTip } from '@/components/HelpTip';
 import { MonitoringDashboard } from '@/components/MonitoringDashboard';
 import { hasPlatformPermission, requireAdminPage, isSuper } from '@/lib/authz';
