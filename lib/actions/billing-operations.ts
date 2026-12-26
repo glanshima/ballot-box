@@ -238,6 +238,11 @@ export async function reviewManualPayment(_prev: ActionState, _fd: FormData) {
 export async function recommendManualPayment(_prev: ActionState, fd: FormData) {
   return run(async () => {
     const actor = await requirePlatformPermissionAction('platform.billing.finance_review');
+    // The Administrator is the final decision-maker and must not act as the
+    // Finance reviewer, even though Super Admin bypasses permission lookups.
+    if (actor.role !== 'platform_staff') {
+      throw new AppError('Only assigned platform Finance staff can record a Finance recommendation.');
+    }
     const orderId = uuidField(fd, 'orderId');
     const recommendation = getStr(fd, 'recommendation');
     if (!['verified', 'rejected', 'more_information'].includes(recommendation ?? '')) throw new AppError('Choose a Finance recommendation.');
