@@ -81,6 +81,8 @@ async function PlatformBilling({ adminId }: { adminId: string }) {
       extractionStatus: billingReceipts.extractionStatus, referenceSource: billingReceipts.referenceSource,
       amountSource: billingReceipts.amountSource, receiptUploadedAt: billingReceipts.createdAt, receiptOcrText: billingReceipts.ocrText,
       submittedAt: paymentTransactions.createdAt, submittedByName: admins.name, submittedByEmail: admins.email,
+      firstViewedAt: sql<Date | null>`(SELECT v.first_viewed_at FROM billing_manual_payment_views v
+        WHERE v.payment_id = payment_transactions.id AND v.admin_id = ${adminId}::uuid LIMIT 1)`,
       isNewForAdmin: sql<boolean>`payment_transactions.status = 'awaiting_verification' AND NOT EXISTS (
         SELECT 1 FROM billing_manual_payment_views v
         WHERE v.payment_id = payment_transactions.id AND v.admin_id = ${adminId}::uuid
