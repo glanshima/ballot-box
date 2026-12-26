@@ -107,7 +107,7 @@ export function PlatformBillingControls({ settings, organisations, orders, refun
                   <img src={`/api/billing/receipts/${o.receiptId}`} alt="Uploaded payment receipt" className="mx-auto max-h-[520px] w-full object-contain" loading="lazy" />
                 </a>
               </div>
-              <a className="text-blue-700 underline" href={`/api/billing/receipts/${o.receiptId}`} target="_blank" rel="noreferrer">Open original receipt</a>
+              <a className="text-blue-700 underline" href={`/api/billing/receipts/${o.receiptId}?download=1`} target="_blank" rel="noreferrer">Download original receipt</a>
             </div>}
             <div className="mt-3 grid gap-3 sm:grid-cols-2">{(['approve','reject'] as const).map(decision =>
               <ActionForm key={decision} action={reviewManualPayment} className="space-y-2" submitLabel={decision === 'approve' ? 'Record approval' : 'Reject payment'} confirm={'Confirm this review decision?'}>
