@@ -225,10 +225,10 @@ export async function decideManualPayment(_prev: ActionState, fd: FormData) {
     if (decision !== 'approve' && decision !== 'reject') throw new AppError('Choose a final decision.');
     const note = reason(fd);
     const db = getDb();
-    const [target] = rowsOf<{ payment_id: string; organisation_id: string; amount_minor: number; currency: string; submitted_amount_minor: number; recommendation: string; finance_amount_minor: number | null; recommendation_revision: number }>(await db.execute(sql`
+    const [target] = rowsOf<{ payment_id: string; organisation_id: string; amount_minor: number; currency: string; submitted_amount_minor: number; recommendation: string; finance_amount_minor: number | null; recommendation_id: string }>(await db.execute(sql`
       SELECT p.id AS payment_id, o.organisation_id, o.amount_minor, o.currency,
         p.amount_minor AS submitted_amount_minor, r.recommendation,
-        r.verified_amount_minor AS finance_amount_minor, r.revision AS recommendation_revision
+        r.verified_amount_minor AS finance_amount_minor, r.id AS recommendation_id
       FROM election_orders o
       JOIN payment_transactions p ON p.order_id = o.id
       JOIN billing_receipts receipt ON receipt.order_id = o.id AND receipt.reference = p.provider_reference
@@ -237,7 +237,7 @@ export async function decideManualPayment(_prev: ActionState, fd: FormData) {
         AND p.currency = o.currency AND p.provider IN ('bank_transfer','cash')
         AND p.status = 'awaiting_verification'
         AND p.submitted_by_admin_id IS DISTINCT FROM ${actor.id}::uuid
-      ORDER BY r.revision DESC LIMIT 1
+      ORDER BY r.created_at DESC LIMIT 1
     `));
     if (!target) throw new AppError('This payment has no Finance recommendation or is no longer awaiting the Administrator’s decision.');
     if (decision === 'approve') {
@@ -255,7 +255,7 @@ export async function decideManualPayment(_prev: ActionState, fd: FormData) {
         JOIN election_orders o ON o.id = p.order_id
         JOIN billing_manual_payment_recommendations r ON r.payment_id = p.id
         WHERE p.id = ${target.payment_id}::uuid AND p.status = 'awaiting_verification'
-          AND o.status = 'pending' AND r.recommendation = ${target.recommendation}
+          AND o.status = 'pending' AND r.id = ${target.recommendation_id} AND r.recommendation = ${target.recommendation}
           AND (${decision !== 'approve'} OR (o.amount_minor = p.amount_minor AND r.verified_amount_minor = o.amount_minor))
         FOR UPDATE OF p, o
       ), decision AS (
