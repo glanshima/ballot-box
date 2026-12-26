@@ -93,7 +93,7 @@ export default async function BillingPage() {
           {orgOrders.length === 0 ? <p className="hint mt-2">No orders yet.</p> : <ul className="mt-2 divide-y divide-slate-100">
             {orgOrders.map((order) => <li className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm" key={order.id}>
               <span>{formatMoney(order.amountMinor, order.currency)} · {order.paymentMethod.replaceAll('_', ' ')} · {order.createdAt.toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}{order.reference && <> · Ref <code>{order.reference}</code></>}</span>
-              <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">Order: {order.status} · Payment: {order.paymentStatus === 'confirmed' ? 'Verified' : order.paymentStatus === 'rejected' ? 'Rejected' : order.paymentStatus === 'awaiting_verification' ? 'Awaiting Verification' : order.paymentStatus ?? 'Not started'}</span>
+              <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">{order.paymentStatus === 'confirmed' || order.status === 'paid' ? 'Verified' : order.paymentStatus === 'rejected' || order.status === 'failed' ? 'Rejected' : order.paymentStatus === 'awaiting_verification' ? 'Awaiting Verification' : 'Awaiting Payment'}</span>
               {order.needsEvidenceResubmission && <div className="basis-full pt-2"><EvidenceResubmissionForm organisationId={org.id} orderId={order.id} method={order.paymentMethod} amountMinor={order.amountMinor} currency={order.currency} /></div>}
             </li>)}
           </ul>}
