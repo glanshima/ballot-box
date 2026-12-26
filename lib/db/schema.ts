@@ -1016,6 +1016,17 @@ export const billingManualPaymentApprovals = pgTable('billing_manual_payment_app
   check('billing_manual_payment_approvals_amount_check', sql`${t.verifiedAmountMinor} > 0`),
 ]);
 
+/** Per-Super-Admin first-view record for incoming manual payment requests. */
+export const billingManualPaymentViews = pgTable('billing_manual_payment_views', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  paymentId: uuid('payment_id').notNull().references(() => paymentTransactions.id, { onDelete: 'restrict' }),
+  adminId: uuid('admin_id').notNull().references(() => admins.id, { onDelete: 'restrict' }),
+  firstViewedAt: timestamp('first_viewed_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  unique('billing_manual_payment_views_payment_admin_uq').on(t.paymentId, t.adminId),
+  index('billing_manual_payment_views_payment_idx').on(t.paymentId, t.firstViewedAt),
+]);
+
 /** Append-only evidence of mismatch, approval and rejection review actions. */
 export const billingManualPaymentReviewEvents = pgTable('billing_manual_payment_review_events', {
   id: uuid('id').primaryKey().defaultRandom(),
