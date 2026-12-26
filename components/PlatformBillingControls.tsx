@@ -137,12 +137,12 @@ export function PlatformBillingControls({ settings, organisations, orders, refun
                   <label className="label">{recommendation === 'more_information' ? 'Information required' : 'Finance review note'}<input className="input" name="reason" required minLength={5} maxLength={500} /></label>
                 </ActionForm>)}
             </div>}
-            {canFinalDecision && o.financeRecommendation && <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            {canFinalDecision && (o.financeRecommendation === 'verified' || o.financeRecommendation === 'rejected') && <div className="mt-3 grid gap-3 sm:grid-cols-2">
               {o.financeRecommendation === 'verified' ? <ActionForm action={decideManualPayment} className="space-y-2" submitLabel="Verify payment and issue entitlement" confirm="This is the final Administrator approval. Confirm the amount and receipt of funds?">
                 <input type="hidden" name="orderId" value={o.id} /><input type="hidden" name="decision" value="approve" />
                 <label className="label">Administrator-verified amount ({o.currency}, major units)<input className="input" name="verifiedAmount" type="text" inputMode="decimal" required placeholder="e.g. 20,000.00" /></label>
                 <label className="label">Final decision note<input className="input" name="reason" required minLength={5} maxLength={500} /></label>
-              </ActionForm> : <p className="hint">Finance recommends rejection. Final verification is unavailable; record the Administrator’s final rejection after reviewing the evidence.</p>}
+              </ActionForm> : <p className="hint">Finance recommends rejection. Review the evidence and record the Administrator’s final rejection.</p>}
               <ActionForm action={decideManualPayment} className="space-y-2" submitLabel="Record final rejection" confirm="Record the Administrator's final rejection?">
                 <input type="hidden" name="orderId" value={o.id} /><input type="hidden" name="decision" value="reject" />
                 <label className="label">Final rejection reason<input className="input" name="reason" required minLength={5} maxLength={500} /></label>
