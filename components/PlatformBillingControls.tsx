@@ -18,7 +18,7 @@ type Order = {
   isNewForAdmin: boolean;
   firstViewedAt: Date | null;
   reviewHistory: { actor: string; eventType: string; verifiedAmountMinor: number | null; note: string; createdAt: string }[];
-  financeRecommendation: string | null; financeNote: string | null; financeReviewer: string | null; financeReviewedAt: Date | null; financeReviewRound: number | null; financeReviewHistory: { round: number; recommendation: string; reviewer: string; note: string; createdAt: string }[]; finalDecision: string | null;
+  financeRecommendation: string | null; financeNote: string | null; financeReviewer: string | null; financeReviewedAt: Date | null; financeReviewRound: number | null; financeReviewHistory: { round: number; recommendation: string; reviewer: string; note: string; createdAt: string; evidenceReceiptId: string }[]; finalDecision: string | null;
 };
 type Refund = { orderId: string; reference: string; status: string; reason: string };
 type Plan = { id: string; name: string; description: string | null; amountMinor: number; currency: string; status: string; sortOrder: number };
@@ -114,7 +114,7 @@ export function PlatformBillingControls({ settings, organisations, orders, refun
               <p><strong>Legacy approvals:</strong> {o.approvalCount} {o.approvalCount === 1 ? 'record' : 'records'}{o.reviewerNames.length ? ` · ${o.reviewerNames.join(', ')}` : ''}</p>
               {o.financeRecommendation && <p><strong>Latest Finance review{ o.financeReviewRound ? ` · round ${o.financeReviewRound}` : ''}:</strong> {o.financeRecommendation.replaceAll('_', ' ')}{o.financeReviewer ? ` · ${o.financeReviewer}` : ''}{o.financeReviewedAt ? ` · ${o.financeReviewedAt.toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}` : ''}</p>}
               {o.financeNote && <p className="sm:col-span-2"><strong>Finance note:</strong> {o.financeNote}</p>}
-              {o.financeReviewHistory.length > 0 && <div className="sm:col-span-2"><strong>Finance recommendation history</strong><ol className="mt-1 space-y-1">{o.financeReviewHistory.map((review) => <li key={review.round} className="rounded bg-slate-50 p-2 text-xs">Round {review.round} · {review.recommendation.replaceAll('_', ' ')} · {review.reviewer} · {new Date(review.createdAt).toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}<p>{review.note}</p></li>)}</ol></div>}
+              {o.financeReviewHistory.length > 0 && <div className="sm:col-span-2"><strong>Finance recommendation history</strong><ol className="mt-1 space-y-1">{o.financeReviewHistory.map((review) => <li key={review.round} className="rounded bg-slate-50 p-2 text-xs">Round {review.round} · {review.recommendation.replaceAll('_', ' ')} · {review.reviewer} · {new Date(review.createdAt).toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}<p>{review.note}</p><a className="mt-1 inline-block text-blue-700 underline" href={`/api/billing/receipts/${review.evidenceReceiptId}`} target="_blank" rel="noreferrer">Open evidence for round {review.round}</a></li>)}</ol></div>}
             </div>
             {o.extractedAmountEvidence && <p className="mt-2 rounded bg-slate-50 p-2 text-xs text-slate-700"><strong>OCR evidence:</strong> {o.extractedAmountEvidence}</p>}
             {o.receiptOcrText && <details className="mt-2 rounded border border-slate-200 p-2"><summary className="cursor-pointer text-xs font-semibold">View full OCR text returned by Google Vision</summary><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs text-slate-700">{o.receiptOcrText.slice(0, 12000)}</pre></details>}
