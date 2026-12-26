@@ -157,7 +157,7 @@ export async function recommendManualPayment(_prev: ActionState, fd: FormData) {
     const actor = await requirePlatformPermissionAction('platform.billing.finance_review');
     const orderId = uuidField(fd, 'orderId');
     const recommendation = getStr(fd, 'recommendation');
-    if (recommendation !== 'verified' && recommendation !== 'rejected' && recommendation !== 'more_information') throw new AppError('Choose a Finance recommendation.');
+    if (recommendation !== 'verified' && recommendation !== 'rejected') throw new AppError('Choose a Finance recommendation.');
     const note = reason(fd);
     const db = getDb();
     const [target] = rowsOf<{ payment_id: string; organisation_id: string; amount_minor: number; currency: string; submitted_amount_minor: number }>(await db.execute(sql`
@@ -197,10 +197,6 @@ export async function recommendManualPayment(_prev: ActionState, fd: FormData) {
         WHERE p.id = ${target.payment_id}::uuid AND p.status = 'awaiting_verification'
           AND o.status = 'pending' AND p.submitted_by_admin_id IS DISTINCT FROM ${actor.id}::uuid
           AND NOT EXISTS (SELECT 1 FROM billing_manual_payment_final_decisions d WHERE d.payment_id = p.id)
-          AND (NOT EXISTS (SELECT 1 FROM billing_manual_payment_recommendations prior WHERE prior.payment_id = p.id)
-            OR EXISTS (SELECT 1 FROM billing_manual_payment_recommendations prior WHERE prior.payment_id = p.id
-              AND prior.recommendation = 'more_information'
-              AND prior.revision = (SELECT max(latest.revision) FROM billing_manual_payment_recommendations latest WHERE latest.payment_id = p.id)))
         FOR UPDATE OF p, o
       )
       INSERT INTO billing_manual_payment_recommendations
@@ -248,7 +244,6 @@ export async function decideManualPayment(_prev: ActionState, fd: FormData) {
       ORDER BY r.revision DESC LIMIT 1
     `));
     if (!target) throw new AppError('This payment has no Finance recommendation or is no longer awaiting the Administrator’s decision.');
-    if (target.recommendation === 'more_information') throw new AppError('Finance has requested more information. A final decision cannot be made until Finance completes its review.');
     if (decision === 'approve') {
       if (target.recommendation !== 'verified') throw new AppError('Finance did not recommend verification. The Administrator may record a final rejection only.');
       const independentlyVerified = amountToMinorUnits(getStr(fd, 'verifiedAmount') ?? '', target.currency);
