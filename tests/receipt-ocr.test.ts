@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readBillingReceipt } from '@/lib/payments/receipt-ocr';
+import { extractReceiptAmountEvidence, extractReceiptReference } from '@/lib/payments/receipt-text';
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -32,6 +33,50 @@ describe('Google Vision receipt reading', () => {
         headers: expect.objectContaining({ 'X-Goog-Api-Key': 'test-vision-key' }),
       }),
     );
+  });
+
+  it('extracts the prominent standalone naira amount on an OPay-style transfer receipt', async () => {
+    vi.stubEnv('GOOGLE_CLOUD_VISION_API_KEY', 'test-vision-key');
+    const receiptText = [
+      'OPay Transaction Receipt',
+      'TRANSFER TO BANK',
+      '₦20,000.00',
+      'Successful',
+      'Date/Time 11/10/2026 21:18',
+      'SessionID 100004261011201851173996147230',
+      'Transaction No. 261011020100187443530814',
+    ].join('\\n');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      responses: [{ fullTextAnnotation: { text: receiptText } }],
+    }), { status: 200 })));
+
+    await expect(readBillingReceipt(Buffer.from('opay-receipt'))).resolves.toMatchObject({
+      reference: '261011020100187443530814',
+      amount: '20000.00',
+      amountLabel: 'Standalone currency amount',
+      amountRaw: '₦20,000.00',
+      amountEvidence: '₦20,000.00',
+    });
+  });
+
+  it('prefers Transaction No. over SessionID when both are present', () => {
+    const text = [
+      'SessionID 100004261011201851173996147230',
+      'Transaction No. 261011020100187443530814',
+    ].join('\\n');
+    expect(extractReceiptReference(text)).toBe('261011020100187443530814');
+  });
+
+  it('does not guess when two equally ranked transaction references conflict', () => {
+    const text = [
+      'Transaction No. 261011020100187443530814',
+      'Transaction Reference: ABC123456',
+    ].join('\\n');
+    expect(extractReceiptReference(text)).toBeNull();
+  });
+
+  it('does not guess between multiple standalone currency amounts', () => {
+    expect(extractReceiptAmountEvidence('₦20,000.00\\n₦5,000.00')).toBeNull();
   });
 
   it('keeps the receipt readable when neither field can be extracted', async () => {
