@@ -1,7 +1,7 @@
 import { asc, eq } from 'drizzle-orm';
 import { ActionForm } from '@/components/ActionForm';
 import { StatusBadge } from '@/components/StatusBadge';
-import { createPlatformStaff, setPlatformStaffActive, updatePlatformStaffRole } from '@/lib/actions/admins';
+import { createPlatformStaff, resendAdminInvite, setPlatformStaffActive, updatePlatformStaffRole } from '@/lib/actions/admins';
 import { requireSuperPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
 import { admins, platformAdminRoleAssignments, platformRoles } from '@/lib/db/schema';
@@ -72,9 +72,12 @@ export default async function PlatformStaffPage() {
                         </select>
                       </label>
                     </ActionForm>
-                    <ActionForm action={setPlatformStaffActive.bind(null, person.id, person.accountStatus !== 'active')}
-                      submitLabel={person.accountStatus === 'active' ? 'Suspend account' : 'Activate account'}
-                      submitClass="btn btn-secondary btn-sm" />
+                    {person.accountStatus === 'invitation_pending' ? <ActionForm action={resendAdminInvite.bind(null, person.id)}
+                      submitLabel="Resend setup invitation" submitClass="btn btn-secondary btn-sm"
+                      shareLink={{ title: 'BallotBox platform staff setup', message: 'Complete your BallotBox platform staff account setup. This one-time link expires in 30 minutes.', email: person.email }} />
+                      : <ActionForm action={setPlatformStaffActive.bind(null, person.id, person.accountStatus === 'suspended')}
+                        submitLabel={person.accountStatus === 'active' ? 'Suspend account' : 'Activate account'}
+                        submitClass="btn btn-secondary btn-sm" />}
                   </div>
                 </li>
               );
