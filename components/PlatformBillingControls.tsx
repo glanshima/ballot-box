@@ -1,5 +1,6 @@
 import { ActionForm } from '@/components/ActionForm';
 import { ReceiptImagePreview } from '@/components/ReceiptImagePreview';
+import { PaymentRequestDetails } from '@/components/PaymentRequestDetails';
 import { formatMoney } from '@/lib/payments/pricing';
 import { saveBillingSettings, grantBillingEntitlement, reviewManualPayment, requestBillingRefund, updateBillingRefund, saveBillingPlan, saveManualApprovalThreshold } from '@/lib/actions/billing-operations';
 
@@ -12,6 +13,7 @@ type Order = {
   extractedAmountRaw: string | null; extractedAmountEvidence: string | null; extractionStatus: string | null;
   referenceSource: string | null; amountSource: string | null; submittedByName: string | null;
   submittedByEmail: string | null; receiptUploadedAt: Date | null; submittedAt: Date | null; receiptOcrText: string | null; reviewerNames: string[]; approvalCount: number;
+  isNewForAdmin: boolean;
   reviewHistory: { actor: string; eventType: string; verifiedAmountMinor: number | null; note: string; createdAt: string }[];
 };
 type Refund = { orderId: string; reference: string; status: string; reason: string };
@@ -77,8 +79,14 @@ export function PlatformBillingControls({ settings, organisations, orders, refun
       <p className="hint">Confirm manual payments only after checking receipt of funds. Full refunds are available for unused purchased entitlements.</p>
       {orders.filter(o => o.paymentStatus === 'awaiting_verification' || o.orderStatus === 'paid').map(o => {
         const refund = refunds.find(r => r.orderId === o.id && r.status !== 'failed');
-        return <details key={o.id} className="rounded-lg border border-slate-200 p-3">
-          <summary className="cursor-pointer text-sm font-semibold">{o.organisationName} · {o.id}</summary>
+        const isIncoming = o.paymentStatus === 'awaiting_verification';
+        const isNew = isIncoming && o.isNewForAdmin;
+        const statusLabel = isIncoming ? (isNew ? 'NEW' : 'PENDING') : o.orderStatus === 'paid' ? 'APPROVED' : o.orderStatus.toUpperCase();
+        return <PaymentRequestDetails key={o.id} orderId={o.id} isNew={isNew}>
+          <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 text-sm font-semibold">
+            <span>{o.organisationName} · {o.id}</span>
+            <span className={isNew ? 'rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-800' : 'rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700'}>{statusLabel}</span>
+          </summary>
           {o.paymentStatus === 'awaiting_verification' ? <>
             <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
               <p><strong>Order price:</strong> {formatMoney(o.amountMinor, o.currency)}</p>
@@ -122,7 +130,7 @@ export function PlatformBillingControls({ settings, organisations, orders, refun
               <input type="hidden" name="orderId" value={o.id} />
               <label className="label">Refund reason<input className="input" name="reason" required minLength={5} maxLength={500} /></label>
             </ActionForm>}
-        </details>;
+        </PaymentRequestDetails>;
       })}
     </section>
   </>;
