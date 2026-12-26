@@ -199,13 +199,14 @@ export async function recommendManualPayment(_prev: ActionState, fd: FormData) {
         FOR UPDATE OF p, o
       )
       INSERT INTO billing_manual_payment_recommendations
-        (payment_id, reviewer_admin_id, recommendation, verified_amount_minor, note)
-      SELECT id, ${actor.id}::uuid, ${recommendation}, ${verifiedAmountMinor}, ${note}
+        (payment_id, reviewer_admin_id, revision, recommendation, verified_amount_minor, note)
+      SELECT locked.id, ${actor.id}::uuid,
+        COALESCE((SELECT max(existing.revision) + 1 FROM billing_manual_payment_recommendations existing WHERE existing.payment_id = locked.id), 1),
+        ${recommendation}, ${verifiedAmountMinor}, ${note}
       FROM locked
-      ON CONFLICT (payment_id) DO NOTHING
       RETURNING payment_id
     `));
-    if (!inserted.length) throw new AppError('A Finance recommendation has already been recorded, or the payment is no longer awaiting review.');
+    if (!inserted.length) throw new AppError('The payment is no longer awaiting Finance review.');
     await audit(actor, 'manual.finance_recommendation', target.organisation_id, orderId, {
       recommendation, verifiedAmountMinor, note,
     });
@@ -225,10 +226,10 @@ export async function decideManualPayment(_prev: ActionState, fd: FormData) {
     if (decision !== 'approve' && decision !== 'reject') throw new AppError('Choose a final decision.');
     const note = reason(fd);
     const db = getDb();
-    const [target] = rowsOf<{ payment_id: string; organisation_id: string; amount_minor: number; currency: string; submitted_amount_minor: number; recommendation: string; finance_amount_minor: number | null }>(await db.execute(sql`
+    const [target] = rowsOf<{ payment_id: string; organisation_id: string; amount_minor: number; currency: string; submitted_amount_minor: number; recommendation: string; finance_amount_minor: number | null; recommendation_revision: number }>(await db.execute(sql`
       SELECT p.id AS payment_id, o.organisation_id, o.amount_minor, o.currency,
         p.amount_minor AS submitted_amount_minor, r.recommendation,
-        r.verified_amount_minor AS finance_amount_minor
+        r.verified_amount_minor AS finance_amount_minor, r.revision AS recommendation_revision
       FROM election_orders o
       JOIN payment_transactions p ON p.order_id = o.id
       JOIN billing_receipts receipt ON receipt.order_id = o.id AND receipt.reference = p.provider_reference
@@ -237,7 +238,7 @@ export async function decideManualPayment(_prev: ActionState, fd: FormData) {
         AND p.currency = o.currency AND p.provider IN ('bank_transfer','cash')
         AND p.status = 'awaiting_verification'
         AND p.submitted_by_admin_id IS DISTINCT FROM ${actor.id}::uuid
-      LIMIT 1
+      ORDER BY r.revision DESC LIMIT 1
     `));
     if (!target) throw new AppError('This payment has no Finance recommendation or is no longer awaiting the Administrator’s decision.');
     if (decision === 'approve') {
@@ -255,7 +256,7 @@ export async function decideManualPayment(_prev: ActionState, fd: FormData) {
         JOIN election_orders o ON o.id = p.order_id
         JOIN billing_manual_payment_recommendations r ON r.payment_id = p.id
         WHERE p.id = ${target.payment_id}::uuid AND p.status = 'awaiting_verification'
-          AND o.status = 'pending' AND r.recommendation = ${target.recommendation}
+          AND o.status = 'pending' AND r.revision = ${target.recommendation_revision} AND r.recommendation = ${target.recommendation}
           AND (${decision !== 'approve'} OR (o.amount_minor = p.amount_minor AND r.verified_amount_minor = o.amount_minor))
         FOR UPDATE OF p, o
       ), decision AS (
