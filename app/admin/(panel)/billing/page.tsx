@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { redirect } from 'next/navigation';
 import { BillingCheckoutForm } from '@/components/BillingCheckoutForm';
@@ -14,6 +15,33 @@ import { PlatformBillingControls } from '@/components/PlatformBillingControls';
 import { formatMoney } from '@/lib/payments/pricing';
 
 export const metadata = { title: 'Billing' };
+
+/** Log safe PostgreSQL diagnostics for individual Platform Billing queries. */
+async function diagnoseBillingQuery<T>(queryName: string, query: Promise<T>): Promise<T> {
+  try {
+    return await query;
+  } catch (error) {
+    const dbError = error as Record<string, unknown>;
+    const diagnostic = {
+      event: 'billing.database_query_failed',
+      referenceId: randomUUID(),
+      queryName,
+      deploymentEnvironment: process.env.VERCEL_ENV ?? process.env.NODE_ENV ?? 'unknown',
+      errorName: typeof dbError.name === 'string' ? dbError.name : 'UnknownError',
+      message: typeof dbError.message === 'string' ? dbError.message : 'Database query failed',
+      code: dbError.code ?? dbError.cause && (dbError.cause as Record<string, unknown>).code ?? null,
+      detail: dbError.detail ?? dbError.cause && (dbError.cause as Record<string, unknown>).detail ?? null,
+      hint: dbError.hint ?? dbError.cause && (dbError.cause as Record<string, unknown>).hint ?? null,
+      table: dbError.table ?? dbError.cause && (dbError.cause as Record<string, unknown>).table ?? null,
+      column: dbError.column ?? dbError.cause && (dbError.cause as Record<string, unknown>).column ?? null,
+      constraint: dbError.constraint ?? dbError.cause && (dbError.cause as Record<string, unknown>).constraint ?? null,
+      schema: dbError.schema ?? dbError.cause && (dbError.cause as Record<string, unknown>).schema ?? null,
+      position: dbError.position ?? dbError.cause && (dbError.cause as Record<string, unknown>).position ?? null,
+    };
+    console.error('[billing-db-diagnostic]', JSON.stringify(diagnostic));
+    throw error;
+  }
+}
 
 export default async function BillingPage() {
   const user = await requireAdminPage();
@@ -68,8 +96,8 @@ export default async function BillingPage() {
 async function PlatformBilling({ adminId }: { adminId: string }) {
   const db = getDb();
   const [orgs, orders, orderCounts, entitlementCounts, credits, audit] = await Promise.all([
-    db.select({ id: organisations.id, name: organisations.name, status: organisations.status }).from(organisations).orderBy(asc(organisations.name)),
-    db.select({
+    diagnoseBillingQuery('platform.organisations', db.select({ id: organisations.id, name: organisations.name, status: organisations.status }).from(organisations).orderBy(asc(organisations.name))),
+    diagnoseBillingQuery('platform.payment_orders', db.select({
       id: electionOrders.id, organisationId: electionOrders.organisationId, organisationName: organisations.name,
       amountMinor: electionOrders.amountMinor, currency: electionOrders.currency, paymentMethod: electionOrders.paymentMethod,
       orderStatus: electionOrders.status, createdAt: electionOrders.createdAt, reference: paymentTransactions.providerReference,
@@ -105,16 +133,21 @@ async function PlatformBilling({ adminId }: { adminId: string }) {
       .leftJoin(electionEntitlements, eq(electionEntitlements.orderId, electionOrders.id))
       .leftJoin(billingReceipts, eq(billingReceipts.orderId, electionOrders.id))
       .leftJoin(admins, eq(paymentTransactions.submittedByAdminId, admins.id))
-      .orderBy(desc(electionOrders.createdAt)),
-    db.select({ status: electionOrders.status, count: sql<number>`count(*)::int` }).from(electionOrders).groupBy(electionOrders.status),
-    db.select({ organisationId: electionEntitlements.organisationId, source: electionEntitlements.source, status: electionEntitlements.status, count: sql<number>`count(*)::int` }).from(electionEntitlements).groupBy(electionEntitlements.organisationId, electionEntitlements.source, electionEntitlements.status),
-    db.select({ id: electionEntitlements.id, organisationId: electionEntitlements.organisationId, source: electionEntitlements.source, status: electionEntitlements.status, issuedAt: electionEntitlements.issuedAt, orderId: electionEntitlements.orderId, organisationName: organisations.name })
-      .from(electionEntitlements).innerJoin(organisations, eq(electionEntitlements.organisationId, organisations.id)).orderBy(desc(electionEntitlements.issuedAt)),
-    db.select({ actor: auditLog.actor, action: auditLog.action, organisationId: auditLog.organisationId, targetId: auditLog.targetId, createdAt: auditLog.createdAt })
-      .from(auditLog).where(sql`${auditLog.action} LIKE 'billing.%'`).orderBy(desc(auditLog.createdAt)).limit(100),
+      .orderBy(desc(electionOrders.createdAt))),
+    diagnoseBillingQuery('platform.order_counts', db.select({ status: electionOrders.status, count: sql<number>`count(*)::int` }).from(electionOrders).groupBy(electionOrders.status)),
+    diagnoseBillingQuery('platform.entitlement_counts', db.select({ organisationId: electionEntitlements.organisationId, source: electionEntitlements.source, status: electionEntitlements.status, count: sql<number>`count(*)::int` }).from(electionEntitlements).groupBy(electionEntitlements.organisationId, electionEntitlements.source, electionEntitlements.status)),
+    diagnoseBillingQuery('platform.entitlement_history', db.select({ id: electionEntitlements.id, organisationId: electionEntitlements.organisationId, source: electionEntitlements.source, status: electionEntitlements.status, issuedAt: electionEntitlements.issuedAt, orderId: electionEntitlements.orderId, organisationName: organisations.name })
+      .from(electionEntitlements).innerJoin(organisations, eq(electionEntitlements.organisationId, organisations.id)).orderBy(desc(electionEntitlements.issuedAt))),
+    diagnoseBillingQuery('platform.billing_audit', db.select({ actor: auditLog.actor, action: auditLog.action, organisationId: auditLog.organisationId, targetId: auditLog.targetId, createdAt: auditLog.createdAt })
+      .from(auditLog).where(sql`${auditLog.action} LIKE 'billing.%'`).orderBy(desc(auditLog.createdAt)).limit(100)),
   ]);
   const countEntitlements = (status: string) => entitlementCounts.reduce((sum, row) => sum + (row.status === status ? row.count : 0), 0);
-  const [settings, refunds, plans, thresholdMinor] = await Promise.all([getBillingSettings(), db.select().from(billingRefunds), getDb().select().from(billingPlans).orderBy(asc(billingPlans.sortOrder), asc(billingPlans.name)), getManualApprovalThresholdMinor()]);
+  const [settings, refunds, plans, thresholdMinor] = await Promise.all([
+    diagnoseBillingQuery('platform.billing_settings', getBillingSettings()),
+    diagnoseBillingQuery('platform.refunds', db.select().from(billingRefunds)),
+    diagnoseBillingQuery('platform.plans', db.select().from(billingPlans).orderBy(asc(billingPlans.sortOrder), asc(billingPlans.name))),
+    diagnoseBillingQuery('platform.approval_threshold', getManualApprovalThresholdMinor()),
+  ]);
   const available = countEntitlements('available');
   const reserved = countEntitlements('reserved');
   const consumed = countEntitlements('consumed');
