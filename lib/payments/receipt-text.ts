@@ -29,6 +29,15 @@ export function extractReceiptReference(text: string): string | null {
     candidates.push({ value, priority });
   }
 
+  // Some OPay POS receipts are returned by OCR in column-reading order: the
+  // "Transaction No." label is separated from its 20+ digit value, while the
+  // shorter RRN is read beside its own label. Recover only a unique long
+  // numeric identifier when the receipt explicitly contains that label.
+  if (/\\bopay\\b/i.test(normalized) && /\\btransaction\\s+no\\.?\\b/i.test(normalized)) {
+    const longNumbers = new Set([...normalized.matchAll(/\\b\\d{18,30}\\b/g)].map(match => match[0]));
+    if (longNumbers.size === 1) candidates.push({ value: [...longNumbers][0]!, priority: 0 });
+  }
+
   if (!candidates.length) return null;
   const bestPriority = Math.min(...candidates.map(candidate => candidate.priority));
   const bestValues = new Set(candidates.filter(candidate => candidate.priority === bestPriority).map(candidate => candidate.value));
