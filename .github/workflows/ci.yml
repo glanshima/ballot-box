@@ -396,15 +396,7 @@ jobs:
           const fs = require('node:fs');
           const path = 'vitest.config.ts';
           let source = fs.readFileSync(path, 'utf8');
-          if (!/clearMocks\\s*:/.test(source)) {
-            source = source.replace(
-              /test:\\s*\\{/,
-              `test: {
-                // Preserve Vitest 2's default mock-history behavior.
-                clearMocks: false,`
-            );
-          }
-          fs.writeFileSync(path, source);
+          if (!source.includes('clearMocks:')) {\n            source = source.replace(\n              '  test: {',\n              '  test: {\\n    // Preserve Vitest 2 mock-history behavior.\\n    clearMocks: false,'\n            );\n          }\n          fs.writeFileSync(path, source);
           NODE
           npm ls vitest vite
 
