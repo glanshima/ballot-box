@@ -367,3 +367,90 @@ jobs:
 
       - name: Run database integration tests
         run: npm run test:integration
+
+
+  vitest-remediation-preview:
+    name: Preview Vitest 5 upgrade (no repository dependency changes)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Preserve current dependency files and test configuration
+        run: |
+          cp package.json package-json-before-vitest.json
+          cp package-lock.json package-lock-before-vitest.json
+          cp vitest.config.ts vitest-config-before-vitest.ts
+
+      - name: Install Vitest 5 and its required Vite peer in the temporary runner
+        run: |
+          npm install --save-dev --save-exact vitest@5.1.2 vite@6.4.1
+          node <<'NODE'
+          const fs = require('node:fs');
+          const path = 'vitest.config.ts';
+          let source = fs.readFileSync(path, 'utf8');
+          if (!/clearMocks\\s*:/.test(source)) {
+            source = source.replace(
+              /test:\\s*\\{/,
+              'test: {\\n    // Preserve Vitest 2's default mock-history behavior.\\n    clearMocks: false,'
+            );
+          }
+          fs.writeFileSync(path, source);
+          NODE
+          npm ls vitest vite
+
+      - name: Verify Drizzle migration snapshot consistency
+        run: npx drizzle-kit check
+
+      - name: Verify Vitest 5 candidate with TypeScript, lint, unit tests, and production build
+        run: |
+          npm run typecheck
+          npm run lint
+          npm run test:unit
+          npm run build
+        env:
+          DATABASE_URL: postgres://user:pass@localhost:5432/ballot_box
+          AUTH_SECRET: ci-only-placeholder-secret-at-least-32-chars
+          ADMIN_EMAIL: ci@example.com
+          ADMIN_PASSWORD_HASH: $2b$12$0000000000000000000000000000000000000000000000000000
+          APP_URL: https://example.com
+
+      - name: Generate full and production-only audit reports for Vitest 5 candidate
+        shell: bash
+        run: |
+          set +e
+          npm audit --json > npm-audit-after-vitest.json
+          full_status=$?
+          npm audit --omit=dev --json > npm-audit-production-after-vitest.json
+          production_status=$?
+          set -e
+          node <<'NODE'
+          const fs = require('node:fs');
+          for (const file of ['npm-audit-after-vitest.json', 'npm-audit-production-after-vitest.json']) {
+            const report = JSON.parse(fs.readFileSync(file, 'utf8'));
+            console.log(file, JSON.stringify(report.metadata?.vulnerabilities ?? null));
+          }
+          NODE
+          echo "Full audit exit code: $full_status; production-only audit exit code: $production_status"
+
+      - name: Upload Vitest 5 candidate for review (no commit)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ballotbox-vitest-5-upgrade-candidate
+          path: |
+            package.json
+            package-lock.json
+            package-json-before-vitest.json
+            package-lock-before-vitest.json
+            vitest.config.ts
+            vitest-config-before-vitest.ts
+            npm-audit-after-vitest.json
+            npm-audit-production-after-vitest.json
+          if-no-files-found: error
+          retention-days: 14
