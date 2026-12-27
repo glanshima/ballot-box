@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { redirect } from 'next/navigation';
 import { BillingCheckoutForm } from '@/components/BillingCheckoutForm';
+import { HelpTip } from '@/components/HelpTip';
 import { hasPlatformPermission, requireAdminPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
 import { admins, auditLog, billingPlans, electionEntitlements, electionOrders, organisations, paymentTransactions } from '@/lib/db/schema';
@@ -185,7 +186,7 @@ async function PlatformBilling({ adminId, isAdministrator, canFinanceReview, can
     </dl>}
 
     {isAdministrator && <section className="card overflow-x-auto">
-      <h2 className="text-lg font-bold text-slate-900">Organisations and entitlement balances</h2>
+      <div className="flex items-center gap-2"><h2 className="text-lg font-bold text-slate-900">Organisations and entitlement balances</h2><HelpTip label="Organisation entitlement balances">Shows the available, reserved and consumed election entitlements for each organisation. A reserved entitlement is committed to an election and should not be treated as available for another election.</HelpTip></div>
       <table className="mt-3 w-full min-w-[640px] text-left text-sm">
         <thead><tr className="border-b text-xs text-slate-500"><th className="py-2 pr-3">Organisation</th><th className="py-2 pr-3">Status</th><th className="py-2 pr-3">Available</th><th className="py-2 pr-3">Reserved</th><th className="py-2 pr-3">Consumed</th><th className="py-2">Entitlement sources</th></tr></thead>
         <tbody>{orgs.map((org) => {
@@ -206,7 +207,7 @@ async function PlatformBilling({ adminId, isAdministrator, canFinanceReview, can
     </section>}
 
     {isAdministrator && <section className="card overflow-x-auto">
-      <h2 className="text-lg font-bold text-slate-900">Orders and payment transactions</h2>
+      <div className="flex items-center gap-2"><h2 className="text-lg font-bold text-slate-900">Orders and payment transactions</h2><HelpTip label="Orders and payment transactions">Orders represent the organisation’s purchase request; transactions record individual payment attempts. Check both, along with the order’s review history, before retrying or investigating an uncertain payment.</HelpTip></div>
       {orders.length === 0 ? <p className="hint mt-2">No orders recorded.</p> : <table className="mt-3 w-full min-w-[900px] text-left text-sm">
         <thead><tr className="border-b text-xs text-slate-500"><th className="py-2 pr-3">Organisation</th><th className="py-2 pr-3">Amount</th><th className="py-2 pr-3">Method / provider</th><th className="py-2 pr-3">Order</th><th className="py-2 pr-3">Payment</th><th className="py-2 pr-3">Reference</th><th className="py-2">Created</th></tr></thead>
         <tbody>{orders.map((order) => <tr key={order.id} className="border-b border-slate-100"><td className="py-2 pr-3">{order.organisationName}</td><td className="py-2 pr-3">{formatMoney(order.amountMinor, order.currency)}</td><td className="py-2 pr-3">{order.paymentMethod}{order.provider ? ` / ${order.provider}` : ''}</td><td className="py-2 pr-3">{order.orderStatus}</td><td className="py-2 pr-3">{order.paymentStatus ?? 'not started'}{order.verifiedAt ? ` · verified ${order.verifiedAt.toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}` : ''}</td><td className="py-2 pr-3"><code>{order.reference ?? '—'}</code>{order.receiptId && <a className="ml-2 text-blue-700 underline" href={`/api/billing/receipts/${order.receiptId}`}>Receipt</a>}</td><td className="py-2">{order.createdAt.toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}</td></tr>)}</tbody>
@@ -214,7 +215,7 @@ async function PlatformBilling({ adminId, isAdministrator, canFinanceReview, can
     </section>}
 
     {isAdministrator && <section className="card overflow-x-auto">
-      <h2 className="text-lg font-bold text-slate-900">Entitlement history</h2>
+      <div className="flex items-center gap-2"><h2 className="text-lg font-bold text-slate-900">Entitlement history</h2><HelpTip label="Entitlement history">This is the audit trail of entitlement creation, reservation, consumption, release and adjustments. Use it to reconcile an order before issuing a manual grant or changing an entitlement.</HelpTip></div>
       {credits.length === 0 ? <p className="hint mt-2">No entitlements recorded.</p> : <table className="mt-3 w-full min-w-[640px] text-left text-sm">
         <thead><tr className="border-b text-xs text-slate-500"><th className="py-2 pr-3">Organisation</th><th className="py-2 pr-3">Source</th><th className="py-2 pr-3">Status</th><th className="py-2 pr-3">Order ID</th><th className="py-2">Issued</th></tr></thead>
         <tbody>{credits.map((credit) => <tr key={credit.id} className="border-b border-slate-100"><td className="py-2 pr-3">{credit.organisationName}</td><td className="py-2 pr-3">{credit.source}</td><td className="py-2 pr-3">{credit.status}</td><td className="py-2 pr-3"><code>{credit.orderId ?? '—'}</code></td><td className="py-2">{credit.issuedAt.toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}</td></tr>)}</tbody>
@@ -225,7 +226,7 @@ async function PlatformBilling({ adminId, isAdministrator, canFinanceReview, can
     <PlatformBillingControls settings={settings} organisations={orgs} orders={orders} refunds={refunds} plans={plans} isAdministrator={isAdministrator} canFinanceReview={canFinanceReview} canFinalDecision={canFinalDecision} />
 
     {isAdministrator && <section className="card">
-      <h2 className="text-lg font-bold text-slate-900">Recent billing audit history</h2>
+      <div className="flex items-center gap-2"><h2 className="text-lg font-bold text-slate-900">Recent billing audit history</h2><HelpTip label="Billing audit history">Records important billing actions, including who performed them and the target order or entitlement. Use the order-specific review history for the full payment decision sequence.</HelpTip></div>
       {audit.length === 0 ? <p className="hint mt-2">No billing audit events recorded.</p> : <ul className="mt-3 divide-y divide-slate-100">{audit.map((event, index) => <li key={`${event.action}-${event.targetId}-${index}`} className="flex flex-wrap justify-between gap-2 py-2 text-sm"><span><strong>{event.action}</strong> · {event.actor} · Organisation {event.organisationId ?? '—'} · Target {event.targetId ?? '—'}</span><time>{event.createdAt.toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}</time></li>)}</ul>}
     </section>}
   </div>;
