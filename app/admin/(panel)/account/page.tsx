@@ -9,7 +9,7 @@ export default async function Account() {
   const user = await requireAdminPage();
   return (
     <div className="max-w-md space-y-4">
-      <div className="flex items-center gap-2"><h1 className="text-2xl font-bold">Account</h1><HelpTip label="Account security">This page changes the password for the signed-in account. It does not change another administrator's credentials or account permissions.</HelpTip></div>
+      <div className="flex items-center gap-2"><h1 className="text-2xl font-bold">Account</h1><HelpTip label="Account security">This page changes the password for the signed-in account. It does not change another administrator&apos;s credentials or account permissions.</HelpTip></div>
       <p className="text-sm text-slate-700">{user.email} · {isSuper(user) ? 'Administrator' : 'Admin'}</p>
       <ActionForm action={changeOwnPassword} className="card space-y-3" submitLabel="Change password">
         <div><div className="mb-1 flex items-center gap-2"><label className="label">Current password</label><HelpTip label="Current password">Enter the password you currently use to sign in. If you cannot sign in, use the Forgot password process instead.</HelpTip></div><input name="current" type="password" className="input" required autoComplete="current-password" /></div>
