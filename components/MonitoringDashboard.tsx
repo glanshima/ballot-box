@@ -7,6 +7,7 @@ import { CopyButton } from '@/components/CopyButton';
 import { ElectionCountdown } from '@/components/ElectionCountdown';
 import { StatusBadge } from '@/components/StatusBadge';
 import { LiveIndicator } from '@/components/LiveIndicator';
+import { HelpTip } from '@/components/HelpTip';
 import { MONITORING_REFRESH_MS } from '@/lib/monitoring-config';
 import type { MonitoringElection, MonitoringSnapshot } from '@/lib/monitoring';
 import { formatInTimeZone } from '@/lib/timezone';
@@ -189,6 +190,7 @@ export function MonitoringDashboard({ initialData }: { initialData: MonitoringSn
 
   return (
     <div className="space-y-6">
+      <div className="flex items-center gap-2"><h2 className="font-semibold text-slate-900">Election overview</h2><HelpTip label="Election overview">Select a summary card to filter the election list. Requiring attention highlights elections with setup or warning issues; open the suggested action on the affected election to resolve them.</HelpTip></div>
       <section aria-label="Election summary" className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <MetricCard
           label="Total elections"
