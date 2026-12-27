@@ -152,7 +152,7 @@ jobs:
           if (!source.includes('clearMocks:')) {
             source = source.replace(
               '  test: {',
-              '  test: {\\n    // Preserve Vitest 2 mock-history behavior.\\n    clearMocks: false,'
+              '  test: {\n    // Preserve Vitest 2 mock-history behavior.\n    clearMocks: false,'
             );
           }
           fs.writeFileSync(path, source);
