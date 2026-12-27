@@ -112,7 +112,7 @@ jobs:
           retention-days: 14
 
   dependency-remediation-preview:
-    name: Verify and commit Vercel Blob upgrade candidate
+    name: Verify and commit Next.js 16 upgrade candidate
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -120,7 +120,7 @@ jobs:
       NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
       NEON_PROJECT_ID: old-silence-23313105
       NEON_ORG_ID: org-polished-tree-48675637
-      NEON_TEST_BRANCH_NAME: integration-test-blob-preview
+      NEON_TEST_BRANCH_NAME: integration-test-next-preview
     steps:
       - uses: actions/checkout@v4
 
@@ -133,19 +133,19 @@ jobs:
 
       - name: Preserve pre-upgrade dependency files for comparison
         run: |
-          cp package.json package-json-before-blob.json
-          cp package-lock.json package-lock-before-blob.json
+          cp package.json package-json-before-next.json
+          cp package-lock.json package-lock-before-next.json
 
-      - name: Generate Vercel Blob SDK 3.0.1 candidate (temporary runner only)
+      - name: Generate Next.js 16.5.3 and matching ESLint candidate (temporary runner only)
         run: |
-          npm pkg set 'engines.node=22.x'
-          npm install --save-exact @vercel/blob@3.0.1
-          npm ls @vercel/blob drizzle-orm drizzle-kit
+          npm install --save-exact next@16.5.3
+          npm install --save-dev --save-exact eslint-config-next@16.5.3 @next/eslint-plugin-next@16.5.3
+          npm ls next react react-dom eslint-config-next @next/eslint-plugin-next
 
-      - name: Verify migration snapshot consistency with upgraded Vercel Blob SDK
+      - name: Verify Drizzle migration snapshot consistency with Next.js 16 candidate
         run: npx drizzle-kit check
 
-      - name: Verify Vercel Blob candidate with TypeScript, lint, unit tests, and production build
+      - name: Verify Next.js 16 candidate with TypeScript, lint, unit tests, and production build
         run: |
           npm run typecheck
           npm run lint
@@ -178,22 +178,22 @@ jobs:
       - name: Apply existing migrations with Drizzle Kit to the disposable database
         run: npm run db:test:migrate
 
-      - name: Run database integration tests with the Vercel Blob candidate
+      - name: Run database integration tests with Next.js 16 candidate
         run: npm run test:integration
 
-      - name: Upload Vercel Blob upgrade candidate
+      - name: Upload Next.js 16 upgrade candidate
         uses: actions/upload-artifact@v4
         with:
-          name: ballotbox-vercel-blob-upgrade-candidate
+          name: ballotbox-next-upgrade-candidate
           path: |
             package.json
             package-lock.json
-            package-json-before-blob.json
-            package-lock-before-blob.json
+            package-json-before-next.json
+            package-lock-before-next.json
           if-no-files-found: error
           retention-days: 3
 
-      - name: Commit verified Vercel Blob dependency and Node runtime to the feature branch
+      - name: Commit verified Next.js 16 dependencies to the feature branch
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -203,7 +203,7 @@ jobs:
             echo "No dependency changes to commit."
             exit 1
           fi
-          git commit -m "Upgrade Vercel Blob SDK to 3.0.1 and pin Node.js 22"
+          git commit -m "Upgrade Next.js to 16.5.3 with matching ESLint packages"
           git push origin "HEAD:${GITHUB_REF_NAME}"
 
       - name: Apply npm's non-breaking audit fixes in the temporary runner
