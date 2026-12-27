@@ -391,7 +391,13 @@ jobs:
 
       - name: Install Vitest 5 and its required Vite peer in the temporary runner
         run: |
-          npm install --save-dev --save-exact vitest@5.1.2 vite@6.4.1
+          npm install --save-dev --save-exact vitest@5.1.2 vite@6.4.6
+          # Resend declares this as an optional peer; pin its maintained major
+          # because v1 pulls vulnerable html-to-text/htmlparser2/domutils packages.
+          npm pkg set 'overrides.@react-email/render=2.3.2'
+          npm install --package-lock-only
+          # Refresh the transitive cross-spawn dependency within its existing major.
+          npm update cross-spawn
           node <<'NODE'
           const fs = require('node:fs');
           const path = 'vitest.config.ts';
