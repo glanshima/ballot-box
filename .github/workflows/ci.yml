@@ -112,7 +112,7 @@ jobs:
           retention-days: 14
 
   dependency-remediation-preview:
-    name: Verify and commit Resend upgrade candidate
+    name: Verify and commit Vercel Blob upgrade candidate
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -120,7 +120,7 @@ jobs:
       NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
       NEON_PROJECT_ID: old-silence-23313105
       NEON_ORG_ID: org-polished-tree-48675637
-      NEON_TEST_BRANCH_NAME: integration-test-resend-preview
+      NEON_TEST_BRANCH_NAME: integration-test-blob-preview
     steps:
       - uses: actions/checkout@v4
 
@@ -133,18 +133,19 @@ jobs:
 
       - name: Preserve pre-upgrade dependency files for comparison
         run: |
-          cp package.json package-json-before-resend.json
-          cp package-lock.json package-lock-before-resend.json
+          cp package.json package-json-before-blob.json
+          cp package-lock.json package-lock-before-blob.json
 
-      - name: Generate Resend SDK 6.51.2 candidate (temporary runner only)
+      - name: Generate Vercel Blob SDK 3.0.1 candidate (temporary runner only)
         run: |
-          npm install --save-exact resend@6.51.2
-          npm ls resend drizzle-orm drizzle-kit
+          npm pkg set 'engines.node=22.x'
+          npm install --save-exact @vercel/blob@3.0.1
+          npm ls @vercel/blob drizzle-orm drizzle-kit
 
-      - name: Verify migration snapshot consistency with upgraded Resend SDK
+      - name: Verify migration snapshot consistency with upgraded Vercel Blob SDK
         run: npx drizzle-kit check
 
-      - name: Verify Resend candidate with TypeScript, lint, unit tests, and production build
+      - name: Verify Vercel Blob candidate with TypeScript, lint, unit tests, and production build
         run: |
           npm run typecheck
           npm run lint
@@ -177,22 +178,22 @@ jobs:
       - name: Apply existing migrations with Drizzle Kit to the disposable database
         run: npm run db:test:migrate
 
-      - name: Run database integration tests with the Resend candidate
+      - name: Run database integration tests with the Vercel Blob candidate
         run: npm run test:integration
 
-      - name: Upload Resend upgrade candidate
+      - name: Upload Vercel Blob upgrade candidate
         uses: actions/upload-artifact@v4
         with:
-          name: ballotbox-resend-upgrade-candidate
+          name: ballotbox-vercel-blob-upgrade-candidate
           path: |
             package.json
             package-lock.json
-            package-json-before-resend.json
-            package-lock-before-resend.json
+            package-json-before-blob.json
+            package-lock-before-blob.json
           if-no-files-found: error
           retention-days: 3
 
-      - name: Commit verified Resend dependency to the feature branch
+      - name: Commit verified Vercel Blob dependency and Node runtime to the feature branch
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -202,7 +203,7 @@ jobs:
             echo "No dependency changes to commit."
             exit 1
           fi
-          git commit -m "Upgrade Resend SDK to 6.51.2"
+          git commit -m "Upgrade Vercel Blob SDK to 3.0.1 and pin Node.js 22"
           git push origin "HEAD:${GITHUB_REF_NAME}"
 
       - name: Apply npm's non-breaking audit fixes in the temporary runner
