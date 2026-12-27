@@ -112,7 +112,7 @@ jobs:
           retention-days: 14
 
   dependency-remediation-preview:
-    name: Verify and commit Drizzle upgrade candidate
+    name: Verify and commit Resend upgrade candidate
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -120,7 +120,7 @@ jobs:
       NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
       NEON_PROJECT_ID: old-silence-23313105
       NEON_ORG_ID: org-polished-tree-48675637
-      NEON_TEST_BRANCH_NAME: integration-test-drizzle-preview
+      NEON_TEST_BRANCH_NAME: integration-test-resend-preview
     steps:
       - uses: actions/checkout@v4
 
@@ -133,19 +133,18 @@ jobs:
 
       - name: Preserve pre-upgrade dependency files for comparison
         run: |
-          cp package.json package-json-before-drizzle.json
-          cp package-lock.json package-lock-before-drizzle.json
+          cp package.json package-json-before-resend.json
+          cp package-lock.json package-lock-before-resend.json
 
-      - name: Generate coordinated Drizzle upgrade candidate (temporary runner only)
+      - name: Generate Resend SDK 6.51.2 candidate (temporary runner only)
         run: |
-          npm install --save-exact drizzle-orm@0.45.4
-          npm install --save-dev --save-exact drizzle-kit@0.31.11
-          npm ls drizzle-orm drizzle-kit
+          npm install --save-exact resend@6.51.2
+          npm ls resend drizzle-orm drizzle-kit
 
-      - name: Verify Drizzle migration snapshot consistency
+      - name: Verify migration snapshot consistency with upgraded Resend SDK
         run: npx drizzle-kit check
 
-      - name: Verify candidate with TypeScript, lint, unit tests, and production build
+      - name: Verify Resend candidate with TypeScript, lint, unit tests, and production build
         run: |
           npm run typecheck
           npm run lint
@@ -175,16 +174,16 @@ jobs:
           fs.appendFileSync(process.env.GITHUB_ENV, `TEST_DATABASE_URL=${value}\n`);
           NODE
 
-      - name: Apply migrations with candidate Drizzle Kit to the disposable database
+      - name: Apply existing migrations with Drizzle Kit to the disposable database
         run: npm run db:test:migrate
 
-      - name: Run database integration tests with candidate Drizzle ORM
+      - name: Run database integration tests with the Resend candidate
         run: npm run test:integration
 
-      - name: Upload Drizzle upgrade candidate
+      - name: Upload Resend upgrade candidate
         uses: actions/upload-artifact@v4
         with:
-          name: ballotbox-drizzle-upgrade-candidate
+          name: ballotbox-resend-upgrade-candidate
           path: |
             package.json
             package-lock.json
@@ -193,7 +192,7 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-      - name: Commit verified Drizzle dependencies to the feature branch
+      - name: Commit verified Resend dependency to the feature branch
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -203,7 +202,7 @@ jobs:
             echo "No dependency changes to commit."
             exit 1
           fi
-          git commit -m "Upgrade Drizzle ORM and Kit"
+          git commit -m "Upgrade Resend SDK to 6.51.2"
           git push origin "HEAD:${GITHUB_REF_NAME}"
 
       - name: Apply npm's non-breaking audit fixes in the temporary runner
