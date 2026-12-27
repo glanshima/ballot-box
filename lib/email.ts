@@ -16,6 +16,11 @@ async function deliverEmail(message: SendInput, unconfiguredMessage = 'Email is 
 export async function sendAdminSetupEmail(args: { to: string; name: string; roleLabel: string; link: string; branding?: ElectionEmailBranding }) {
   const greeting = `Hello ${esc(args.name)},`;
   const subject = 'Set up your Ballot Box administrator account';
+  // Platform-created administrator accounts use Ballot Box identity. Only
+  // organisation-created EM/AEM invitations retain organisation letterhead.
+  const emailBranding = args.roleLabel === 'System Admin' || args.roleLabel.startsWith('BallotBox Platform Staff') || args.roleLabel.startsWith('Admin - ')
+    ? undefined
+    : args.branding;
   const text = [
     greeting,
     '',
@@ -28,10 +33,10 @@ export async function sendAdminSetupEmail(args: { to: string; name: string; role
   ].join('\n');
   const html = renderElectionEmailShell(
     `<p>${greeting}</p><p>A <strong>${esc(args.roleLabel)}</strong> account has been created for you on Ballot Box.</p><p>Use the secure link below to set your password and activate your account.</p>${renderEmailButton('Set up my account', args.link)}<p style="color:#555">This link expires in 30 minutes and can only be used once. If you were not expecting this invitation, contact the person who created your account.</p>`,
-    args.branding,
+    emailBranding,
   );
-  const brandedName = args.branding?.brandingMode && args.branding.brandingMode !== 'none' && args.branding.brandingOrgName?.trim()
-    ? `${args.branding.brandingOrgName.trim().slice(0, 70)} via Ballot Box`
+  const brandedName = emailBranding?.brandingMode && emailBranding.brandingMode !== 'none' && emailBranding.brandingOrgName?.trim()
+    ? `${emailBranding.brandingOrgName.trim().slice(0, 70)} via Ballot Box`
     : undefined;
   await deliverEmail({ to: args.to, fromName: brandedName, subject, text, html, templateKey: 'admin_invitation' });
 }
@@ -73,10 +78,11 @@ export async function sendPasswordResetEmail(args: { to: string; name: string; l
       `${args.name ? `Hello ${args.name},` : 'Hello,'}\n\n` +
       `Use this link to set a new password. It expires in 30 minutes and works once:\n${args.link}\n\n` +
       'If you did not request this, you can ignore this email.\n',
-    html:
+    html: renderElectionEmailShell(
       `<p>${greeting}</p><p>Use the link below to set a new password.</p>` +
       `<p><a href="${esc(args.link)}">Set a new password</a></p>` +
       '<p style="color:#555">This link expires in 30 minutes and works once. If you did not request it, ignore this email.</p>',
+    ),
     templateKey: 'password_reset',
   });
 }
