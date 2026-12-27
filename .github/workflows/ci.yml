@@ -40,6 +40,61 @@ jobs:
           ADMIN_PASSWORD_HASH: $2b$12$0000000000000000000000000000000000000000000000000000
           APP_URL: https://example.com
 
+
+  security-audit:
+    name: Dependency security audit (report only)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Generate detailed npm audit report
+        id: audit
+        shell: bash
+        run: |
+          set +e
+          npm audit --json > npm-audit.json
+          audit_status=$?
+          set -e
+          if [ ! -s npm-audit.json ]; then
+            echo "::error::npm audit did not produce a report."
+            exit 1
+          fi
+          node <<'NODE'
+          const fs = require('node:fs');
+          const report = JSON.parse(fs.readFileSync('npm-audit.json', 'utf8'));
+          const vulnerabilities = report.vulnerabilities ?? {};
+          const rows = Object.entries(vulnerabilities).map(([name, item]) => ({
+            package: name,
+            severity: item.severity,
+            direct: item.isDirect,
+            range: item.range,
+            via: (item.via ?? []).map((entry) => typeof entry === 'string'
+              ? entry
+              : { name: entry.name, title: entry.title, url: entry.url, range: entry.range, cwe: entry.cwe, cvss: entry.cvss }),
+            fixAvailable: item.fixAvailable,
+          }));
+          console.log(JSON.stringify({
+            totals: report.metadata?.vulnerabilities ?? null,
+            packages: rows,
+          }, null, 2));
+          NODE
+          echo "npm audit exit code: $audit_status (non-zero is expected when vulnerabilities are found)."
+
+      - name: Upload detailed dependency audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: ballotbox-npm-audit-report
+          path: npm-audit.json
+          if-no-files-found: error
+          retention-days: 14
+
   integration:
     name: Integration tests (isolated Neon database)
     runs-on: ubuntu-latest
