@@ -117,7 +117,9 @@ export async function createPlatformStaff(_p: ActionState, fd: FormData) {
     if (roles.length !== roleKeys.length) throw new AppError('One or more selected platform roles are unavailable.');
     const adminId = crypto.randomUUID();
     const passwordHash = await bcrypt.hash(generateToken(), 12);
-    const roleIds = roles.map((role) => role.id);
+    // Bind each UUID as an individual scalar. Passing a JS array through the
+    // Neon HTTP driver as uuid[] can produce an invalid PostgreSQL array value.
+    const roleValues = sql.join(roles.map((role) => sql`(${role.id}::uuid)`), sql`, `);
     const created = rowsOf<{ id: string }>(await getDb().execute(sql`
       WITH inserted_admin AS (
         INSERT INTO admins (id, name, email, password_hash, role, account_status, is_active)
@@ -126,7 +128,7 @@ export async function createPlatformStaff(_p: ActionState, fd: FormData) {
       ), assigned AS (
         INSERT INTO platform_admin_role_assignments (admin_id, role_id, assigned_by_admin_id)
         SELECT inserted_admin.id, selected.role_id, ${actor.id}::uuid
-        FROM inserted_admin CROSS JOIN unnest(${roleIds}::uuid[]) AS selected(role_id)
+        FROM inserted_admin CROSS JOIN (VALUES ${roleValues}) AS selected(role_id)
         RETURNING admin_id
       ) SELECT DISTINCT admin_id AS id FROM assigned
     `));
@@ -168,7 +170,7 @@ export async function updatePlatformStaffRole(adminId: string, _p: ActionState, 
     const nextRoleKeys = roles.map((role) => role.roleKey);
     const addedRoleKeys = nextRoleKeys.filter((key) => !previousRoleKeys.includes(key));
     const removedRoleKeys = previousRoleKeys.filter((key) => !nextRoleKeys.includes(key));
-    const roleIds = roles.map((role) => role.id);
+    const roleValues = sql.join(roles.map((role) => sql`(${role.id}::uuid)`), sql`, `);
     const updated = rowsOf<{ id: string }>(await db.execute(sql`
       WITH target AS MATERIALIZED (
         SELECT id FROM admins WHERE id = ${adminId}::uuid AND role = 'platform_staff'
@@ -180,7 +182,7 @@ export async function updatePlatformStaffRole(adminId: string, _p: ActionState, 
       ), assigned AS (
         INSERT INTO platform_admin_role_assignments (admin_id, role_id, assigned_by_admin_id)
         SELECT target.id, selected.role_id, ${actor.id}::uuid
-        FROM target CROSS JOIN unnest(${roleIds}::uuid[]) AS selected(role_id)
+        FROM target CROSS JOIN (VALUES ${roleValues}) AS selected(role_id)
         RETURNING admin_id
       ), bumped AS (
         UPDATE admins SET session_version = session_version + 1
