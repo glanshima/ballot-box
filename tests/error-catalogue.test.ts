@@ -8,6 +8,10 @@ describe('error catalogue', () => {
       expect(details.title, code).toBeTruthy();
       expect(details.message, code).toBeTruthy();
       expect(details.nextStep, code).toBeTruthy();
+      if (code === 'SYS_UNEXPECTED' || code.startsWith('ELC_')) {
+        expect('whereToGo' in details ? details.whereToGo : undefined, code).toBeTruthy();
+        expect('contact' in details ? details.contact : undefined, code).toBeTruthy();
+      }
       expect(['error', 'warning', 'info']).toContain(details.severity);
     }
   });
@@ -17,6 +21,8 @@ describe('error catalogue', () => {
     expect(response.error).toBe('The scheduled voting period has not started.');
     expect(response.errorCode).toBe('VOT_NOT_OPEN');
     expect(response.nextStep).toContain('Return to this link');
+    expect(response).not.toHaveProperty('whereToGo');
+    expect(response).not.toHaveProperty('contact');
   });
 
   it('marks unknown operation outcomes as unsafe to repeat blindly', () => {
@@ -25,6 +31,8 @@ describe('error catalogue', () => {
     expect(response.retryable).toBe(false);
     expect(response.referenceId).toBe('ref-123');
     expect(response.error).not.toContain('database');
+    expect(response.whereToGo).toContain('Payment Review');
+    expect(response.contact).toContain('Administrator');
   });
 
   it('preserves existing AppError message-only call sites', () => {
