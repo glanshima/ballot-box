@@ -124,6 +124,22 @@ jobs:
 
       - run: npm ci
 
+      - name: Generate coordinated Drizzle upgrade candidate (temporary runner only)
+        run: |
+          npm install --save-exact drizzle-orm@0.45.4
+          npm install --save-dev --save-exact drizzle-kit@0.31.11
+          npm ls drizzle-orm drizzle-kit
+
+      - name: Upload Drizzle upgrade candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: ballotbox-drizzle-upgrade-candidate
+          path: |
+            package.json
+            package-lock.json
+          if-no-files-found: error
+          retention-days: 3
+
       - name: Apply npm's non-breaking audit fixes in the temporary runner
         shell: bash
         run: |
