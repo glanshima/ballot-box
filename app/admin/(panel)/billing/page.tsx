@@ -90,7 +90,7 @@ export default async function BillingPage() {
         <BillingCheckoutForm action={startElectionEntitlementCheckout} organisationId={org.id} email={user.email} plans={plans.map((plan) => ({ id: plan.id, name: plan.name, amountMinor: plan.amountMinor, currency: plan.currency }))} disabled={plans.length === 0} />
         <ManualBillingForm organisationId={org.id} bank={price?.bankInstructions ?? null} cash={price?.cashInstructions ?? null} plans={plans.map((plan) => ({ id: plan.id, name: plan.name, amountMinor: plan.amountMinor, currency: plan.currency }))} />
         <div className="mt-6 border-t border-slate-100 pt-4">
-          <h3 className="text-sm font-semibold text-slate-800">Order and payment history</h3>
+          <div className="flex items-center gap-2"><h3 className="text-sm font-semibold text-slate-800">Order and payment history</h3><HelpTip label="Order and payment history">An order is the organisation’s entitlement purchase request; the payment status records the payment review. Awaiting Verification means the receipt is under review. If a status looks out of date, refresh the page and check the latest order history before submitting another payment or receipt.</HelpTip></div>
           {orgOrders.length === 0 ? <p className="hint mt-2">No orders yet.</p> : <ul className="mt-2 divide-y divide-slate-100">
             {orgOrders.map((order) => <li className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm" key={order.id}>
               <span>{formatMoney(order.amountMinor, order.currency)} · {order.paymentMethod.replaceAll('_', ' ')} · {order.createdAt.toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })}{order.reference && <> · Ref <code>{order.reference}</code></>}</span>
