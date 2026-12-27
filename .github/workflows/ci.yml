@@ -112,8 +112,10 @@ jobs:
           retention-days: 14
 
   dependency-remediation-preview:
-    name: Dependency upgrade previews (isolated; no repository changes)
+    name: Verify and commit Drizzle upgrade candidate
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     env:
       NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
       NEON_PROJECT_ID: old-silence-23313105
@@ -190,6 +192,19 @@ jobs:
             package-lock-before-drizzle.json
           if-no-files-found: error
           retention-days: 3
+
+      - name: Commit verified Drizzle dependencies to the feature branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json package-lock.json
+          git diff --cached --check
+          if git diff --cached --quiet; then
+            echo "No dependency changes to commit."
+            exit 1
+          fi
+          git commit -m "Upgrade Drizzle ORM and Kit"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
 
       - name: Apply npm's non-breaking audit fixes in the temporary runner
         shell: bash
