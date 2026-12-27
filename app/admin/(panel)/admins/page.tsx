@@ -78,7 +78,7 @@ export default async function AdminsPage() {
         </section>
 
         <section className="card lg:col-span-7">
-          <div className="mb-3 flex items-center gap-2"><h2 className="font-bold text-slate-900">System Admins ({list.length})</h2><HelpTip label="System Admin account list">Review each account's status and assigned organisations before changing access. Deactivation blocks sign-in; it does not delete the account or its audit history.</HelpTip></div>
+          <div className="mb-3 flex items-center gap-2"><h2 className="font-bold text-slate-900">System Admins ({list.length})</h2><HelpTip label="System Admin account list">Review each account&apos;s status and assigned organisations before changing access. Deactivation blocks sign-in; it does not delete the account or its audit history.</HelpTip></div>
           {list.length === 0 ? (
             <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 p-6 text-center text-sm text-slate-600">
               No System Admin accounts yet. Create one using the form.
