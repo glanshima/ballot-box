@@ -137,7 +137,7 @@ jobs:
           cp eslint.config.mjs eslint.config-before-next.mjs
           cp vitest.config.ts vitest-config-before-next.ts
 
-      - name: Generate Next.js 16, Vitest 5 and provider-only Resend candidate (temporary runner only)
+      - name: Generate Next.js 16, Vitest 5, Resend and Drizzle loader remediation candidate (temporary runner only)
         run: |
           npm install --save-exact next@16.5.3
           npm install --save-dev --save-exact eslint-config-next@16.5.3 @next/eslint-plugin-next@16.5.3
@@ -145,6 +145,18 @@ jobs:
           npm install --save-dev --save-exact vitest@5.1.2 vite@6.4.6
           npm uninstall resend
           npm update cross-spawn
+          # Drizzle Kit's published loader dependency is deprecated and unused
+          # by its CLI bundle; alias it to the already-installed tsx loader.
+          node <<'NODE'
+          const fs = require('node:fs');
+          const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+          pkg.overrides = { ...(pkg.overrides ?? {}), 'drizzle-kit': {
+            ...(pkg.overrides?.['drizzle-kit'] ?? {}),
+            '@esbuild-kit/esm-loader': 'npm:tsx@^4.23.15',
+          } };
+          fs.writeFileSync('package.json', `${JSON.stringify(pkg, null, 2)}\n`);
+          NODE
+          npm install --package-lock-only
           node <<'NODE'
           const fs = require('node:fs');
           const path = 'vitest.config.ts';
@@ -336,7 +348,7 @@ jobs:
           ADMIN_PASSWORD_HASH: $2b$12$0000000000000000000000000000000000000000000000000000
           APP_URL: https://example.com
 
-      - name: Commit verified dependency changes
+      - name: Commit verified dependency and loader remediation changes
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -346,5 +358,5 @@ jobs:
             echo "No dependency changes to commit."
             exit 0
           fi
-          git commit -m "Upgrade Vitest 5 and remove unused Resend SDK"
+          git commit -m "Upgrade Vitest 5, remove unused Resend SDK and replace Drizzle loader"
           git push origin "HEAD:${GITHUB_REF_NAME}"
