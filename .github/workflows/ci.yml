@@ -95,6 +95,54 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  dependency-remediation-preview:
+    name: Preview non-breaking dependency fixes (no repository changes)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Apply npm's non-breaking audit fixes in the temporary runner
+        shell: bash
+        run: |
+          set +e
+          npm audit fix
+          fix_status=$?
+          set -e
+          echo "npm audit fix exit code: $fix_status"
+          echo "This job only changes the temporary runner; it does not commit or push dependency files."
+
+      - name: Generate post-fix audit report
+        shell: bash
+        run: |
+          set +e
+          npm audit --json > npm-audit-after-safe-fixes.json
+          audit_status=$?
+          set -e
+          if [ ! -s npm-audit-after-safe-fixes.json ]; then
+            echo "::error::Post-fix npm audit did not produce a report."
+            exit 1
+          fi
+          node -e "const r=require('./npm-audit-after-safe-fixes.json'); console.log(JSON.stringify(r.metadata?.vulnerabilities ?? null, null, 2));"
+          echo "Post-fix npm audit exit code: $audit_status"
+
+      - name: Upload candidate dependency files and audit result
+        uses: actions/upload-artifact@v4
+        with:
+          name: ballotbox-safe-dependency-fix-preview
+          path: |
+            package.json
+            package-lock.json
+            npm-audit-after-safe-fixes.json
+          if-no-files-found: error
+          retention-days: 14
+
   integration:
     name: Integration tests (isolated Neon database)
     runs-on: ubuntu-latest
