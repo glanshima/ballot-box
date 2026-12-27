@@ -170,7 +170,7 @@ jobs:
           const match = fs.readFileSync('.env.test', 'utf8').match(/^TEST_DATABASE_URL=(.*)$/m);
           if (!match) throw new Error('TEST_DATABASE_URL missing after provisioning');
           const value = match[1].replace(/^['\"]|['\"]$/g, '');
-          fs.appendFileSync(process.env.GITHUB_ENV, `TEST_DATABASE_URL=${value}\\n`);
+          fs.appendFileSync(process.env.GITHUB_ENV, `TEST_DATABASE_URL=${value}\n`);
           NODE
 
       - name: Apply migrations with candidate Drizzle Kit to the disposable database
@@ -258,7 +258,7 @@ jobs:
           const match = fs.readFileSync('.env.test', 'utf8').match(/^TEST_DATABASE_URL=(.*)$/m);
           if (!match) throw new Error('TEST_DATABASE_URL missing after provisioning');
           const value = match[1].replace(/^['\"]|['\"]$/g, '');
-          fs.appendFileSync(process.env.GITHUB_ENV, `TEST_DATABASE_URL=${value}\\n`);
+          fs.appendFileSync(process.env.GITHUB_ENV, `TEST_DATABASE_URL=${value}\n`);
           NODE
 
       - name: Apply all migrations to the disposable database
