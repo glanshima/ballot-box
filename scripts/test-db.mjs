@@ -10,7 +10,7 @@
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 
 const ENV_TEST = '.env.test';
-const BRANCH_NAME = 'integration-test';
+const BRANCH_NAME = process.env.NEON_TEST_BRANCH_NAME || 'integration-test';
 const DATABASE_NAME = 'ballotbox_test';
 const API = 'https://console.neon.tech/api/v2';
 
