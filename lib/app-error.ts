@@ -27,10 +27,11 @@ export class AppError extends Error {
     this.name = 'AppError';
     this.code = options.code;
     const catalogueEntry = options.code ? ERROR_CATALOGUE[options.code] : undefined;
+    const guidance = catalogueEntry as (typeof ERROR_CATALOGUE)[ErrorCode] & { whereToGo?: string; contact?: string } | undefined;
     this.title = options.title ?? catalogueEntry?.title;
     this.nextStep = options.nextStep ?? catalogueEntry?.nextStep;
-    this.whereToGo = options.whereToGo ?? ('whereToGo' in (catalogueEntry ?? {}) ? catalogueEntry?.whereToGo : undefined);
-    this.contact = options.contact ?? ('contact' in (catalogueEntry ?? {}) ? catalogueEntry?.contact : undefined);
+    this.whereToGo = options.whereToGo ?? guidance?.whereToGo;
+    this.contact = options.contact ?? guidance?.contact;
     this.severity = options.severity ?? catalogueEntry?.severity;
     this.retryable = options.retryable ?? catalogueEntry?.retryable;
     this.operationMayHaveChanged = options.operationMayHaveChanged ?? false;
