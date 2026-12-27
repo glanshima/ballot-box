@@ -56,5 +56,10 @@
   },
   "engines": {
     "node": "22.x"
+  },
+  "overrides": {
+    "drizzle-kit": {
+      "@esbuild-kit/esm-loader": "npm:tsx@^4.23.15"
+    }
   }
 }
