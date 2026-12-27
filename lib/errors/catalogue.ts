@@ -5,7 +5,7 @@ export const ERROR_CATALOGUE = {
     title: "We couldn't complete this request",
     message: 'We could not confirm whether the request completed.',
     nextStep: 'Do not submit the same action again yet. Refresh this page and check the current record status and activity history first.',
-    whereToGo: 'Stay on this screen, then open the affected record or its activity/history panel. For payment work, use Platform Law → Payment Review; for organisation billing, use Billing → Orders.',
+    whereToGo: 'Stay on this screen, then open the affected record or its activity/history panel. For payment work, use Platform Billing → Payment Review; for organisation billing, use Billing → Orders.',
     contact: 'If the record still looks incorrect, contact the Administrator responsible for this area and provide the reference number. Organisation System Admins should contact the BallotBox Administrator; Finance reviewers should escalate final-decision issues to the Administrator.',
     severity: 'error', retryable: false, operationMayHaveChanged: true,
   },
