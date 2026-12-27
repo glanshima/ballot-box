@@ -1,4 +1,5 @@
 import { ActionForm } from '@/components/ActionForm';
+import { HelpTip } from '@/components/HelpTip';
 import { ReceiptImagePreview } from '@/components/ReceiptImagePreview';
 import { PaymentRequestDetails } from '@/components/PaymentRequestDetails';
 import { PaymentRequestFilterList } from '@/components/PaymentRequestFilterList';
@@ -30,7 +31,7 @@ export function PlatformBillingControls({ settings, organisations, orders, refun
   return <>
     {isAdministrator && <>
     <section className="card space-y-3">
-      <h2 className="text-lg font-bold">Billing plans</h2>
+      <div className="flex items-center gap-2"><h2 className="text-lg font-bold">Billing plans</h2><HelpTip label="Billing plans">Each active plan is offered to organisations for purchase and grants one real-election entitlement after confirmed payment. Draft plans are not offered; archived plans remain for historical orders. Editing a plan affects new orders only.</HelpTip></div>
       <p className="hint">Each active plan grants one real-election entitlement. Changes affect new orders only.</p>
       {plans.map(plan => <details key={plan.id} className="rounded-lg border border-slate-200 p-3">
         <summary className="cursor-pointer text-sm font-semibold">{plan.name} · {formatMoney(plan.amountMinor, plan.currency)} · {plan.status}</summary>
@@ -54,7 +55,7 @@ export function PlatformBillingControls({ settings, organisations, orders, refun
       </ActionForm>
     </section>
     <section className="card space-y-3">
-      <h2 className="text-lg font-bold">Platform billing settings</h2>
+      <div className="flex items-center gap-2"><h2 className="text-lg font-bold">Platform billing settings</h2><HelpTip label="Platform billing settings">These settings control the default price and payment instructions shown to organisations. Existing orders keep the price and currency recorded when they were created.</HelpTip></div>
       <p className="hint">Price changes apply to new orders. Leave payment instructions blank to hide that manual method.</p>
       <ActionForm action={saveBillingSettings} className="space-y-3" submitLabel="Save billing settings">
         <div className="grid gap-3 sm:grid-cols-2">
@@ -66,7 +67,7 @@ export function PlatformBillingControls({ settings, organisations, orders, refun
       </ActionForm>
     </section>
     <section className="card space-y-3">
-      <h2 className="text-lg font-bold">Grant an entitlement</h2>
+      <div className="flex items-center gap-2"><h2 className="text-lg font-bold">Grant an entitlement</h2><HelpTip label="Manual entitlement grants">Use only for an authorised exception or promotion. This action grants one real-election entitlement without recording a customer payment. Enter a clear reason because the grant is audited.</HelpTip></div>
       <ActionForm action={grantBillingEntitlement} className="space-y-3" submitLabel="Grant one entitlement" confirm="Grant one election entitlement to this organisation?">
         <label className="label">Organisation<select className="input" name="organisationId" required>{organisations.map(org => <option key={org.id} value={org.id}>{org.name}</option>)}</select></label>
         <label className="label">Grant type<select className="input" name="source"><option value="manual_grant">Manual grant</option><option value="promotion">Promotion</option></select></label>
@@ -75,7 +76,7 @@ export function PlatformBillingControls({ settings, organisations, orders, refun
     </section>
     </>}
     <section className="card space-y-3">
-      <h2 className="text-lg font-bold">{canFinanceReview && !isAdministrator ? 'Finance payment review' : 'Payment review and refunds'}</h2>
+      <div className="flex items-center gap-2"><h2 className="text-lg font-bold">{canFinanceReview && !isAdministrator ? 'Finance payment review' : 'Payment review and refunds'}</h2><HelpTip label="Payment review responsibilities">{canFinanceReview && !isAdministrator ? 'Finance checks the receipt, reference and amount, then records a recommendation. Finance cannot make the final decision or issue an entitlement.' : 'The Administrator reviews Finance recommendations and makes the final decision. Only final approval confirms payment and issues the entitlement. Check the audit history before acting again.'}</HelpTip></div>
       <p className="hint">{canFinanceReview && !isAdministrator ? 'Review payment evidence and record a recommendation. The payment remains Awaiting Verification until the Administrator makes the final decision.' : 'Review Finance recommendations and make the final payment decision. Only final Administrator approval verifies the payment and issues the entitlement.'}</p>
       {(() => {
         const visibleOrders = orders.filter(o => o.paymentStatus === 'awaiting_verification' || o.paymentStatus === 'rejected' || o.orderStatus === 'paid');
@@ -127,14 +128,14 @@ export function PlatformBillingControls({ settings, organisations, orders, refun
               {(['verified','rejected','more_information'] as const).map(recommendation =>
                 <ActionForm key={recommendation} action={recommendManualPayment} className="space-y-2" submitLabel={recommendation === 'verified' ? 'Recommend verification' : recommendation === 'rejected' ? 'Recommend rejection' : 'Request more information'} confirm="Record this Finance recommendation?">
                   <input type="hidden" name="orderId" value={o.id} /><input type="hidden" name="recommendation" value={recommendation} />
-                  {recommendation === 'verified' && <label className="label">Finance-verified amount ({o.currency}, major units)<input className="input" name="verifiedAmount" type="text" inputMode="decimal" required placeholder="e.g. 20,000.00" /></label>}
+                  {recommendation === 'verified' && <label className="label"><span className="inline-flex items-center gap-1">Finance-verified amount ({o.currency}, major units)<HelpTip label="Finance-verified amount">Enter the amount independently confirmed from the receiving account or cash record, not simply the amount typed by the organisation. It must exactly match the order price.</HelpTip></span><input className="input" name="verifiedAmount" type="text" inputMode="decimal" required placeholder="e.g. 20,000.00" /></label>}
                   <label className="label">{recommendation === 'more_information' ? 'What must the organisation provide?' : 'Finance review note'}<input className="input" name="reason" required minLength={5} maxLength={500} /></label>
                 </ActionForm>)}
             </div>}
             {canFinalDecision && (o.financeRecommendation === 'verified' || o.financeRecommendation === 'rejected') && <div className="mt-3 grid gap-3 sm:grid-cols-2">
               {o.financeRecommendation === 'verified' ? <ActionForm action={decideManualPayment} className="space-y-2" submitLabel="Verify payment and issue entitlement" confirm="This is the final Administrator approval. Confirm the amount and receipt of funds?">
                 <input type="hidden" name="orderId" value={o.id} /><input type="hidden" name="decision" value="approve" />
-                <label className="label">Administrator-verified amount ({o.currency}, major units)<input className="input" name="verifiedAmount" type="text" inputMode="decimal" required placeholder="e.g. 20,000.00" /></label>
+                <label className="label"><span className="inline-flex items-center gap-1">Administrator-verified amount ({o.currency}, major units)<HelpTip label="Administrator final amount">Independently confirm the funds and enter the exact amount received. This is the final approval step and issues the entitlement; do not repeat it if the order already shows a final decision.</HelpTip></span><input className="input" name="verifiedAmount" type="text" inputMode="decimal" required placeholder="e.g. 20,000.00" /></label>
                 <label className="label">Final decision note<input className="input" name="reason" required minLength={5} maxLength={500} /></label>
               </ActionForm> : <p className="hint">Finance recommends rejection. Review the evidence and record the Administrator’s final rejection.</p>}
               <ActionForm action={decideManualPayment} className="space-y-2" submitLabel="Record final rejection" confirm="Record the Administrator&apos;s final rejection?">
