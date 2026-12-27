@@ -272,7 +272,7 @@ export async function recommendManualPayment(_prev: ActionState, fd: FormData) {
         AND NOT EXISTS (SELECT 1 FROM billing_manual_payment_final_decisions d WHERE d.payment_id = p.id)
       LIMIT 1
     `));
-    if (!target) throw new AppError('This payment is no longer awaiting Finance review.');
+    if (!target) throw new AppError('This payment is no longer awaiting Finance review.', { code: 'BILL_FINANCE_REVIEW_STALE' });
     let verifiedAmountMinor: number | null = null;
     if (recommendation === 'verified') {
       verifiedAmountMinor = amountToMinorUnits(getStr(fd, 'verifiedAmount') ?? '', target.currency);
@@ -287,7 +287,7 @@ export async function recommendManualPayment(_prev: ActionState, fd: FormData) {
           expectedAmountMinor: target.amount_minor, submittedAmountMinor: target.submitted_amount_minor,
           verifiedAmountMinor, note,
         });
-        throw new AppError('The submitted and independently verified amounts must both exactly match the election price. No entitlement was issued.');
+        throw new AppError('The submitted and independently verified amounts must both exactly match the election price. No entitlement was issued.', { code: 'BILL_AMOUNT_MISMATCH' });
       }
     }
     const inserted = rowsOf<{ payment_id: string }>(await db.execute(sql`
@@ -330,7 +330,7 @@ export async function recommendManualPayment(_prev: ActionState, fd: FormData) {
       ON CONFLICT (payment_id, review_round) DO NOTHING
       RETURNING payment_id
     `));
-    if (!inserted.length) throw new AppError('The payment is no longer awaiting Finance review.');
+    if (!inserted.length) throw new AppError('The payment is no longer awaiting Finance review.', { code: 'BILL_FINANCE_REVIEW_STALE' });
     await audit(actor, 'manual.finance_recommendation', target.organisation_id, orderId, {
       recommendation, reviewRound: target.review_round, evidenceReceiptId: target.receipt_id, verifiedAmountMinor, note,
     });
@@ -378,12 +378,12 @@ export async function decideManualPayment(_prev: ActionState, fd: FormData) {
         AND NOT EXISTS (SELECT 1 FROM billing_manual_payment_final_decisions d WHERE d.payment_id = p.id)
       LIMIT 1
     `));
-    if (!target) throw new AppError('This payment has no Finance recommendation or is no longer awaiting the Administrator’s decision.');
+    if (!target) throw new AppError('This payment has no Finance recommendation or is no longer awaiting the Administrator’s decision.', { code: 'BILL_FINANCE_RECOMMENDATION_REQUIRED' });
     if (decision === 'approve') {
       if (target.recommendation !== 'verified') throw new AppError('Finance did not recommend verification. The Administrator may record a final rejection only.');
       const independentlyVerified = amountToMinorUnits(getStr(fd, 'verifiedAmount') ?? '', target.currency);
       if (independentlyVerified !== target.amount_minor || target.finance_amount_minor !== target.amount_minor || target.submitted_amount_minor !== target.amount_minor) {
-        throw new AppError('The submitted amount, Finance-verified amount and Administrator-verified amount must all match the order price.');
+        throw new AppError('The submitted amount, Finance-verified amount and Administrator-verified amount must all match the order price.', { code: 'BILL_AMOUNT_MISMATCH' });
       }
     }
     const result = rowsOf<{ payment_id: string; organisation_id: string; payment_status: string; entitlement_issued: boolean }>(await db.execute(sql`
@@ -457,10 +457,10 @@ export async function decideManualPayment(_prev: ActionState, fd: FormData) {
       JOIN order_update o ON o.id = c.order_id
       JOIN payment_transactions p ON p.id = c.id
     `));
-    if (!result.length) throw new AppError('The final decision was already recorded or the payment state changed. Refresh and inspect the payment before retrying.');
+    if (!result.length) throw new AppError('The final decision was already recorded or the payment state changed. Refresh and inspect the payment before retrying.', { code: 'BILL_FINAL_DECISION_EXISTS' });
     const completed = result[0];
-    if (!completed) throw new AppError('The final decision could not be confirmed. Refresh and inspect the payment before retrying.');
-    if (decision === 'approve' && !completed.entitlement_issued) throw new AppError('Payment was confirmed, but the entitlement could not be verified. Stop and inspect this order before retrying.');
+    if (!completed) throw new AppError('The final decision could not be confirmed. Refresh and inspect the payment before retrying.', { code: 'BILL_FINAL_DECISION_EXISTS' });
+    if (decision === 'approve' && !completed.entitlement_issued) throw new AppError('Payment was confirmed, but the entitlement could not be verified. Stop and inspect this order before retrying.', { code: 'BILL_ENTITLEMENT_UNCONFIRMED' });
     await audit(actor, decision === 'approve' ? 'manual.administrator_verified' : 'manual.administrator_rejected', target.organisation_id, orderId, {
       financeRecommendation: target.recommendation, verifiedAmountMinor: decision === 'approve' ? target.amount_minor : null, note,
     });
@@ -612,11 +612,11 @@ export async function updateBillingRefund(_prev: ActionState, fd: FormData) {
     if (row.provider !== 'paystack') {
       const receipt = getStr(fd, 'receipt') ?? '';
       if (receipt.length < 5 || receipt.length > 100) throw new AppError('Enter the external refund receipt reference.');
-      if (!await completeBillingRefund(orderId, actor, receipt)) throw new AppError('This refund cannot be completed.');
+      if (!await completeBillingRefund(orderId, actor, receipt)) throw new AppError('This refund cannot be completed.', { code: 'BILL_REFUND_RECONCILIATION' });
     } else {
       let remote = await fetchRefund(row.reference);
       if (!remote) remote = await initiateFullRefund(row.provider_reference, row.reference, row.reason);
-      if (!remote || remote.amount !== row.amount_minor || remote.currency !== row.currency) throw new AppError('Paystack refund details could not be matched.');
+      if (!remote || remote.amount !== row.amount_minor || remote.currency !== row.currency) throw new AppError('Paystack refund details could not be matched.', { code: 'BILL_REFUND_RECONCILIATION' });
       if (remote.status === 'processed') {
         if (!await completeBillingRefund(orderId, actor)) throw new AppError('This refund cannot be completed.');
       } else if (remote.status === 'failed' || remote.status === 'rejected') {
