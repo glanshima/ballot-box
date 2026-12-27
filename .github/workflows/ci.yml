@@ -113,10 +113,8 @@ jobs:
           retention-days: 14
 
   dependency-remediation-preview:
-    name: Verify and commit Next.js 16 upgrade candidate
+    name: Verify Next.js 16 and isolated Neon integration
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     env:
       NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
       NEON_PROJECT_ID: old-silence-23313105
@@ -279,99 +277,9 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-      - name: Commit verified Next.js 16 dependencies to the feature branch
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add package.json package-lock.json eslint.config.mjs docs/next16-migration-notes.md app/api/cron/close-elections/route.ts
-          git diff --cached --check
-          if git diff --cached --quiet; then
-            echo "No dependency changes to commit."
-            exit 0
-          fi
-          git commit -m "Upgrade Next.js 16.5.3 and migrate ESLint to flat config"
-          git push origin "HEAD:${GITHUB_REF_NAME}"
-
-      - name: Apply npm's non-breaking audit fixes in the temporary runner
-        shell: bash
-        run: |
-          set +e
-          npm audit fix
-          fix_status=$?
-          set -e
-          echo "npm audit fix exit code: $fix_status"
-          echo "This job only changes the temporary runner; it does not commit or push dependency files."
-
-      - name: Generate post-fix audit report
-        shell: bash
-        run: |
-          set +e
-          npm audit --json > npm-audit-after-safe-fixes.json
-          audit_status=$?
-          set -e
-          if [ ! -s npm-audit-after-safe-fixes.json ]; then
-            echo "::error::Post-fix npm audit did not produce a report."
-            exit 1
-          fi
-          node -e "const r=require('./npm-audit-after-safe-fixes.json'); console.log(JSON.stringify(r.metadata?.vulnerabilities ?? null, null, 2));"
-          echo "Post-fix npm audit exit code: $audit_status"
-
-      - name: Upload candidate dependency files and audit result
-        uses: actions/upload-artifact@v4
-        with:
-          name: ballotbox-safe-dependency-fix-preview
-          path: |
-            package.json
-            package-lock.json
-            npm-audit-after-safe-fixes.json
-          if-no-files-found: error
-          retention-days: 14
-
-  integration:
-    name: Integration tests (isolated Neon database)
-    runs-on: ubuntu-latest
-    needs: verify
-    env:
-      NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
-      NEON_PROJECT_ID: old-silence-23313105
-      NEON_ORG_ID: org-polished-tree-48675637
-      NEON_TEST_BRANCH_NAME: integration-test-main
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - run: npm ci
-
-      - name: Verify Neon test credentials are configured
-        run: |
-          test -n "$NEON_API_KEY" || { echo "::error::Add NEON_API_KEY to repository Actions secrets."; exit 1; }
-          test -n "$NEON_PROJECT_ID" || { echo "::error::NEON_PROJECT_ID is not configured."; exit 1; }
-          test -n "$NEON_ORG_ID" || { echo "::error::NEON_ORG_ID is not configured."; exit 1; }
-
-      - name: Provision a fresh isolated test branch and database
-        run: |
-          npm run db:test:setup -- --recreate
-          node <<'NODE'
-          const fs = require('node:fs');
-          const match = fs.readFileSync('.env.test', 'utf8').match(/^TEST_DATABASE_URL=(.*)$/m);
-          if (!match) throw new Error('TEST_DATABASE_URL missing after provisioning');
-          const value = match[1].replace(/^['\"]|['\"]$/g, '');
-          fs.appendFileSync(process.env.GITHUB_ENV, `TEST_DATABASE_URL=${value}\n`);
-          NODE
-
-      - name: Apply all migrations to the disposable database
-        run: npm run db:test:migrate
-
-      - name: Run database integration tests
-        run: npm run test:integration
-
 
   vitest-remediation-preview:
-    name: Preview Vitest 5 upgrade (no repository dependency changes)
+    name: Preview Vitest 5 and Resend SDK removal
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -389,13 +297,10 @@ jobs:
           cp package-lock.json package-lock-before-vitest.json
           cp vitest.config.ts vitest-config-before-vitest.ts
 
-      - name: Install Vitest 5 and its required Vite peer in the temporary runner
+      - name: Install Vitest 5/Vite and remove the unused Resend SDK in the temporary runner
         run: |
           npm install --save-dev --save-exact vitest@5.1.2 vite@6.4.6
-          # Resend declares this as an optional peer; pin its maintained major
-          # because v1 pulls vulnerable html-to-text/htmlparser2/domutils packages.
-          npm pkg set 'overrides.@react-email/render=2.3.2'
-          npm install --package-lock-only
+          npm uninstall resend
           # Refresh the transitive cross-spawn dependency within its existing major.
           npm update cross-spawn
           node <<'NODE'
