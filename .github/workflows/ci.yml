@@ -187,8 +187,8 @@ jobs:
           path: |
             package.json
             package-lock.json
-            package-json-before-drizzle.json
-            package-lock-before-drizzle.json
+            package-json-before-resend.json
+            package-lock-before-resend.json
           if-no-files-found: error
           retention-days: 3
 
