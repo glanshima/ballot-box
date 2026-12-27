@@ -195,6 +195,17 @@ jobs:
           Remove the override only after all reported sites are resolved.
           Do not suppress the rule at file or project level without review.
           EOF
+          cat > app/api/cron/close-elections/route.ts <<'EOF'
+          // Keep the legacy cron path working while delegating to the daily job.
+          import { GET as dailyGet } from '../daily/route';
+
+          export const dynamic = 'force-dynamic';
+          export const maxDuration = 60;
+
+          export async function GET(request: Request) {
+            return dailyGet(request);
+          }
+          EOF
           npm ls next react react-dom eslint-config-next @next/eslint-plugin-next
 
       - name: Verify Drizzle migration snapshot consistency with Next.js 16 candidate
@@ -262,6 +273,7 @@ jobs:
             eslint.config.mjs
             eslint.config-before-next.mjs
             docs/next16-migration-notes.md
+            app/api/cron/close-elections/route.ts
             npm-audit-production-after-next.json
           if-no-files-found: error
           retention-days: 3
@@ -270,7 +282,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add package.json package-lock.json eslint.config.mjs docs/next16-migration-notes.md
+          git add package.json package-lock.json eslint.config.mjs docs/next16-migration-notes.md app/api/cron/close-elections/route.ts
           git diff --cached --check
           if git diff --cached --quiet; then
             echo "No dependency changes to commit."
