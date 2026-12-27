@@ -4,6 +4,7 @@ import { startTransition, useActionState, useEffect, useRef, useState, type Drag
 import { submitManualPayment } from '@/lib/actions/billing-operations';
 import { formatMoney } from '@/lib/payments/pricing';
 import { scanBillingReceipt } from '@/lib/actions/billing-receipts';
+import { HelpTip } from '@/components/HelpTip';
 
 type UploadedReceipt = {
   receiptId: string;
@@ -90,6 +91,7 @@ export function ManualBillingForm({ organisationId, bank, cash, plans }: { organ
   if ((!bank && !cash) || plans.length === 0) return null;
   return <details className="mt-4 rounded-lg border border-slate-200 p-3">
     <summary className="cursor-pointer text-sm font-semibold">Submit a bank transfer or cash payment</summary>
+    <div className="mt-2 flex items-center gap-1 text-xs text-slate-600">Payment submission guidance <HelpTip label="Manual payment submission">Choose the plan and payment method, upload the original receipt, and confirm the extracted reference and amount. Submission places the order in Awaiting Verification; it does not activate an entitlement. Keep the original receipt until the review is complete.</HelpTip></div>
     <div className="mt-3 space-y-2 text-sm text-slate-600">
       {bank && <p><strong>Bank transfer</strong> · {bank}</p>}
       {cash && <p><strong>Cash</strong> · {cash}</p>}
@@ -102,8 +104,8 @@ export function ManualBillingForm({ organisationId, bank, cash, plans }: { organ
       fd.set('receiptId', receipt.receiptId);
       startTransition(() => submit(fd));
     }}>
-      <label className="label">Billing plan<select className="input" name="planId" required>{plans.map(plan => <option key={plan.id} value={plan.id}>{plan.name} — {formatMoney(plan.amountMinor, plan.currency)}</option>)}</select></label>
-      <label className="label">Payment method<select className="input" name="method">
+      <label className="label"><span className="inline-flex items-center gap-1">Billing plan <HelpTip label="Billing plan selection">The selected plan determines the exact amount due and the entitlement associated with the order. Check the plan name and price before submitting.</HelpTip></span><select className="input" name="planId" required>{plans.map(plan => <option key={plan.id} value={plan.id}>{plan.name} — {formatMoney(plan.amountMinor, plan.currency)}</option>)}</select></label>
+      <label className="label"><span className="inline-flex items-center gap-1">Payment method <HelpTip label="Payment method">Choose the method actually used. Only methods configured by BallotBox are available here.</HelpTip></span><select className="input" name="method">
         {bank && <option value="bank_transfer">Bank transfer</option>}{cash && <option value="cash">Cash</option>}
       </select></label>
       <div className={`rounded-lg border-2 border-dashed p-5 text-center ${dragging ? 'border-blue-600 bg-blue-50' : 'border-slate-300'}`}
@@ -133,13 +135,13 @@ export function ManualBillingForm({ organisationId, bank, cash, plans }: { organ
         {receipt.scanMessage
           ? <p className="text-sm text-amber-800" role="status">Some receipt details could not be identified automatically. Check the receipt preview and complete the fields below.</p>
           : <p className="text-sm text-emerald-800" role="status">Receipt details extracted. Please confirm both fields match the receipt.</p>}
-        <label className="label">Transfer reference or cash receipt number
+        <label className="label"><span className="inline-flex items-center gap-1">Transfer reference or cash receipt number <HelpTip label="Payment reference">Check the bank transaction reference or cash receipt number against the uploaded image. Correct OCR mistakes manually; this reference is used by reviewers to trace the payment.</HelpTip></span>
           <input className="input" name="reference" value={receipt.reference} maxLength={128} autoComplete="off"
             onChange={event => setReceipt(current => current ? { ...current, reference: event.target.value } : current)}
             placeholder="Enter or confirm the reference printed on the receipt" />
         </label>
         {receipt.amountLabel && <p className="text-xs text-slate-600">Amount label read from receipt: <strong>{receipt.amountLabel}</strong></p>}
-        <label className="label">Amount paid ({'NGN or configured currency'})
+        <label className="label"><span className="inline-flex items-center gap-1">Amount paid ({'NGN or configured currency'}) <HelpTip label="Amount paid">Enter the amount shown as paid on the receipt. The reviewer independently verifies it, and the amount must exactly match the selected plan price.</HelpTip></span>
           <input className="input" name="amount" type="text" inputMode="decimal" value={receipt.amount} maxLength={24} autoComplete="off"
             onChange={event => setReceipt(current => current ? { ...current, amount: event.target.value } : current)}
             onBlur={() => setReceipt(current => {
