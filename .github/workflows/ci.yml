@@ -334,6 +334,7 @@ jobs:
       NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
       NEON_PROJECT_ID: old-silence-23313105
       NEON_ORG_ID: org-polished-tree-48675637
+      NEON_TEST_BRANCH_NAME: integration-test-main
     steps:
       - uses: actions/checkout@v4
 
