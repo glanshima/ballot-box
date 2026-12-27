@@ -4,7 +4,9 @@ export const ERROR_CATALOGUE = {
   SYS_UNEXPECTED: {
     title: "We couldn't complete this request",
     message: 'We could not confirm whether the request completed.',
-    nextStep: 'Refresh the page and check its status before trying again. If the problem continues, contact the administrator with the reference number.',
+    nextStep: 'Do not submit the same action again yet. Refresh this page and check the current record status and activity history first.',
+    whereToGo: 'Stay on this screen, then open the affected record or its activity/history panel. For payment work, use Platform Law → Payment Review; for organisation billing, use Billing → Orders.',
+    contact: 'If the record still looks incorrect, contact the Administrator responsible for this area and provide the reference number. Organisation System Admins should contact the BallotBox Administrator; Finance reviewers should escalate final-decision issues to the Administrator.',
     severity: 'error', retryable: false, operationMayHaveChanged: true,
   },
   SYS_VALIDATION: {
@@ -158,7 +160,7 @@ export const ERROR_CATALOGUE = {
     nextStep: 'Check the election status or ask an election manager.', severity: 'info', retryable: false,
   },
 } as const satisfies Record<string, {
-  title: string; message: string; nextStep: string; severity: ErrorSeverity; retryable: boolean; operationMayHaveChanged?: boolean;
+  title: string; message: string; nextStep: string; whereToGo?: string; contact?: string; severity: ErrorSeverity; retryable: boolean; operationMayHaveChanged?: boolean;
 }>;
 
 export type ErrorCode = keyof typeof ERROR_CATALOGUE;
@@ -177,6 +179,8 @@ export function errorPayload(code: ErrorCode, overrides: { message?: string; ref
     title: details.title,
     error: overrides.message ?? details.message,
     nextStep: details.nextStep,
+    ...('whereToGo' in details && details.whereToGo ? { whereToGo: details.whereToGo } : {}),
+    ...('contact' in details && details.contact ? { contact: details.contact } : {}),
     severity: details.severity,
     retryable: details.retryable,
     ...('operationMayHaveChanged' in details ? { operationMayHaveChanged: details.operationMayHaveChanged } : {}),
