@@ -4,6 +4,8 @@ export type AppErrorOptions = {
   code?: ErrorCode;
   title?: string;
   nextStep?: string;
+  whereToGo?: string;
+  contact?: string;
   severity?: ErrorSeverity;
   retryable?: boolean;
   operationMayHaveChanged?: boolean;
@@ -14,6 +16,8 @@ export class AppError extends Error {
   readonly code?: ErrorCode;
   readonly title?: string;
   readonly nextStep?: string;
+  readonly whereToGo?: string;
+  readonly contact?: string;
   readonly severity?: ErrorSeverity;
   readonly retryable?: boolean;
   readonly operationMayHaveChanged?: boolean;
@@ -25,6 +29,8 @@ export class AppError extends Error {
     const catalogueEntry = options.code ? ERROR_CATALOGUE[options.code] : undefined;
     this.title = options.title ?? catalogueEntry?.title;
     this.nextStep = options.nextStep ?? catalogueEntry?.nextStep;
+    this.whereToGo = options.whereToGo ?? ('whereToGo' in (catalogueEntry ?? {}) ? catalogueEntry?.whereToGo : undefined);
+    this.contact = options.contact ?? ('contact' in (catalogueEntry ?? {}) ? catalogueEntry?.contact : undefined);
     this.severity = options.severity ?? catalogueEntry?.severity;
     this.retryable = options.retryable ?? catalogueEntry?.retryable;
     this.operationMayHaveChanged = options.operationMayHaveChanged ?? false;
