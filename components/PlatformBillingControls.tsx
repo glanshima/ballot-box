@@ -118,7 +118,7 @@ export function PlatformBillingControls({ settings, organisations, orders, refun
 
             </div>
             {o.extractedAmountEvidence && <p className="mt-2 rounded bg-slate-50 p-2 text-xs text-slate-700"><strong>OCR evidence:</strong> {o.extractedAmountEvidence}</p>}
-            {o.receiptOcrText && <details className="mt-2 rounded border border-slate-200 p-2"><summary className="cursor-pointer text-xs font-semibold">View full OCR text returned by Google Vision</summary><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs text-slate-700">{o.receiptOcrText.slice(0, 12000)}</pre></details>}
+            {o.receiptOcrText && <details className="mt-2 rounded border border-slate-200 p-2"><summary className="cursor-pointer text-xs font-semibold inline-flex items-center gap-1">View full OCR text returned by Google Vision <HelpTip label="Receipt OCR text">This is the text detected by automated receipt reading. OCR can misread digits or labels; always compare the extracted reference and amount with the original receipt. The OCR text is supporting evidence, not proof that funds were received.</HelpTip></summary><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs text-slate-700">{o.receiptOcrText.slice(0, 12000)}</pre></details>}
 
             {o.receiptId && <div className="mt-3 space-y-2">
               <ReceiptImagePreview receiptUrl={`/api/billing/receipts/${o.receiptId}`} />
@@ -129,18 +129,18 @@ export function PlatformBillingControls({ settings, organisations, orders, refun
                 <ActionForm key={recommendation} action={recommendManualPayment} className="space-y-2" submitLabel={recommendation === 'verified' ? 'Recommend verification' : recommendation === 'rejected' ? 'Recommend rejection' : 'Request more information'} confirm="Record this Finance recommendation?">
                   <input type="hidden" name="orderId" value={o.id} /><input type="hidden" name="recommendation" value={recommendation} />
                   {recommendation === 'verified' && <label className="label"><span className="inline-flex items-center gap-1">Finance-verified amount ({o.currency}, major units)<HelpTip label="Finance-verified amount">Enter the amount independently confirmed from the receiving account or cash record, not simply the amount typed by the organisation. It must exactly match the order price.</HelpTip></span><input className="input" name="verifiedAmount" type="text" inputMode="decimal" required placeholder="e.g. 20,000.00" /></label>}
-                  <label className="label">{recommendation === 'more_information' ? 'What must the organisation provide?' : 'Finance review note'}<input className="input" name="reason" required minLength={5} maxLength={500} /></label>
+                  <label className="label"><span className="inline-flex items-center gap-1">{recommendation === 'more_information' ? 'What must the organisation provide?' : 'Finance review note'}<HelpTip label="Finance review note">Record concise, factual findings. If requesting more information, specify exactly which document or detail is missing. The note becomes part of the permanent payment audit history.</HelpTip></span><input className="input" name="reason" required minLength={5} maxLength={500} /></label>
                 </ActionForm>)}
             </div>}
             {canFinalDecision && (o.financeRecommendation === 'verified' || o.financeRecommendation === 'rejected') && <div className="mt-3 grid gap-3 sm:grid-cols-2">
               {o.financeRecommendation === 'verified' ? <ActionForm action={decideManualPayment} className="space-y-2" submitLabel="Verify payment and issue entitlement" confirm="This is the final Administrator approval. Confirm the amount and receipt of funds?">
                 <input type="hidden" name="orderId" value={o.id} /><input type="hidden" name="decision" value="approve" />
                 <label className="label"><span className="inline-flex items-center gap-1">Administrator-verified amount ({o.currency}, major units)<HelpTip label="Administrator final amount">Independently confirm the funds and enter the exact amount received. This is the final approval step and issues the entitlement; do not repeat it if the order already shows a final decision.</HelpTip></span><input className="input" name="verifiedAmount" type="text" inputMode="decimal" required placeholder="e.g. 20,000.00" /></label>
-                <label className="label">Final decision note<input className="input" name="reason" required minLength={5} maxLength={500} /></label>
+                <label className="label"><span className="inline-flex items-center gap-1">Final decision note <HelpTip label="Administrator decision note">Explain the reason for the final decision and confirm the evidence considered. This note is retained in the audit history.</HelpTip></span><input className="input" name="reason" required minLength={5} maxLength={500} /></label>
               </ActionForm> : <p className="hint">Finance recommends rejection. Review the evidence and record the Administrator’s final rejection.</p>}
               <ActionForm action={decideManualPayment} className="space-y-2" submitLabel="Record final rejection" confirm="Record the Administrator&apos;s final rejection?">
                 <input type="hidden" name="orderId" value={o.id} /><input type="hidden" name="decision" value="reject" />
-                <label className="label">Final rejection reason<input className="input" name="reason" required minLength={5} maxLength={500} /></label>
+                <label className="label"><span className="inline-flex items-center gap-1">Final rejection reason <HelpTip label="Final rejection reason">State the specific reason for rejecting the payment. This is the Administrator’s final decision and is retained in the audit history.</HelpTip></span><input className="input" name="reason" required minLength={5} maxLength={500} /></label>
               </ActionForm>
             </div>}
             {!isAdministrator && !canFinanceReview && <p className="hint mt-3">You have read-only billing access. You cannot review or decide this payment.</p>}
@@ -148,13 +148,13 @@ export function PlatformBillingControls({ settings, organisations, orders, refun
 
           </> : isAdministrator && refund ?
             <ActionForm action={updateBillingRefund} className="mt-3 space-y-2" submitLabel={o.provider === 'paystack' ? 'Refresh refund status' : 'Record refund completion'} confirm={o.provider === 'paystack' ? undefined : 'Have the funds been returned to the customer?'}>
-              <input type="hidden" name="orderId" value={o.id} /><p className="text-sm">Refund {refund.status} · {refund.reference}</p>
-              {o.provider !== 'paystack' && <label className="label">External refund receipt<input className="input" name="receipt" required minLength={5} maxLength={100} /></label>}
+              <input type="hidden" name="orderId" value={o.id} /><p className="text-sm">Refund {refund.status} · {refund.reference} <HelpTip label="Refund status">For Paystack refunds, refresh status to reconcile with the provider. For bank transfer or cash refunds, record completion only after confirming that funds were actually returned. Do not request a second refund while one is pending.</HelpTip></p>
+              {o.provider !== 'paystack' && <label className="label"><span className="inline-flex items-center gap-1">External refund receipt <HelpTip label="External refund receipt">Enter the bank or payment receipt reference proving that the refund was sent. Do not mark the refund complete without independent evidence.</HelpTip></span><input className="input" name="receipt" required minLength={5} maxLength={100} /></label>}
             </ActionForm> :
             isAdministrator && o.entitlementStatus !== 'available' ? <p className="hint mt-3">Refund unavailable while the entitlement is reserved or consumed.</p> :
             isAdministrator ? <ActionForm action={requestBillingRefund} className="mt-3 space-y-2" submitLabel="Request full refund" confirm="Request a full refund for this unused entitlement?">
               <input type="hidden" name="orderId" value={o.id} />
-              <label className="label">Refund reason<input className="input" name="reason" required minLength={5} maxLength={500} /></label>
+              <label className="label"><span className="inline-flex items-center gap-1">Refund reason <HelpTip label="Refund reason">Explain why the unused entitlement is being refunded. Refunds are full refunds and cannot be requested while the entitlement is reserved or consumed.</HelpTip></span><input className="input" name="reason" required minLength={5} maxLength={500} /></label>
             </ActionForm> : null}
           {(o.submittedAt || o.financeReviewHistory.length > 0 || o.reviewHistory.length > 0 || o.finalDecision) && <section className="mt-3 space-y-2 rounded-lg border border-slate-200 p-3 text-xs">
             <strong>Payment review audit history</strong><HelpTip label="Payment audit history">This is the chronological record of submission, Finance recommendations, evidence versions and the Administrator’s final decision. Legacy approval entries are historical records and do not automatically satisfy the current review workflow. Check the latest final decision before taking action.</HelpTip>
