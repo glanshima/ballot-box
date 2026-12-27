@@ -1,5 +1,6 @@
 import { asc, eq } from 'drizzle-orm';
 import { ActionForm } from '@/components/ActionForm';
+import { HelpTip } from '@/components/HelpTip';
 import { StatusBadge } from '@/components/StatusBadge';
 import { createPlatformStaff, resendAdminInvite, setPlatformStaffActive, updatePlatformStaffRole } from '@/lib/actions/admins';
 import { requireSuperPage } from '@/lib/authz';
@@ -32,13 +33,13 @@ export default async function PlatformStaffPage() {
       </header>
 
       <section className="card space-y-3">
-        <h2 className="font-bold text-slate-900">Invite platform staff</h2>
+        <div className="flex items-center gap-2"><h2 className="font-bold text-slate-900">Invite platform staff</h2><HelpTip label="Platform staff invitations">Create a separate BallotBox staff identity, then assign only the platform responsibilities required. The invitation link is one-time and expires after 30 minutes. Organisation System Admin accounts are managed separately.</HelpTip></div>
         <ActionForm action={createPlatformStaff} className="grid gap-3 sm:grid-cols-2" submitLabel="Create staff account and send setup link"
           shareLink={{ title: 'BallotBox platform staff setup', message: 'Complete your BallotBox platform staff account setup. This one-time link expires in 30 minutes.', emailField: 'email' }}>
           <label className="label">Full name<input className="input" name="name" required maxLength={100} /></label>
           <label className="label">Email<input className="input" name="email" type="email" required maxLength={254} /></label>
           <fieldset className="space-y-2 sm:col-span-2">
-            <legend className="label">Assign platform roles</legend>
+            <legend className="label inline-flex items-center gap-1">Assign platform roles <HelpTip label="Platform role assignment">A staff member may hold multiple roles. Select only the roles needed for their duties; permissions from assigned roles are combined. The Administrator remains the final authority and cannot be replaced by a platform staff role.</HelpTip></legend>
             <p className="hint">Select one or more roles. Staff can hold more than one role.</p>
             <div className="grid gap-2 sm:grid-cols-2">
               {roles.map((role) => (
@@ -54,7 +55,7 @@ export default async function PlatformStaffPage() {
       </section>
 
       <section className="card space-y-3">
-        <h2 className="font-bold text-slate-900">Platform staff accounts ({staff.length})</h2>
+        <div className="flex items-center gap-2"><h2 className="font-bold text-slate-900">Platform staff accounts ({staff.length})</h2><HelpTip label="Platform staff account management">Role changes take effect immediately and invalidate the staff member’s existing sessions. At least one role must remain assigned. Suspended accounts cannot sign in; deactivated accounts cannot be reactivated here.</HelpTip></div>
         {staff.length === 0 ? <p className="hint">No platform staff accounts have been created.</p> : (
           <ul className="divide-y divide-slate-100">
             {staff.map((person) => {
@@ -72,7 +73,7 @@ export default async function PlatformStaffPage() {
                   <div className="grid gap-2 sm:grid-cols-2">
                     {['active', 'suspended'].includes(person.accountStatus) && <ActionForm action={updatePlatformStaffRole.bind(null, person.id)} className="space-y-3" submitLabel="Save role changes" submitClass="btn btn-secondary btn-sm" confirm="Save these platform role assignments? Removed roles will immediately lose their permissions, and the staff member will need to sign in again.">
                       <fieldset className="space-y-2">
-                        <legend className="label">Manage role assignments</legend>
+                        <legend className="label inline-flex items-center gap-1">Manage role assignments <HelpTip label="Add or remove roles">Tick a role to add it and untick it to remove it. Save to apply the changes. Removed permissions take effect immediately and the staff member must sign in again.</HelpTip></legend>
                         <p className="hint">Tick a role to assign it. Untick a role to remove it. At least one role must remain assigned.</p>
                         <div className="grid gap-2 sm:grid-cols-2">
                           {roles.map((role) => (
