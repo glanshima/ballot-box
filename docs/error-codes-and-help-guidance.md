@@ -24,6 +24,7 @@ Codes use a stable `AREA_PURPOSE` pattern:
 | `NOM_` | Nominations |
 | `FILE_` | Uploads and imports |
 | `RES_` | Results |
+| `BILL_` | Billing, payment review, entitlements and refunds |
 
 Use uppercase snake case. Once an error code is released, do not silently change its meaning or reuse it for a different failure. Add a new code for a materially different condition.
 
@@ -85,9 +86,13 @@ This register records the screens reviewed and the help-tip coverage added. It i
 | Organisation billing | Plan selection, payment method, receipt submission, payment reference and amount | Help tips added to explain payment submission and evidence confirmation. |
 | Election setup and management | Election basics, schedules, positions, options, voter imports, membership, invitations, access settings, suggestions, nominations, lifecycle and results | Existing HelpTip usage found across these areas. Continue checking individual controls and less-used actions for missing explanations. |
 | Public voting and nomination | Ballot submission, PIN and ballot access, membership verification, nomination consent and evidence | Existing HelpTip usage found in the main voter and nomination flows. |
+| Platform System Admin accounts | Account creation, initial organisation assignment, invitation correction, resend, password reset and activation/deactivation | Help added to account creation, organisation scope, account status, invitation correction and password reset actions. |
+| Administrator account security | Own-password change and recovery route | Help added to password-change purpose, current-password requirement and global sign-out consequence. |
+| Election monitoring | Summary KPI filters and attention indicators | Help added to explain card filtering and the route to resolve flagged elections. |
+| Results exports | CSV/PDF separation, checksum and layout choice | Existing contextual tips cover export integrity and output layout; regression-test secondary export failures and downloads. |
 
 ### Remaining audit areas
 
-Continue the screen-by-screen audit for organisation user and election-admin management, billing order history, refunds, receipts and OCR review, audit logs, notifications, exports, system settings, account security and support/monitoring screens. Election invitation batches, voter-link exports, access codes, shared voting links, delivery channels and results exports already have contextual tips in their principal screens; review secondary actions and less-used states during regression testing. Add tips only where a control, status or consequence is not already clear from nearby instructions.
+Continue the screen-by-screen audit for organisation user management, billing order history, refunds, receipts and OCR review, audit logs, notifications, system settings and support/monitoring secondary actions. Election invitation batches, voter-link exports, access codes, shared voting links, delivery channels and results exports already have contextual tips in their principal screens; review secondary actions and less-used states during regression testing. Add tips only where a control, status or consequence is not already clear from nearby instructions.
 
 For every new HelpTip, keep its text short, factual and role-specific. Explain what the control changes, any prerequisite, and any irreversible or security-sensitive consequence. Do not duplicate nearby help text or hide required instructions only inside a tooltip.
