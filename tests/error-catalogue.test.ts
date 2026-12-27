@@ -8,7 +8,7 @@ describe('error catalogue', () => {
       expect(details.title, code).toBeTruthy();
       expect(details.message, code).toBeTruthy();
       expect(details.nextStep, code).toBeTruthy();
-      if (code === 'SYS_UNEXPECTED' || code.startsWith('ELC_')) {
+      if (code === 'SYS_UNEXPECTED' || code.startsWith('ELC_') || code.startsWith('BILL_')) {
         expect('whereToGo' in details ? details.whereToGo : undefined, code).toBeTruthy();
         expect('contact' in details ? details.contact : undefined, code).toBeTruthy();
       }
