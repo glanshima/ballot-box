@@ -112,8 +112,12 @@ jobs:
           retention-days: 14
 
   dependency-remediation-preview:
-    name: Preview non-breaking dependency fixes (no repository changes)
+    name: Dependency upgrade previews (isolated; no repository changes)
     runs-on: ubuntu-latest
+    env:
+      NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+      NEON_PROJECT_ID: old-silence-23313105
+      NEON_ORG_ID: org-polished-tree-48675637
     steps:
       - uses: actions/checkout@v4
 
@@ -124,11 +128,49 @@ jobs:
 
       - run: npm ci
 
+      - name: Preserve pre-upgrade dependency files for comparison
+        run: |
+          cp package.json package-json-before-drizzle.json
+          cp package-lock.json package-lock-before-drizzle.json
+
       - name: Generate coordinated Drizzle upgrade candidate (temporary runner only)
         run: |
           npm install --save-exact drizzle-orm@0.45.4
           npm install --save-dev --save-exact drizzle-kit@0.31.11
           npm ls drizzle-orm drizzle-kit
+
+      - name: Verify Drizzle migration snapshot consistency
+        run: npx drizzle-kit check
+
+      - name: Verify candidate with TypeScript, lint, unit tests, and production build
+        run: |
+          npm run typecheck
+          npm run lint
+          npm run test:unit
+          npm run build
+        env:
+          DATABASE_URL: postgres://user:pass@localhost:5432/ballot_box
+          AUTH_SECRET: ci-only-placeholder-secret-at-least-32-chars
+          ADMIN_EMAIL: ci@example.com
+          ADMIN_PASSWORD_HASH: $2b$12$0000000000000000000000000000000000000000000000000000
+          APP_URL: https://example.com
+
+      - name: Verify isolated Neon test credentials
+        run: |
+          test -n "$NEON_API_KEY" || { echo "::error::Add NEON_API_KEY to repository Actions secrets."; exit 1; }
+          test -n "$NEON_PROJECT_ID" || { echo "::error::NEON_PROJECT_ID is not configured."; exit 1; }
+          test -n "$NEON_ORG_ID" || { echo "::error::NEON_ORG_ID is not configured."; exit 1; }
+
+      - name: Provision isolated Neon test database
+        run: |
+          npm run db:test:setup -- --recreate
+          node -e "const fs=require('fs'); const m=fs.readFileSync('.env.test','utf8').match(/^TEST_DATABASE_URL=(.*)$/m); if(!m) throw new Error('TEST_DATABASE_URL missing after provisioning'); const v=m[1].replace(/^['\\"]|['\\"]$/g,''); fs.appendFileSync(process.env.GITHUB_ENV, 'TEST_DATABASE_URL='+v+'\\n');"
+
+      - name: Apply migrations with candidate Drizzle Kit to the disposable database
+        run: npm run db:test:migrate
+
+      - name: Run database integration tests with candidate Drizzle ORM
+        run: npm run test:integration
 
       - name: Upload Drizzle upgrade candidate
         uses: actions/upload-artifact@v4
@@ -137,6 +179,8 @@ jobs:
           path: |
             package.json
             package-lock.json
+            package-json-before-drizzle.json
+            package-lock-before-drizzle.json
           if-no-files-found: error
           retention-days: 3
 
