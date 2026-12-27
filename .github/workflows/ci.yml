@@ -135,11 +135,31 @@ jobs:
         run: |
           cp package.json package-json-before-next.json
           cp package-lock.json package-lock-before-next.json
+          cp eslint.config.mjs eslint.config-before-next.mjs
 
       - name: Generate Next.js 16.5.3 and matching ESLint candidate (temporary runner only)
         run: |
           npm install --save-exact next@16.5.3
           npm install --save-dev --save-exact eslint-config-next@16.5.3 @next/eslint-plugin-next@16.5.3
+          npm uninstall --save-dev @eslint/eslintrc
+          cat > eslint.config.mjs <<'EOF'
+          import { defineConfig, globalIgnores } from 'eslint/config';
+          import nextVitals from 'eslint-config-next/core-web-vitals';
+          import nextTs from 'eslint-config-next/typescript';
+
+          export default defineConfig([
+            ...nextVitals,
+            ...nextTs,
+            globalIgnores([
+              '.next/**',
+              'out/**',
+              'build/**',
+              'node_modules/**',
+              'drizzle/**',
+              'next-env.d.ts',
+            ]),
+          ]);
+          EOF
           npm ls next react react-dom eslint-config-next @next/eslint-plugin-next
 
       - name: Verify Drizzle migration snapshot consistency with Next.js 16 candidate
@@ -204,6 +224,8 @@ jobs:
             package-lock.json
             package-json-before-next.json
             package-lock-before-next.json
+            eslint.config.mjs
+            eslint.config-before-next.mjs
             npm-audit-production-after-next.json
           if-no-files-found: error
           retention-days: 3
@@ -212,13 +234,13 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add package.json package-lock.json
+          git add package.json package-lock.json eslint.config.mjs
           git diff --cached --check
           if git diff --cached --quiet; then
             echo "No dependency changes to commit."
             exit 0
           fi
-          git commit -m "Upgrade Next.js to 16.5.3 with matching ESLint packages"
+          git commit -m "Upgrade Next.js 16.5.3 and migrate ESLint to flat config"
           git push origin "HEAD:${GITHUB_REF_NAME}"
 
       - name: Apply npm's non-breaking audit fixes in the temporary runner
