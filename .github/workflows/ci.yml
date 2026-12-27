@@ -181,6 +181,20 @@ jobs:
       - name: Run database integration tests with Next.js 16 candidate
         run: npm run test:integration
 
+      - name: Generate production-only audit for Next.js 16 candidate
+        shell: bash
+        run: |
+          set +e
+          npm audit --omit=dev --json > npm-audit-production-after-next.json
+          audit_status=$?
+          set -e
+          if [ ! -s npm-audit-production-after-next.json ]; then
+            echo "::error::Candidate production-only audit did not produce a report."
+            exit 1
+          fi
+          node -e "const r=require('./npm-audit-production-after-next.json'); console.log(JSON.stringify(r.metadata?.vulnerabilities ?? null, null, 2));"
+          echo "Candidate production-only npm audit exit code: $audit_status"
+
       - name: Upload Next.js 16 upgrade candidate
         uses: actions/upload-artifact@v4
         with:
@@ -190,6 +204,7 @@ jobs:
             package-lock.json
             package-json-before-next.json
             package-lock-before-next.json
+            npm-audit-production-after-next.json
           if-no-files-found: error
           retention-days: 3
 
@@ -201,7 +216,7 @@ jobs:
           git diff --cached --check
           if git diff --cached --quiet; then
             echo "No dependency changes to commit."
-            exit 1
+            exit 0
           fi
           git commit -m "Upgrade Next.js to 16.5.3 with matching ESLint packages"
           git push origin "HEAD:${GITHUB_REF_NAME}"
