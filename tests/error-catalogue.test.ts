@@ -35,6 +35,15 @@ describe('error catalogue', () => {
     expect(response.contact).toContain('Administrator');
   });
 
+  it('gives results export failures safe retry and escalation guidance', () => {
+    const response = errorPayload('RES_EXPORT_FAILED', { referenceId: 'export-ref-123' });
+    expect(response.retryable).toBe(true);
+    expect(response.operationMayHaveChanged).toBe(false);
+    expect(response.referenceId).toBe('export-ref-123');
+    expect(response.whereToGo).toContain('Results');
+    expect(response.contact).toContain('Election Manager');
+  });
+
   it('preserves existing AppError message-only call sites', () => {
     expect(new AppError('Election is locked.').message).toBe('Election is locked.');
     const coded = new AppError('Voting is closed.', { code: 'VOT_CLOSED' });

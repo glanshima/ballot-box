@@ -203,9 +203,20 @@ export const ERROR_CATALOGUE = {
     contact: 'Contact the Administrator and Finance team with the order ID and provider reference.',
     severity: 'error', retryable: false, operationMayHaveChanged: true,
   },
+  RES_EXPORT_FAILED: {
+    title: 'Results export could not be completed',
+    message: 'BallotBox could not generate or deliver the requested results file.',
+    nextStep: 'Check whether the file downloaded. If it did not, refresh the Results page and try once more. If the error returns, keep the reference number and ask support to investigate.',
+    whereToGo: 'Election → Results → Export results.',
+    contact: 'Contact the assigned Election Manager or BallotBox Administrator.',
+    severity: 'error', retryable: true, operationMayHaveChanged: false,
+  },
   RES_NOT_AVAILABLE: {
     title: 'Results are not available', message: 'Results cannot be shown in the election’s current state.',
-    nextStep: 'Check the election status or ask an election manager.', severity: 'info', retryable: false,
+    nextStep: 'Check the election status or ask an election manager.',
+    whereToGo: 'Election → Results.',
+    contact: 'Contact an assigned Election Manager if results should be available.',
+    severity: 'info', retryable: false,
   },
 } as const satisfies Record<string, {
   title: string; message: string; nextStep: string; whereToGo?: string; contact?: string; severity: ErrorSeverity; retryable: boolean; operationMayHaveChanged?: boolean;

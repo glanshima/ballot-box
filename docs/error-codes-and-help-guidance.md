@@ -41,6 +41,56 @@ Use uppercase snake case. Once an error code is released, do not silently change
 
 For new workflow errors, include all three user guidance dimensions: what to do, where to go and who can help. Do not tell a user to contact a named individual or publish a telephone number unless the organisation has configured and verified that support contact. Prefer role names such as Finance reviewer, organisation System Admin or BallotBox Administrator.
 
+## Quick error-code index
+
+The code is the stable technical identifier. The title is the plain-language meaning shown to the user. Full messages, safe next steps, navigation, escalation role and retry safety remain in `lib/errors/catalogue.ts`.
+
+| Code | Meaning |
+|---|---|
+| `SYS_UNEXPECTED` | We couldn't complete this request |
+| `SYS_VALIDATION` | Check the information entered |
+| `SYS_RATE_LIMITED` | Please wait before trying again |
+| `AUTH_INVALID_CREDENTIALS` | Sign-in details not accepted |
+| `AUTH_RESET_LINK_INVALID` | Reset link no longer works |
+| `AUTH_TOO_MANY_ATTEMPTS` | Please wait before trying again |
+| `PERM_DENIED` | You do not have access |
+| `ELC_ENTITLEMENT_REQUIRED` | An election entitlement is required |
+| `ELC_SETTINGS_LOCKED` | Election settings are locked |
+| `ELC_LAUNCH_BLOCKED` | Election is not ready to launch |
+| `TPL_SOURCE_INVALID` | Template source is unavailable |
+| `VTR_IMPORT_INVALID` | Voter file could not be imported |
+| `VOT_INVALID_LINK` | Voting link not available |
+| `VOT_LINK_EXPIRED` | Voting link expired |
+| `VOT_NOT_OPEN` | Voting has not opened |
+| `VOT_CLOSED` | Voting has closed |
+| `VOT_ALREADY_RECORDED` | Vote already recorded |
+| `VOT_INVALID_SELECTION` | Review your selections |
+| `VOT_VENUE_REQUIRED` | Confirm you are at the venue |
+| `VOT_MEMBERSHIP_REQUIRED` | Verify your eligibility |
+| `VOT_RATE_LIMITED` | Please wait before trying again |
+| `VOT_SUBMISSION_UNCERTAIN` | Checking your vote |
+| `RUN_INVALID_LINK` | Runoff link not available |
+| `RUN_NOT_OPEN` | Runoff voting has not opened |
+| `RUN_CLOSED` | Runoff voting has closed |
+| `RUN_ALREADY_RECORDED` | Runoff vote already recorded |
+| `RUN_NOT_ELIGIBLE` | Not eligible for this runoff |
+| `RUN_INVALID_SELECTION` | Review your runoff selection |
+| `RUN_SUBMISSION_UNCERTAIN` | Checking your runoff vote |
+| `PIN_VERIFICATION_EXPIRED` | Verification expired |
+| `PIN_VERIFICATION_FAILED` | Details could not be verified |
+| `NOM_PERIOD_CLOSED` | Nominations are closed |
+| `NOM_ALREADY_SUBMITTED` | Submission already received |
+| `FILE_UPLOAD_FAILED` | Upload did not finish |
+| `FILE_IMPORT_PARTIAL` | Import stopped before all rows were saved |
+| `BILL_FINANCE_REVIEW_STALE` | This payment is no longer awaiting Finance review |
+| `BILL_FINAL_DECISION_EXISTS` | A final decision is already recorded |
+| `BILL_FINANCE_RECOMMENDATION_REQUIRED` | Finance recommendation required |
+| `BILL_AMOUNT_MISMATCH` | The verified amount does not match the order |
+| `BILL_ENTITLEMENT_UNCONFIRMED` | Payment confirmed; entitlement needs checking |
+| `BILL_REFUND_RECONCILIATION` | Refund could not be confirmed |
+| `RES_EXPORT_FAILED` | Results export could not be completed |
+| `RES_NOT_AVAILABLE` | Results are not available |
+ 
 ## User-facing error design
 
 Every actionable error should answer:
@@ -89,11 +139,11 @@ This register records the screens reviewed and the help-tip coverage added. It i
 | Platform System Admin accounts | Account creation, initial organisation assignment, invitation correction, resend, password reset and activation/deactivation | Help added to account creation, organisation scope, account status, invitation correction and password reset actions. |
 | Administrator account security | Own-password change and recovery route | Help added to password-change purpose, current-password requirement and global sign-out consequence. |
 | Election monitoring | Summary KPI filters and attention indicators | Help added to explain card filtering and the route to resolve flagged elections. |
-| Election personnel and invitations | Manager assignment scope, replacement semantics, invitation delivery statuses and resend/export consequences | Help added to clarify that saving assignments replaces the election's manager list without deactivating accounts, and to explain Pending/Sent/Failed/Exported/Voted statuses. |
-| Results exports | CSV/PDF separation, checksum and layout choice | Existing contextual tips cover export integrity and output layout; regression-test secondary export failures and downloads. |
+| Election personnel and invitations | Manager assignment scope, replacement semantics, invitation delivery statuses, resend/export consequences and automatic outbox processing | Help explains assignment replacement and delivery statuses. The sending panel now explains automatic processing, pauses on status failures, shows actionable guidance and offers a status-check retry without automatically resending messages. |
+| Results exports | CSV/PDF separation, checksum, layout choice, rate limits and download failures | Help explains checksum scope and layout effects. CSV/PDF failures now show safe next steps, navigation, escalation role and a support reference for unexpected failures. |
 
 ### Remaining audit areas
 
-Continue the screen-by-screen audit for organisation user management, billing order history, refunds, receipts and OCR review, audit logs, system settings and support/monitoring secondary actions. The current admin route inventory has no standalone notification-management or audit-log page: notification delivery is handled within election invitations/outbox workflows, while organisation access history and billing review history are embedded in their respective administration screens. Do not mark standalone screens complete unless they are introduced. Election invitation batches, voter-link exports, access codes, shared voting links, delivery channels and results exports already have contextual tips in their principal screens; review secondary actions and less-used states during regression testing. Add tips only where a control, status or consequence is not already clear from nearby instructions.
+Continue the screen-by-screen audit for billing order history, refunds, receipts and OCR review, embedded audit history, system settings and support/monitoring secondary actions. The current admin route inventory has no standalone notification-management or audit-log page: notification delivery is handled within election invitations/outbox workflows (including the automatic sending panel), while organisation access history and billing review history are embedded in their respective administration screens. Do not mark standalone screens complete unless they are introduced. Election invitation batches, voter-link exports, access codes, shared voting links, delivery channels and results exports already have contextual tips in their principal screens; review secondary actions and less-used states during regression testing. Add tips only where a control, status or consequence is not already clear from nearby instructions.
 
 For every new HelpTip, keep its text short, factual and role-specific. Explain what the control changes, any prerequisite, and any irreversible or security-sensitive consequence. Do not duplicate nearby help text or hide required instructions only inside a tooltip.

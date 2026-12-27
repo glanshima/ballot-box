@@ -4,7 +4,7 @@ import { electionFor, getAdminUser } from '@/lib/authz';
 import { loadResultsForViewer, resultsToCsv, sha256Hex } from '@/lib/results';
 import { loadPublishedRunoffResults } from '@/lib/runoff-results';
 import { errorPayload } from '@/lib/errors/catalogue';
-import { unexpectedApiError } from '@/lib/errors/api';
+import { logUnexpectedError } from '@/lib/errors/diagnostics';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,6 +34,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     },
   });
   } catch (error) {
-    return NextResponse.json(unexpectedApiError('results.export.csv', error), { status: 500, headers: { 'Cache-Control': 'no-store' } });
+    const referenceId = logUnexpectedError('results.export.csv', error);
+    return NextResponse.json(errorPayload('RES_EXPORT_FAILED', { referenceId }), { status: 500, headers: { 'Cache-Control': 'no-store' } });
   }
 }
