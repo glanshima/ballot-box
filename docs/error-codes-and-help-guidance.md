@@ -16,6 +16,7 @@ Codes use a stable `AREA_PURPOSE` pattern:
 | `AUTH_` | Authentication and account recovery |
 | `PERM_` | Roles and permissions |
 | `ELC_` | Election setup and lifecycle |
+| `TPL_` | Election templates |
 | `VTR_` | Voter imports and records |
 | `VOT_` | Standard voting |
 | `RUN_` | Runoff voting |
@@ -69,3 +70,22 @@ Use the existing `components/HelpTip.tsx` component for concise contextual expla
 ## Keeping this reference useful
 
 The catalogue is the machine-readable source. This document explains its conventions and maintenance process. Review both when introducing a new module or support workflow. Never rely on a developer remembering undocumented numeric or abbreviated codes.
+
+
+## Contextual help coverage register
+
+This register records the screens reviewed and the help-tip coverage added. It is intentionally incremental; do not mark an area complete until its primary and secondary actions have been reviewed.
+
+| Area | Reviewed functions | Help coverage |
+|---|---|---|
+| Platform Billing | Billing plans, platform billing settings, manual entitlement grants, Finance recommendations, Administrator final decisions, verified amount fields | Help tips added to section headings and high-consequence amount fields. |
+| Platform Staff | Staff invitations, multi-role assignment, role additions/removals, account status changes | Help tips added to invitation, role selection, account management and role-change controls. |
+| Organisation billing | Plan selection, payment method, receipt submission, payment reference and amount | Help tips added to explain payment submission and evidence confirmation. |
+| Election setup and management | Election basics, schedules, positions, options, voter imports, membership, invitations, access settings, suggestions, nominations, lifecycle and results | Existing HelpTip usage found across these areas. Continue checking individual controls and less-used actions for missing explanations. |
+| Public voting and nomination | Ballot submission, PIN and ballot access, membership verification, nomination consent and evidence | Existing HelpTip usage found in the main voter and nomination flows. |
+
+### Remaining audit areas
+
+Continue the screen-by-screen audit for organisation administration, organisation user and election-admin management, billing order history, refunds, receipts and OCR review, audit logs, notifications, exports, system settings, account security and support/monitoring screens. Add tips only where a control, status or consequence is not already clear from nearby instructions.
+
+For every new HelpTip, keep its text short, factual and role-specific. Explain what the control changes, any prerequisite, and any irreversible or security-sensitive consequence. Do not duplicate nearby help text or hide required instructions only inside a tooltip.
