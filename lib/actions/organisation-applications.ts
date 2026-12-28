@@ -2,7 +2,7 @@
 
 import { randomInt, randomUUID } from 'node:crypto';
 import { headers } from 'next/headers';
-import { redirect } from 'next/navigation';
+import { redirect, unstable_rethrow } from 'next/navigation';
 import { and, eq, gt, ilike, isNull, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDb } from '@/lib/db/client';
@@ -144,8 +144,8 @@ export async function confirmOrganisationApplicationEmail(_prev: ActionState, fd
     });
     redirect(`/apply/status?access=${encodeURIComponent(accessToken)}`);
   } catch (error) {
-    // Next.js redirect is a control-flow exception and must not be converted to an error state.
-    if (error && typeof error === 'object' && 'digest' in error && String((error as { digest?: unknown }).digest).startsWith('NEXT_REDIRECT')) throw error;
+    // Preserve Next.js redirect and other framework control-flow exceptions.
+    unstable_rethrow(error);
     console.error('[organisation-application] email verification failed', error);
     return { ok: false, error: 'We could not verify this email right now. Please try again later.' };
   }
