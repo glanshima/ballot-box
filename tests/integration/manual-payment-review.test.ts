@@ -193,6 +193,12 @@ d('manual payment staged review (integration)', () => {
     expect(firstRound[0]?.reviewRound).toBe(1);
     expect(firstRound[0]?.recommendation).toBe('more_information');
 
+    await db.insert(s.adminOrganisationAssignments).values({
+      adminId: submitter.id,
+      organisationId: fixture.organisation.id,
+      status: 'active',
+      assignedBy: submitter.id,
+    });
     asUser(submitter);
     const replacementReference = `IT-REPLACEMENT-${crypto.randomUUID()}`;
     const [replacementReceipt] = await db.insert(s.billingReceipts).values({
