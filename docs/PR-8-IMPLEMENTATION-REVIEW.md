@@ -86,7 +86,7 @@ The two entitlement findings are product-rule gaps in the existing baseline, not
 
 ## Branch comparison
 
-At the latest comparison before this documentation-only commit, the feature branch was 370 commits ahead of `development` and 0 commits behind, with a 99-file tree diff. The high commit count reflects the accumulated history on this long-running feature branch; it is not, by itself, evidence of 370 unrelated file changes. The complete 99-file diff remains the unit of review. The documentation-only review update adds one commit to the feature branch and does not change the application diff.
+At the latest comparison before this documentation-only commit, the feature branch was 370 commits ahead of `development` and 0 commits behind, with a 99-file tree diff. The high commit count reflects the accumulated history on this long-running feature branch; it is not, by itself, evidence of 370 unrelated file changes. The complete 99-file diff remains the unit of review. The two documentation-only review updates add two commits to the feature branch and do not change the application diff.
 
 ## Outstanding release gates
 
