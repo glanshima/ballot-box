@@ -115,11 +115,17 @@ jobs:
   dependency-remediation-preview:
     name: Verify Next.js 16, Vitest 5, Resend removal and isolated Neon integration
     runs-on: ubuntu-latest
+    # The Neon project has a finite branch quota. Serialize this job and reuse
+    # its dedicated disposable integration branch instead of leaking one branch
+    # per push/PR run.
+    concurrency:
+      group: ballotbox-neon-integration-${{ github.repository }}
+      cancel-in-progress: false
     env:
       NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
       NEON_PROJECT_ID: old-silence-23313105
       NEON_ORG_ID: org-polished-tree-48675637
-      NEON_TEST_BRANCH_NAME: integration-test-next-preview-${{ github.run_id }}
+      NEON_TEST_BRANCH_NAME: integration-test-next-preview
     steps:
       - uses: actions/checkout@v4
 
@@ -288,30 +294,6 @@ jobs:
 
       - name: Run database integration tests with Next.js 16 and Vitest 5 candidate
         run: npm run test:integration
-
-      - name: Delete isolated Neon integration branch
-        if: always()
-        env:
-          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
-          NEON_PROJECT_ID: old-silence-23313105
-          NEON_TEST_BRANCH_NAME: integration-test-next-preview-${{ github.run_id }}
-        run: |
-          node <<'NODE'
-          const api = 'https://console.neon.tech/api/v2';
-          const headers = { Authorization: `Bearer ${process.env.NEON_API_KEY}`, Accept: 'application/json' };
-          const project = encodeURIComponent(process.env.NEON_PROJECT_ID);
-          const branchesResponse = await fetch(`${api}/projects/${project}/branches`, { headers });
-          if (!branchesResponse.ok) throw new Error(`Could not list Neon branches for cleanup: ${branchesResponse.status}`);
-          const branches = (await branchesResponse.json()).branches ?? [];
-          const branch = branches.find((item) => item.name === process.env.NEON_TEST_BRANCH_NAME);
-          if (!branch) {
-            console.log('Isolated test branch already absent; nothing to clean up.');
-          } else {
-            const response = await fetch(`${api}/projects/${project}/branches/${encodeURIComponent(branch.id)}`, { method: 'DELETE', headers });
-            if (!response.ok) throw new Error(`Could not delete isolated Neon test branch: ${response.status} ${await response.text()}`);
-            console.log(`Deleted isolated Neon test branch ${branch.name} (${branch.id}).`);
-          }
-          NODE
 
       - name: Generate production-only audit for the verified dependency candidate
         shell: bash
