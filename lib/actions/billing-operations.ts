@@ -409,13 +409,13 @@ export async function decideManualPayment(_prev: ActionState, fd: FormData) {
             ORDER BY br.created_at DESC, br.id DESC LIMIT 1
           )
           AND NOT EXISTS (SELECT 1 FROM billing_manual_payment_final_decisions existing WHERE existing.payment_id = p.id)
-          AND (${decision !== 'approve'} OR (o.amount_minor = p.amount_minor AND r.verified_amount_minor = o.amount_minor))
+          AND (${decision !== 'approve'}::boolean OR (o.amount_minor = p.amount_minor AND r.verified_amount_minor = o.amount_minor))
         FOR UPDATE OF p, o
       ), decision AS (
         INSERT INTO billing_manual_payment_final_decisions
           (payment_id, administrator_id, recommendation_id, evidence_receipt_id, decision, verified_amount_minor, note)
         SELECT id, ${actor.id}::uuid, ${target.recommendation_id}::uuid, ${target.evidence_receipt_id}::uuid, ${decision === 'approve' ? 'verified' : 'rejected'},
-          ${decision === 'approve' ? target.amount_minor : null}, ${note}
+          ${decision === 'approve' ? target.amount_minor : null}::integer, ${note}::text
         FROM locked
         WHERE ${decision === 'reject' || target.recommendation === 'verified'}
         ON CONFLICT (payment_id) DO NOTHING
@@ -427,7 +427,7 @@ export async function decideManualPayment(_prev: ActionState, fd: FormData) {
           verified_at = now(), updated_at = now(),
           verification_metadata = p.verification_metadata || jsonb_build_object(
             'administratorDecision', ${decision === 'approve' ? 'verified' : 'rejected'},
-            'administratorNote', ${note}, 'financeRecommendation', ${target.recommendation})
+            'administratorNote', ${note}::text, 'financeRecommendation', ${target.recommendation}::text)
         FROM locked l, decision d
         WHERE p.id = l.id
         RETURNING p.order_id, p.id
@@ -438,7 +438,7 @@ export async function decideManualPayment(_prev: ActionState, fd: FormData) {
       ), issued AS (
         INSERT INTO election_entitlements (organisation_id, source, order_id, status)
         SELECT organisation_id, 'purchase', id, 'available' FROM order_update
-        WHERE ${decision === 'approve'}
+        WHERE ${decision === 'approve'}::boolean
         ON CONFLICT (order_id) DO NOTHING
         RETURNING id
       ), event AS (
@@ -446,7 +446,7 @@ export async function decideManualPayment(_prev: ActionState, fd: FormData) {
           expected_amount_minor, submitted_amount_minor, verified_amount_minor, note)
         SELECT l.id, ${actor.id}::uuid, ${decision === 'approve' ? 'approval_recorded' : 'rejected'},
           l.amount_minor, l.submitted_amount_minor,
-          ${decision === 'approve' ? target.amount_minor : null}, ${note}
+          ${decision === 'approve' ? target.amount_minor : null}::integer, ${note}::text
         FROM locked l JOIN order_update o ON o.id = l.order_id
         RETURNING payment_id
       )
