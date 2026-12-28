@@ -60,7 +60,7 @@ A read-only check of the existing DEVELOPMENT recommendation confirmed that its 
 ## Outstanding release gates
 
 - The latest commit at the time of this note is `8c9b7f32cc1003cd99bfb1b6e961371578d709cf`. Its push and pull-request CI runs must finish successfully before this review can be closed.
-- GitHub comparison currently reports the head branch as 357 commits ahead of `development`, although the tree diff is 97 files. Confirm the complete commit history is intentional and that no unrelated work is being carried into `development`. This is a merge blocker until explained.
+- GitHub comparison currently reports the head branch as 359 commits ahead of `development`, although the tree diff is 97 files. Confirm the complete commit history is intentional and that no unrelated work is being carried into `development`. This is a merge blocker until explained.
 - Review the final CI result for the new database-backed tests, especially the concurrent decision test and custom-role SQL CTEs.
 - Keep PR #8 in draft. Do not merge, deploy, apply production migrations or enable Vercel automatic deployments as part of this work.
 
