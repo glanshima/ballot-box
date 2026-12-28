@@ -5,7 +5,7 @@ import { headers } from 'next/headers';
 import { and, eq, ilike, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDb } from '@/lib/db/client';
-import { organisationApplications, organisationApplicationEvents } from '@/lib/db/schema';
+import { organisationApplications, organisationApplicationEvents, organisations } from '@/lib/db/schema';
 import { generateToken, hashToken } from '@/lib/tokens';
 import { checkLimitClosed, getClientIp } from '@/lib/ratelimit';
 import { appUrl } from '@/lib/env';
@@ -34,6 +34,7 @@ const schema = z.object({
 
 const normalise = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
 const reference = () => `BB-ORG-${new Date().getUTCFullYear()}-${randomInt(100000, 1000000)}`;
+const websiteHost = (value: string | null | undefined) => { try { return value ? new URL(value).hostname.replace(/^www\\./, '').toLowerCase() : null; } catch { return null; } };
 
 export async function submitOrganisationApplication(_prev: ActionState, fd: FormData): Promise<ActionState> {
   try {
@@ -61,6 +62,14 @@ export async function submitOrganisationApplication(_prev: ActionState, fd: Form
         ...(websiteDomain ? [ilike(organisationApplications.website, `%${websiteDomain}%`)] : []),
       )).limit(10);
     const matches = possible.filter(x => normalise(x.organisationName) === normalise(v.organisationName) || x.officialEmail.toLowerCase() === v.officialEmail || x.officialPhone.replace(/\D/g, '') === v.officialPhone.replace(/\D/g, '') || (!!websiteDomain && !!x.website && new URL(x.website).hostname.replace(/^www\./, '').toLowerCase() === websiteDomain));
+    const existingOrganisations = await db.select({
+      name: organisations.name, email: organisations.contactEmail, phone: organisations.contactPhone, website: organisations.brandingWebsite,
+    }).from(organisations).where(or(
+      ilike(organisations.name, normalise(v.organisationName)),
+      eq(organisations.contactEmail, v.officialEmail),
+      eq(organisations.contactPhone, v.officialPhone),
+      ...(websiteDomain ? [ilike(organisations.brandingWebsite, `%${websiteDomain}%`)] : []),
+    )).limit(10);
     const duplicateFields = matches.flatMap(x => [
       normalise(x.organisationName) === normalise(v.organisationName) ? 'organisation name' : null,
       x.officialEmail.toLowerCase() === v.officialEmail ? 'official email' : null,
@@ -79,12 +88,12 @@ export async function submitOrganisationApplication(_prev: ActionState, fd: Form
         applicantTitle: v.applicantTitle, applicantEmail: v.applicantEmail, applicantPhone: v.applicantPhone,
         designatedAdminName: v.designatedAdminName, designatedAdminEmail: v.designatedAdminEmail,
         intendedUse: v.intendedUse, authorityConfirmed: true, verificationTokenHash: hashToken(token),
-        verificationExpiresAt: expires, potentialDuplicate: matches.length > 0,
-        duplicateMatchSummary: Array.from(new Set(duplicateFields)),
+        verificationExpiresAt: expires, potentialDuplicate: matches.length > 0 || existingOrganisations.length > 0,
+        duplicateMatchSummary: Array.from(new Set([...duplicateFields, ...existingDuplicateFields])),
       }),
       db.insert(organisationApplicationEvents).values({
         applicationId: id, eventType: 'application_submitted', actorType: 'applicant',
-        actorEmail: v.applicantEmail, details: { reference: ref, emailVerificationRequired: true, potentialDuplicate: matches.length > 0 },
+        actorEmail: v.applicantEmail, details: { reference: ref, emailVerificationRequired: true, potentialDuplicate: matches.length > 0 || existingOrganisations.length > 0 },
       }),
     ]);
     const link = `${appUrl()}/apply/verify?token=${encodeURIComponent(token)}`;
