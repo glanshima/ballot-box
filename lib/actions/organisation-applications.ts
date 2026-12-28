@@ -1,0 +1,99 @@
+'use server';
+
+import { randomInt, randomUUID } from 'node:crypto';
+import { headers } from 'next/headers';
+import { and, eq, ilike, or } from 'drizzle-orm';
+import { z } from 'zod';
+import { getDb } from '@/lib/db/client';
+import { organisationApplications, organisationApplicationEvents } from '@/lib/db/schema';
+import { generateToken, hashToken } from '@/lib/tokens';
+import { checkLimitClosed, getClientIp } from '@/lib/ratelimit';
+import { appUrl } from '@/lib/env';
+import { sendOrganisationApplicationVerificationEmail } from '@/lib/email';
+import { getStr, type ActionState } from '@/lib/action-utils';
+
+const schema = z.object({
+  organisationName: z.string().trim().min(2).max(160),
+  organisationType: z.string().trim().min(2).max(100),
+  country: z.string().trim().min(2).max(100),
+  state: z.string().trim().min(2).max(100),
+  address: z.string().trim().min(5).max(300),
+  officialEmail: z.string().trim().toLowerCase().email().max(254),
+  officialPhone: z.string().trim().min(7).max(40),
+  website: z.preprocess(v => v === '' ? undefined : v, z.string().trim().url().max(200).optional()),
+  applicantName: z.string().trim().min(2).max(120),
+  applicantTitle: z.string().trim().min(2).max(100),
+  applicantEmail: z.string().trim().toLowerCase().email().max(254),
+  applicantPhone: z.string().trim().min(7).max(40),
+  designatedAdminName: z.string().trim().min(2).max(120),
+  designatedAdminEmail: z.string().trim().toLowerCase().email().max(254),
+  intendedUse: z.string().trim().min(20).max(2000),
+  authorityConfirmed: z.literal('on'),
+  websiteTrap: z.string().max(0).optional(),
+}).strict();
+
+const normalise = (s: string) => s.trim().toLowerCase().replace(/\\s+/g, ' ');
+const reference = () => `BB-ORG-${new Date().getUTCFullYear()}-${randomInt(100000, 1000000)}`;
+
+export async function submitOrganisationApplication(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  try {
+    const h = await headers();
+    const ip = getClientIp(h);
+    if (!await checkLimitClosed('organisationApplicationIp', ip)) {
+      return { ok: false, error: 'We cannot accept another application from this connection right now. Please try again later.' };
+    }
+    const raw = Object.fromEntries(Array.from(fd.entries()).filter(([key]) => key !== '$ACTION_ID_0'));
+    const parsed = schema.safeParse(raw);
+    if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? 'Check the application details and try again.' };
+    const v = parsed.data;
+    if (!await checkLimitClosed('organisationApplicationEmail', hashToken(v.officialEmail))) {
+      return { ok: false, error: 'An application was recently submitted using this official email. Please check that inbox or contact BallotBox support.' };
+    }
+    const db = getDb();
+    const websiteDomain = v.website ? new URL(v.website).hostname.replace(/^www\\./, '').toLowerCase() : null;
+    const possible = await db.select({ id: organisationApplications.id, organisationName: organisationApplications.organisationName, officialEmail: organisationApplications.officialEmail, officialPhone: organisationApplications.officialPhone, website: organisationApplications.website })
+      .from(organisationApplications)
+      .where(or(
+        ilike(organisationApplications.organisationName, normalise(v.organisationName)),
+        eq(organisationApplications.officialEmail, v.officialEmail),
+        eq(organisationApplications.officialPhone, v.officialPhone),
+      )).limit(10);
+    const matches = possible.filter(x => normalise(x.organisationName) === normalise(v.organisationName) || x.officialEmail.toLowerCase() === v.officialEmail || x.officialPhone.replace(/\\D/g, '') === v.officialPhone.replace(/\\D/g, '') || (!!websiteDomain && !!x.website && new URL(x.website).hostname.replace(/^www\\./, '').toLowerCase() === websiteDomain));
+    const duplicateFields = matches.flatMap(x => [
+      normalise(x.organisationName) === normalise(v.organisationName) ? 'organisation name' : null,
+      x.officialEmail.toLowerCase() === v.officialEmail ? 'official email' : null,
+      x.officialPhone.replace(/\\D/g, '') === v.officialPhone.replace(/\\D/g, '') ? 'contact phone' : null,
+      (!!websiteDomain && !!x.website && new URL(x.website).hostname.replace(/^www\\./, '').toLowerCase() === websiteDomain) ? 'website domain' : null,
+    ].filter((x): x is string => !!x));
+    const id = randomUUID();
+    const ref = reference();
+    const token = generateToken();
+    const expires = new Date(Date.now() + 30 * 60 * 1000);
+    await db.insert(organisationApplications).values({
+      id, reference: ref, organisationName: v.organisationName, organisationType: v.organisationType,
+      country: v.country, state: v.state, address: v.address, officialEmail: v.officialEmail,
+      officialPhone: v.officialPhone, website: v.website ?? null, applicantName: v.applicantName,
+      applicantTitle: v.applicantTitle, applicantEmail: v.applicantEmail, applicantPhone: v.applicantPhone,
+      designatedAdminName: v.designatedAdminName, designatedAdminEmail: v.designatedAdminEmail,
+      intendedUse: v.intendedUse, authorityConfirmed: true, verificationTokenHash: hashToken(token),
+      verificationExpiresAt: expires, potentialDuplicate: matches.length > 0,
+      duplicateMatchSummary: Array.from(new Set(duplicateFields)),
+    });
+    await db.insert(organisationApplicationEvents).values({
+      applicationId: id, eventType: 'application_submitted', actorType: 'applicant',
+      actorEmail: v.applicantEmail, details: { reference: ref, emailVerificationRequired: true, potentialDuplicate: matches.length > 0 },
+    });
+    const link = `${appUrl()}/apply/verify?token=${encodeURIComponent(token)}`;
+    try {
+      await sendOrganisationApplicationVerificationEmail({ to: v.officialEmail, organisationName: v.organisationName, link });
+      await db.insert(organisationApplicationEvents).values({ applicationId: id, eventType: 'verification_email_sent', actorType: 'system', details: {} });
+    } catch {
+      await db.insert(organisationApplicationEvents).values({ applicationId: id, eventType: 'verification_email_failed', actorType: 'system', details: {} });
+      return { ok: true, message: `Your application has been received. Reference: ${ref}. We could not send the verification email just now. Please contact BallotBox support and quote this reference; do not submit another application.` };
+    }
+    return { ok: true, message: `Application received. Your reference is ${ref}. Please check the organisation's official email inbox and verify it within 30 minutes. No organisation or administrator account has been created.` };
+  } catch (error) {
+    console.error('[organisation-application] submission failed', error);
+    return { ok: false, error: 'We could not submit the application. Please try again later or contact BallotBox support.' };
+  }
+}
