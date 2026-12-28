@@ -42,7 +42,7 @@ export async function submitOrganisationApplication(_prev: ActionState, fd: Form
     if (!await checkLimitClosed('organisationApplicationIp', ip)) {
       return { ok: false, error: 'We cannot accept another application from this connection right now. Please try again later.' };
     }
-    const raw = Object.fromEntries(Array.from(fd.entries()).filter(([key]) => key !== '$ACTION_ID_0'));
+    const raw = Object.fromEntries(Array.from(fd.entries()).filter(([key]) => !key.startsWith('$ACTION_')));
     const parsed = schema.safeParse(raw);
     if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? 'Check the application details and try again.' };
     const v = parsed.data;
@@ -71,20 +71,22 @@ export async function submitOrganisationApplication(_prev: ActionState, fd: Form
     const ref = reference();
     const token = generateToken();
     const expires = new Date(Date.now() + 30 * 60 * 1000);
-    await db.insert(organisationApplications).values({
-      id, reference: ref, organisationName: v.organisationName, organisationType: v.organisationType,
-      country: v.country, state: v.state, address: v.address, officialEmail: v.officialEmail,
-      officialPhone: v.officialPhone, website: v.website ?? null, applicantName: v.applicantName,
-      applicantTitle: v.applicantTitle, applicantEmail: v.applicantEmail, applicantPhone: v.applicantPhone,
-      designatedAdminName: v.designatedAdminName, designatedAdminEmail: v.designatedAdminEmail,
-      intendedUse: v.intendedUse, authorityConfirmed: true, verificationTokenHash: hashToken(token),
-      verificationExpiresAt: expires, potentialDuplicate: matches.length > 0,
-      duplicateMatchSummary: Array.from(new Set(duplicateFields)),
-    });
-    await db.insert(organisationApplicationEvents).values({
-      applicationId: id, eventType: 'application_submitted', actorType: 'applicant',
-      actorEmail: v.applicantEmail, details: { reference: ref, emailVerificationRequired: true, potentialDuplicate: matches.length > 0 },
-    });
+    await db.batch([
+      db.insert(organisationApplications).values({
+        id, reference: ref, organisationName: v.organisationName, organisationType: v.organisationType,
+        country: v.country, state: v.state, address: v.address, officialEmail: v.officialEmail,
+        officialPhone: v.officialPhone, website: v.website ?? null, applicantName: v.applicantName,
+        applicantTitle: v.applicantTitle, applicantEmail: v.applicantEmail, applicantPhone: v.applicantPhone,
+        designatedAdminName: v.designatedAdminName, designatedAdminEmail: v.designatedAdminEmail,
+        intendedUse: v.intendedUse, authorityConfirmed: true, verificationTokenHash: hashToken(token),
+        verificationExpiresAt: expires, potentialDuplicate: matches.length > 0,
+        duplicateMatchSummary: Array.from(new Set(duplicateFields)),
+      }),
+      db.insert(organisationApplicationEvents).values({
+        applicationId: id, eventType: 'application_submitted', actorType: 'applicant',
+        actorEmail: v.applicantEmail, details: { reference: ref, emailVerificationRequired: true, potentialDuplicate: matches.length > 0 },
+      }),
+    ]);
     const link = `${appUrl()}/apply/verify?token=${encodeURIComponent(token)}`;
     try {
       await sendOrganisationApplicationVerificationEmail({ to: v.officialEmail, organisationName: v.organisationName, link });
