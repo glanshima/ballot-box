@@ -33,6 +33,26 @@ describe('election email delivery through the configured provider', () => {
     }));
   });
 
+  it('preserves organisation branding for a System Admin invitation', async () => {
+    await sendAdminSetupEmail({
+      to: 'system-admin@example.com',
+      name: 'Ada Admin',
+      roleLabel: 'System Admin',
+      link: 'https://example.com/setup/one-time-token',
+      branding: {
+        brandingMode: 'letterhead',
+        brandingOrgName: 'Example Cooperative',
+        brandingLeftLogoUrl: 'https://example.com/cooperative.png',
+      },
+    });
+
+    expect(sendMock).toHaveBeenCalledWith('email', expect.objectContaining({
+      to: 'system-admin@example.com',
+      fromName: 'Example Cooperative via Ballot Box',
+      html: expect.stringContaining('cooperative.png'),
+    }));
+  });
+
   it('sends voter invitations with the one-time voting link', async () => {
     await sendInvitationEmail({
       to: 'voter@example.com',
