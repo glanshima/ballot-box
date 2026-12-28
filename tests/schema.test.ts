@@ -1,6 +1,6 @@
 import { getTableConfig } from 'drizzle-orm/pg-core';
 import { describe, expect, it } from 'vitest';
-import { ballots, messageOutbox, voteClaimOtps, voters } from '@/lib/db/schema';
+import { ballots, billingManualPaymentFinalDecisions, billingManualPaymentRecommendations, messageOutbox, voteClaimOtps, voters } from '@/lib/db/schema';
 
 describe('ballot secrecy (schema)', () => {
   it('ballots has no reference to voters and no voter-like column', () => {
@@ -31,5 +31,34 @@ describe('ballot secrecy (schema)', () => {
     expect(otpCols.filter((c) => /voter|email|phone/i.test(c))).toEqual([]);
     const outboxCols = getTableConfig(messageOutbox).columns.map((c) => c.name);
     expect(outboxCols.filter((c) => /token|code|otp|secret/i.test(c))).toEqual([]);
+  });
+});
+
+describe('manual payment review integrity (schema)', () => {
+  it('allows only one Finance recommendation per payment review round', () => {
+    const cfg = getTableConfig(billingManualPaymentRecommendations);
+    expect(cfg.uniqueConstraints.some((constraint) =>
+      constraint.columns.map((column) => column.name).join(',') === 'payment_id,review_round'
+    )).toBe(true);
+    expect(cfg.checks.some((check) => check.name === 'billing_manual_payment_recommendations_review_round_positive')).toBe(true);
+  });
+
+  it('allows only one Administrator final decision per payment', () => {
+    const cfg = getTableConfig(billingManualPaymentFinalDecisions);
+    expect(cfg.uniqueConstraints.some((constraint) =>
+      constraint.columns.map((column) => column.name).join(',') === 'payment_id'
+    )).toBe(true);
+  });
+
+  it('binds the final decision to the exact Finance recommendation, payment and evidence receipt', () => {
+    const cfg = getTableConfig(billingManualPaymentFinalDecisions);
+    const linked = cfg.foreignKeys.some((fk) => {
+      const reference = fk.reference();
+      return reference.columns.map((column) => column.name).join(',') ===
+        'recommendation_id,payment_id,evidence_receipt_id' &&
+        reference.foreignColumns.map((column) => column.name).join(',') ===
+        'id,payment_id,evidence_receipt_id';
+    });
+    expect(linked).toBe(true);
   });
 });
