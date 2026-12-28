@@ -10,7 +10,7 @@ import { LegacyElectionBulkAssignment } from '@/components/LegacyElectionBulkAss
 import { StatusBadge } from '@/components/StatusBadge';
 import { createElectionAccount, resendAdminInvite, updatePendingAdminEmail } from '@/lib/actions/admins';
 import { assignLegacyElectionsBulk, createDepartment, createOrganisation, renameDepartment, saveDepartmentBranding, saveOrganisationBranding, setDelegatedAccountOrganisationAccess, setOrganisationStatus, setSystemAdminOrganisation, setDepartmentArchived } from '@/lib/actions/organisations';
-import { isSuper, requireAdminPage } from '@/lib/authz';
+import { hasPlatformPermission, isSuper, requireAdminPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
 import { adminOrganisationAssignments, admins, auditLog, departments, elections, organisations } from '@/lib/db/schema';
 
@@ -20,6 +20,33 @@ export default async function OrganisationsPage() {
   const user = await requireAdminPage();
   const superAdmin = isSuper(user);
   const db = getDb();
+  if (user.role === 'platform_staff') {
+    if (!(await hasPlatformPermission(user, 'platform.organisations.view'))) redirect('/admin/access-denied?reason=permission');
+    const directory = await db.select({
+      id: organisations.id, name: organisations.name, slug: organisations.slug,
+      status: organisations.status, createdAt: organisations.createdAt,
+    }).from(organisations).orderBy(asc(organisations.name));
+    return (
+      <div className="space-y-6">
+        <header>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Organisation directory</h1>
+          <p className="mt-1 text-sm text-slate-600">Read-only platform directory. Organisation identity, accounts, branding and lifecycle changes remain Administrator-only.</p>
+        </header>
+        <section className="card space-y-3">
+          {directory.length === 0 ? <p className="hint">No organisations are registered.</p> : (
+            <ul className="divide-y divide-slate-100">
+              {directory.map((organisation) => (
+                <li key={organisation.id} className="flex flex-wrap items-center justify-between gap-2 py-3 first:pt-0 last:pb-0">
+                  <div><p className="font-semibold text-slate-900">{organisation.name}</p><p className="text-xs text-slate-500">{organisation.slug}</p></div>
+                  <StatusBadge value={organisation.status} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+    );
+  }
   const [allOrgs, systemAdmins, assignments, unassignedElections, allDepartments, delegatedAccounts, assignmentEvents] = await Promise.all([
     db.select().from(organisations).orderBy(asc(organisations.name)),
     db.select({ id: admins.id, name: admins.name, status: admins.accountStatus }).from(admins).where(eq(admins.role, 'system_admin')).orderBy(asc(admins.name)),
