@@ -281,6 +281,13 @@
       "when": 1798460154566,
       "tag": "0039_manual_payment_review_schema_baseline",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1798480000000,
+      "tag": "0040_organisation_application_foundation",
+      "breakpoints": true
     }
   ]
 }
