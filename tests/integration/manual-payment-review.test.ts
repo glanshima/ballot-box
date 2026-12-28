@@ -174,6 +174,66 @@ d('manual payment staged review (integration)', () => {
     expect(await db.select().from(s.electionEntitlements).where(eq(s.electionEntitlements.orderId, fixture.order.id))).toHaveLength(0);
   });
 
+  it('requires replacement evidence after a request for more information and reviews the new evidence in a new round', async () => {
+    const submitter = await makeAdmin('system_admin', 'Evidence Submitter');
+    const finance = await makeAdmin('platform_staff', 'Evidence Finance');
+    await financeRoleFor(finance.id);
+    const fixture = await makeManualPayment(submitter.id);
+
+    asUser(finance);
+    const requestFd = new FormData();
+    requestFd.set('orderId', fixture.order.id);
+    requestFd.set('recommendation', 'more_information');
+    requestFd.set('reason', 'Please provide a clearer receipt and confirm the transfer reference.');
+    expect(await billing.recommendManualPayment(null, requestFd)).toMatchObject({ ok: true });
+
+    const firstRound = await db.select().from(s.billingManualPaymentRecommendations)
+      .where(eq(s.billingManualPaymentRecommendations.paymentId, fixture.payment.id));
+    expect(firstRound).toHaveLength(1);
+    expect(firstRound[0]?.reviewRound).toBe(1);
+    expect(firstRound[0]?.recommendation).toBe('more_information');
+
+    asUser(submitter);
+    const replacementReference = `IT-REPLACEMENT-${crypto.randomUUID()}`;
+    const [replacementReceipt] = await db.insert(s.billingReceipts).values({
+      organisationId: fixture.organisation.id,
+      uploadedByAdminId: submitter.id,
+      contentType: 'image/png',
+      contentBase64: 'cmVwbGFjZW1lbnQtZXZpZGVuY2U=',
+      extractionStatus: 'manual',
+    }).returning();
+    const resubmitFd = new FormData();
+    resubmitFd.set('organisationId', fixture.organisation.id);
+    resubmitFd.set('orderId', fixture.order.id);
+    resubmitFd.set('receiptId', replacementReceipt!.id);
+    resubmitFd.set('reference', replacementReference);
+    resubmitFd.set('amount', '20,000.00');
+    expect(await billing.resubmitManualPaymentEvidence(null, resubmitFd)).toMatchObject({ ok: true });
+
+    const [updatedPayment] = await db.select().from(s.paymentTransactions)
+      .where(eq(s.paymentTransactions.id, fixture.payment.id));
+    expect(updatedPayment?.providerReference).toBe(replacementReference);
+    expect(updatedPayment?.amountMinor).toBe(2_000_000);
+    const [linkedReceipt] = await db.select().from(s.billingReceipts)
+      .where(eq(s.billingReceipts.id, replacementReceipt!.id));
+    expect(linkedReceipt?.orderId).toBe(fixture.order.id);
+
+    asUser(finance);
+    const secondRoundFd = new FormData();
+    secondRoundFd.set('orderId', fixture.order.id);
+    secondRoundFd.set('recommendation', 'verified');
+    secondRoundFd.set('verifiedAmount', '20,000.00');
+    secondRoundFd.set('reason', 'Replacement receipt and bank credit independently confirmed.');
+    expect(await billing.recommendManualPayment(null, secondRoundFd)).toMatchObject({ ok: true });
+
+    const rounds = await db.select().from(s.billingManualPaymentRecommendations)
+      .where(eq(s.billingManualPaymentRecommendations.paymentId, fixture.payment.id));
+    expect(rounds).toHaveLength(2);
+    expect(rounds.map((round) => round.reviewRound)).toEqual([1, 2]);
+    expect(rounds[1]?.recommendation).toBe('verified');
+    expect(rounds[1]?.evidenceReceiptId).toBe(replacementReceipt!.id);
+  });
+
   it('rejects mismatched independently verified amounts without issuing an entitlement', async () => {
     const submitter = await makeAdmin('system_admin', 'Mismatch Submitter');
     const finance = await makeAdmin('platform_staff', 'Mismatch Finance');
