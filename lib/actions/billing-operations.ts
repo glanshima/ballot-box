@@ -16,7 +16,7 @@ import { parseReceiptAmountToMinorUnits } from '@/lib/payments/pricing';
 function amountToMinorUnits(value: string, currency: string): number {
   const amount = parseReceiptAmountToMinorUnits(value, currency);
   if (amount == null) {
-    if ((/^(?:₦|NGN|N)\\s*/i.test(value.trim()) || /\\s*NGN$/i.test(value.trim())) && currency.toUpperCase() !== 'NGN') {
+    if ((/^(?:₦|NGN|N)\s*/i.test(value.trim()) || /\s*NGN$/i.test(value.trim())) && currency.toUpperCase() !== 'NGN') {
       throw new AppError('A Naira currency marker can only be used with an NGN billing plan.');
     }
     throw new AppError('Enter a valid receipt amount using the selected currency, for example 20,000.00.');
