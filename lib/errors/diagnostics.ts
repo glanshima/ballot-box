@@ -23,7 +23,7 @@ export function logUnexpectedError(scope: string, error: unknown): string {
 function safeStackFrames(error: unknown): string | undefined {
   if (!(error instanceof Error) || typeof error.stack !== 'string') return undefined;
   const frames = error.stack.split('\n').slice(1)
-    .filter((line) => /^\s+at\s+[A-Za-z0-9_$.[\]<>:/\\ -]+(?:\s+\([^\r\n]*\))?$/.test(line));
+    .filter((line) => /^\s+at\s+[^\r\n]+$/.test(line));
   return frames.length ? frames.slice(0, 12).join('\n') : undefined;
 }
 
