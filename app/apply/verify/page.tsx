@@ -6,7 +6,7 @@ import { organisationApplications, organisationApplicationEvents } from '@/lib/d
 import { generateToken, hashToken, TOKEN_REGEX } from '@/lib/tokens';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: 'Verify organisation email' };
+export const metadata = { title: 'Verify organisation email', robots: { index: false, follow: false }, referrer: 'no-referrer' };
 
 export default async function VerifyOrganisationApplication({ searchParams }: { searchParams: Promise<{ token?: string }> }) {
   const { token } = await searchParams;
