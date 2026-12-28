@@ -60,6 +60,52 @@ export default async function PlatformStaffPage() {
         <p className="hint">Staff receive a one-time setup link. They cannot create or promote another Administrator.</p>
       </section>
 
+      <section className="card space-y-4">
+        <div>
+          <h2 className="font-bold text-slate-900">Custom platform roles</h2>
+          <p className="hint">Create roles for specific duties. Staff permissions cannot include Administrator-only powers such as final payment decisions, billing configuration, entitlement grants or staff administration.</p>
+        </div>
+        <ActionForm action={createPlatformRole} className="grid gap-3 sm:grid-cols-2" submitLabel="Create custom role" resetOnSuccess>
+          <label className="label">Role name<input className="input" name="name" required minLength={2} maxLength={60} placeholder="e.g. Payment Support" /></label>
+          <label className="label">Role key (optional)<input className="input" name="roleKey" maxLength={49} pattern="[a-z][a-z0-9_]{1,48}" placeholder="payment_support (generated if blank)" /></label>
+          <fieldset className="space-y-2 sm:col-span-2">
+            <legend className="label">Permissions</legend>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {PLATFORM_STAFF_PERMISSIONS.map((permission) => (
+                <label key={permission} className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm">
+                  <input type="checkbox" name="permissions" value={permission} className="h-4 w-4 accent-blue-700" />
+                  <span>{permission}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        </ActionForm>
+        <div className="space-y-3">
+          {roles.map((role) => (
+            <div key={role.id} className="rounded-lg border border-slate-200 p-3">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <div><p className="font-semibold">{role.name} <span className="text-xs text-slate-500">({role.roleKey})</span></p><p className="hint">{role.isSystem ? 'Built-in role — protected' : role.isActive ? 'Custom role' : 'Inactive custom role'}</p></div>
+                {role.isSystem && <span className="text-xs text-slate-500">System role</span>}
+              </div>
+              {role.isSystem ? <p className="hint">Built-in role permissions are maintained by platform migrations and cannot be edited here.</p> : !role.isActive ? <p className="hint">This role is inactive and cannot be assigned.</p> : (
+                <ActionForm action={updatePlatformRole.bind(null, role.id)} className="space-y-3" submitLabel="Save role permissions" submitClass="btn btn-secondary btn-sm" confirm="Apply these permission changes? Sessions for staff assigned to this role will be invalidated.">
+                  <label className="label">Display name<input className="input" name="name" defaultValue={role.name} required minLength={2} maxLength={60} /></label>
+                  <fieldset className="grid gap-2 sm:grid-cols-2">
+                    <legend className="label">Allowed permissions</legend>
+                    {PLATFORM_STAFF_PERMISSIONS.map((permission) => (
+                      <label key={permission} className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm">
+                        <input type="checkbox" name="permissions" value={permission} defaultChecked={rolePermissions.get(role.id)?.includes(permission) ?? false} className="h-4 w-4 accent-blue-700" />
+                        <span>{permission}</span>
+                      </label>
+                    ))}
+                  </fieldset>
+                </ActionForm>
+              )}
+            </div>
+          ))}
+        </div>
+      </section>
+
       <section className="card space-y-3">
         <div className="flex items-center gap-2"><h2 className="font-bold text-slate-900">Platform staff accounts ({staff.length})</h2><HelpTip label="Platform staff account management">Role changes take effect immediately and invalidate the staff member’s existing sessions. At least one role must remain assigned. Suspended accounts cannot sign in; deactivated accounts cannot be reactivated here.</HelpTip></div>
         {staff.length === 0 ? <p className="hint">No platform staff accounts have been created.</p> : (
@@ -82,7 +128,7 @@ export default async function PlatformStaffPage() {
                         <legend className="label inline-flex items-center gap-1">Manage role assignments <HelpTip label="Add or remove roles">Tick a role to add it and untick it to remove it. Save to apply the changes. Removed permissions take effect immediately and the staff member must sign in again.</HelpTip></legend>
                         <p className="hint">Tick a role to assign it. Untick a role to remove it. At least one role must remain assigned.</p>
                         <div className="grid gap-2 sm:grid-cols-2">
-                          {roles.map((role) => (
+                          {activeRoles.map((role) => (
                             <label key={role.id} className="flex cursor-pointer items-center gap-3 rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700">
                               <input className="h-4 w-4 accent-blue-700" type="checkbox" name="roleKeys" value={role.roleKey} defaultChecked={currentRoles.some((current) => current.roleKey === role.roleKey)} />
                               <span>Admin - {role.name}</span>
