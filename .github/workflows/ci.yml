@@ -238,6 +238,21 @@ jobs:
       - name: Verify Drizzle migration snapshot consistency with Next.js 16 candidate
         run: npx drizzle-kit check
 
+      - name: Reconcile Drizzle snapshot after SQL-level integrity migrations
+        shell: bash
+        run: |
+          # Migrations 0037/0038 add PostgreSQL constraints and FK behavior
+          # that are now represented in schema.ts. Generate a current snapshot,
+          # but keep the migration itself a no-op because 0037/0038 already
+          # apply those database constraints.
+          npx drizzle-kit generate --name=manual_payment_review_schema_baseline
+          snapshot_sql="$(find drizzle -maxdepth 1 -type f -name '0039_*.sql' -print -quit)"
+          test -n "$snapshot_sql" || { echo "::error::Expected 0039 snapshot baseline migration."; exit 1; }
+          cat > "$snapshot_sql" <<'SQL'
+          -- Snapshot baseline only. The represented constraints were applied by migrations 0037 and 0038.
+          SQL
+          npx drizzle-kit check
+
       - name: Verify Next.js 16 and Vitest 5 candidate with TypeScript, lint, unit tests, and production build
         run: |
           npm run typecheck
@@ -303,6 +318,9 @@ jobs:
             vitest-config-before-next.ts
             docs/next16-migration-notes.md
             app/api/cron/close-elections/route.ts
+            drizzle/0039_*.sql
+            drizzle/meta/0039_snapshot.json
+            drizzle/meta/_journal.json
             npm-audit-production-after-next.json
           if-no-files-found: error
           retention-days: 3
@@ -336,6 +354,9 @@ jobs:
           cp .dependency-candidate/package.json package.json
           cp .dependency-candidate/package-lock.json package-lock.json
           cp .dependency-candidate/vitest.config.ts vitest.config.ts
+          cp .dependency-candidate/drizzle/0039_*.sql drizzle/
+          cp .dependency-candidate/drizzle/meta/0039_snapshot.json drizzle/meta/
+          cp .dependency-candidate/drizzle/meta/_journal.json drizzle/meta/
           npm ci
           npx drizzle-kit check
           npm run typecheck
@@ -354,7 +375,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add package.json package-lock.json vitest.config.ts
+          git add package.json package-lock.json vitest.config.ts drizzle/0039_*.sql drizzle/meta/0039_snapshot.json drizzle/meta/_journal.json
           git diff --cached --check
           if git diff --cached --quiet; then
             echo "No dependency changes to commit."
