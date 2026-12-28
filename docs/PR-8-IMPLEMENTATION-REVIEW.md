@@ -3,7 +3,7 @@
 **Pull request:** [#8 — Integrate platform administration, billing and payment safeguards](https://github.com/glanshima/ballot-box/pull/8)  
 **Working branch:** `fix/manual-payment-review-integrity`  
 **Base:** `development` (`4cd352508a78b09731089faf33d45506191f45d1`)  
-**Reviewed head:** `fc56c5fede9ec20e9094578383ada795d756bafa` (documentation-only follow-up after application head `b39bad21de5c7a74a95044feb1c50c97e3e3fb7a))  
+**Reviewed head:** `dfbd273ffddb1a3c21a671eb96c09ad5f895ae3b` (latest head at this review pass; commits after application head `b39bad21de5c7a74a95044feb1c50c97e3e3fb7a` are documentation-only)  
 **Review status:** Draft; not approved for merge or deployment.
 
 ## Scope reviewed
@@ -72,7 +72,7 @@ A read-only check of the existing DEVELOPMENT recommendation confirmed that its 
 
 **Pull-request workflow #432** ([run](https://github.com/glanshima/ballot-box/actions/runs/52379778160), run ID `52379778160`) also passed its dependency audit and typecheck/lint/unit/build job. Its Neon integration job was skipped by design because repository secrets are not exposed to pull-request-triggered code. The successful push workflow #431 provides the full integration result.
 
-The dependency candidate is generated and tested in the temporary CI runner and uploaded as an artifact; this workflow does not automatically commit or push dependency changes to the feature branch.
+**Dependency-scope clarification:** the PR itself already changes the committed dependency manifest and lockfile relative to `development`: Next.js `15.5.29` → `16.5.3`, Vitest `^2.1.8` → `5.1.2`, Vite `6.4.6`, Drizzle ORM `0.38.4` → `0.45.4`, Drizzle Kit `0.30.6` → `0.31.11`, ESLint Next config/plugin `15.5.29` → `16.5.3`, removes the direct `resend` dependency, pins `@vercel/blob` to `3.0.1`, and adds the Drizzle loader override. These are committed PR changes, not merely a temporary candidate. The ordinary CI typecheck/lint/unit/build job runs `npm ci` against the branch's committed lockfile and passed. The separate integration job then creates a temporary runner candidate from that checkout, applies its additional remediation steps, and validates it against the disposable Neon database; its artifact is temporary and does not itself commit changes. The earlier wording could be read as implying that the dependency upgrades were absent from the PR, which is incorrect.
 
 ## Follow-up findings outside the PR #8 change set
 
