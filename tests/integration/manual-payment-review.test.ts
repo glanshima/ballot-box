@@ -2,7 +2,7 @@
  * Database-backed regression tests for staged manual payment review and
  * custom platform role boundaries. Runs only against TEST_DATABASE_URL.
  */
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/auth', () => ({ auth: vi.fn() }));
@@ -96,12 +96,12 @@ d('manual payment staged review (integration)', () => {
     const fixture = await makeManualPayment(submitter.id);
 
     asUser(finance);
-    const recommendation = await billing.recommendManualPayment(null, new FormData(Object.entries({
-      orderId: fixture.order.id,
-      recommendation: 'verified',
-      verifiedAmount: '20,000.00',
-      reason: 'Bank credit independently confirmed.',
-    }) as [string, string][]));
+    const recommendationFd = new FormData();
+    recommendationFd.set('orderId', fixture.order.id);
+    recommendationFd.set('recommendation', 'verified');
+    recommendationFd.set('verifiedAmount', '20,000.00');
+    recommendationFd.set('reason', 'Bank credit independently confirmed.');
+    const recommendation = await billing.recommendManualPayment(null, recommendationFd);
     expect(recommendation).toMatchObject({ ok: true });
 
     const beforeDecision = await db.select().from(s.electionEntitlements).where(eq(s.electionEntitlements.orderId, fixture.order.id));
@@ -204,8 +204,8 @@ d('manual payment staged review (integration)', () => {
     asUser(administrator);
     const createFd = new FormData();
     createFd.set('name', 'Payment Support');
-    createFd.set('permissions', 'platform.billing.view');
-    createFd.set('permissions', 'platform.support.manage');
+    createFd.append('permissions', 'platform.billing.view');
+    createFd.append('permissions', 'platform.support.manage');
     const created = await adminActions.createPlatformRole(null, createFd);
     expect(created).toMatchObject({ ok: true });
 
