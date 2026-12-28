@@ -3,9 +3,9 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { headers } from 'next/headers';
 import { redirect, unstable_rethrow } from 'next/navigation';
-import { and, eq, gt, ilike, isNull, or } from 'drizzle-orm';
+import { and, eq, gt, ilike, isNull, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { getDb } from '@/lib/db/client';
+import { getDb, rowsOf } from '@/lib/db/client';
 import { organisationApplications, organisationApplicationEvents, organisations } from '@/lib/db/schema';
 import { generateToken, hashToken } from '@/lib/tokens';
 import { checkLimitClosed, getClientIp } from '@/lib/ratelimit';
@@ -129,19 +129,32 @@ export async function confirmOrganisationApplicationEmail(_prev: ActionState, fd
     }
     const now = new Date();
     const accessToken = generateToken();
-    const [application] = await getDb().update(organisationApplications).set({
-      emailVerifiedAt: now, verificationTokenHash: null, verificationExpiresAt: null,
-      applicantAccessTokenHash: hashToken(accessToken),
-      applicantAccessExpiresAt: new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000),
-    }).where(and(
-      eq(organisationApplications.verificationTokenHash, hashToken(token)),
-      gt(organisationApplications.verificationExpiresAt, now),
-      isNull(organisationApplications.emailVerifiedAt),
-    )).returning({ id: organisationApplications.id });
+    const db = getDb();
+    // Keep token consumption and its audit event in one PostgreSQL statement.
+    // If the event insert fails, the verification update is rolled back as well.
+    const result = await db.execute(sql`
+      WITH verified AS (
+        UPDATE organisation_applications
+        SET email_verified_at = ${now},
+            verification_token_hash = NULL,
+            verification_expires_at = NULL,
+            applicant_access_token_hash = ${hashToken(accessToken)},
+            applicant_access_expires_at = ${new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000)}
+        WHERE verification_token_hash = ${hashToken(token)}
+          AND verification_expires_at > ${now}
+          AND email_verified_at IS NULL
+        RETURNING id
+      ),
+      recorded AS (
+        INSERT INTO organisation_application_events (application_id, event_type, actor_type, details)
+        SELECT id, 'official_email_verified', 'applicant', '{}'::jsonb
+        FROM verified
+        RETURNING application_id
+      )
+      SELECT application_id FROM recorded
+    `);
+    const [application] = rowsOf<{ application_id: string }>(result);
     if (!application) return { ok: false, error: 'This verification link has expired or has already been used. If you have already verified, check your application status link.' };
-    await getDb().insert(organisationApplicationEvents).values({
-      applicationId: application.id, eventType: 'official_email_verified', actorType: 'applicant', details: {},
-    });
     redirect(`/apply/status?access=${encodeURIComponent(accessToken)}`);
   } catch (error) {
     // Preserve Next.js redirect and other framework control-flow exceptions.
