@@ -847,7 +847,7 @@ export const electionPersonnelEvents = pgTable('election_personnel_events', {
   subjectEmail: text('subject_email').notNull(),
   subjectName: text('subject_name'),
   assignedRole: text('assigned_role'),
-  actorAdminId: uuid('actor_admin_id').references(() => admins.id, { onDelete: 'set null' }),
+  actorAdminId: uuid('actor_admin_id').references(() => admins.id, { onDelete: 'restrict' }),
   actorEmail: text('actor_email').notNull(),
   eventType: text('event_type').notNull(),
   details: jsonb('details').notNull().default({}),
