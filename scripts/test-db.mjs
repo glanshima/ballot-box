@@ -127,7 +127,24 @@ if (!endpoints.some((endpoint) => endpoint.type === 'read_write')) {
 }
 
 const databasesPath = `/projects/${project.id}/branches/${testBranch.id}/databases`;
-let databases = (await api(apiKey, 'GET', databasesPath)).databases ?? [];
+// Neon may report the new branch as created before its database endpoint is
+// visible through the databases API. Poll transient 404/423 responses rather
+// than treating control-plane propagation as a permanent provisioning failure.
+async function getBranchDatabases() {
+  for (let attempt = 1; attempt <= 12; attempt += 1) {
+    try {
+      return (await api(apiKey, 'GET', databasesPath)).databases ?? [];
+    } catch (error) {
+      const message = String(error);
+      const transient = message.includes('-> 404:') || message.includes('-> 423:');
+      if (!transient || attempt === 12) throw error;
+      console.log(`Waiting for Neon branch database API visibility (attempt ${attempt}/12).`);
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+    }
+  }
+  throw new Error(`Neon database API did not become available for branch ${testBranch.id}.`);
+}
+let databases = await getBranchDatabases();
 if (!databases.some((d) => d.name === DATABASE_NAME)) {
   let databaseReady = false;
   for (let attempt = 1; attempt <= 12; attempt += 1) {
@@ -140,7 +157,7 @@ if (!databases.some((d) => d.name === DATABASE_NAME)) {
     } catch (error) {
       if (!String(error).includes('-> 423:') || attempt === 12) throw error;
       await new Promise((resolve) => setTimeout(resolve, 5000));
-      databases = (await api(apiKey, 'GET', databasesPath)).databases ?? [];
+      databases = await getBranchDatabases();
       if (databases.some((d) => d.name === DATABASE_NAME)) {
         databaseReady = true;
         break;
