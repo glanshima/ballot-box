@@ -7,7 +7,7 @@
 
 ## Scope reviewed
 
-The pull request currently changes 98 files. The review covered the changed-file inventory and patches, the platform authorisation and admin-action paths, staged payment actions, billing and receipt UI, email and password-reset changes, CI/test-database workflow, and migrations 0031–0039 with their Drizzle journal/snapshot state.
+The pull request currently changes 99 files. The review covered the changed-file inventory and patches, the platform authorisation and admin-action paths, staged payment actions, billing and receipt UI, email and password-reset changes, CI/test-database workflow, and migrations 0031–0039 with their Drizzle journal/snapshot state.
 
 ## Payment workflow implementation and regression coverage
 
@@ -35,6 +35,7 @@ Added custom platform-role creation and editing to the Administrator-only Platfo
 - Built-in roles cannot be edited through the custom-role action.
 - Permission updates are atomic, audited and invalidate sessions for assigned staff.
 - Organisation System Admin and election-scoped roles remain separate from platform staff roles.
+- Platform Elections permission now exposes a read-only monitoring dashboard, with election detail/action links withheld from platform staff; Operations organisation visibility is a read-only directory. These permissions are checked server-side as well as in navigation.
 
 ## Migration review
 
@@ -59,7 +60,7 @@ A read-only check of the existing DEVELOPMENT recommendation confirmed that its 
 ## Outstanding release gates
 
 - The latest commit at the time of this note is `8c9b7f32cc1003cd99bfb1b6e961371578d709cf`. Its push and pull-request CI runs must finish successfully before this review can be closed.
-- GitHub comparison currently reports the head branch as 349 commits ahead of `development`, although the tree diff is 97 files. Confirm the complete commit history is intentional and that no unrelated work is being carried into `development`. This is a merge blocker until explained.
+- GitHub comparison currently reports the head branch as 357 commits ahead of `development`, although the tree diff is 97 files. Confirm the complete commit history is intentional and that no unrelated work is being carried into `development`. This is a merge blocker until explained.
 - Review the final CI result for the new database-backed tests, especially the concurrent decision test and custom-role SQL CTEs.
 - Keep PR #8 in draft. Do not merge, deploy, apply production migrations or enable Vercel automatic deployments as part of this work.
 
