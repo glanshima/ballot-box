@@ -1135,3 +1135,63 @@ export const billingManualPaymentFinalDecisions = pgTable('billing_manual_paymen
     ],
   }).onDelete('restrict'),
 ]);
+
+
+/** Public organisation applications. Submission never provisions an organisation or admin account. */
+export const ORGANISATION_APPLICATION_STATUSES = ['pending_review', 'clarification_requested', 'approved', 'rejected'] as const;
+export const organisationApplications = pgTable('organisation_applications', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  reference: text('reference').notNull().unique(),
+  organisationName: text('organisation_name').notNull(),
+  organisationType: text('organisation_type').notNull(),
+  country: text('country').notNull(),
+  state: text('state').notNull(),
+  address: text('address').notNull(),
+  officialEmail: text('official_email').notNull(),
+  officialPhone: text('official_phone').notNull(),
+  website: text('website'),
+  applicantName: text('applicant_name').notNull(),
+  applicantTitle: text('applicant_title').notNull(),
+  applicantEmail: text('applicant_email').notNull(),
+  applicantPhone: text('applicant_phone').notNull(),
+  designatedAdminName: text('designated_admin_name').notNull(),
+  designatedAdminEmail: text('designated_admin_email').notNull(),
+  intendedUse: text('intended_use').notNull(),
+  authorityConfirmed: boolean('authority_confirmed').notNull(),
+  status: text('status', { enum: ORGANISATION_APPLICATION_STATUSES }).notNull().default('pending_review'),
+  emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
+  verificationTokenHash: text('verification_token_hash').unique(),
+  verificationExpiresAt: timestamp('verification_expires_at', { withTimezone: true }),
+  applicantAccessTokenHash: text('applicant_access_token_hash').unique(),
+  applicantAccessExpiresAt: timestamp('applicant_access_expires_at', { withTimezone: true }),
+  applicantAccessRevokedAt: timestamp('applicant_access_revoked_at', { withTimezone: true }),
+  potentialDuplicate: boolean('potential_duplicate').notNull().default(false),
+  duplicateMatchSummary: jsonb('duplicate_match_summary').$type<string[]>().notNull().default([]),
+  reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+  reviewedByAdminId: uuid('reviewed_by_admin_id').references(() => admins.id, { onDelete: 'restrict' }),
+  decisionReason: text('decision_reason'),
+  provisionedOrganisationId: uuid('provisioned_organisation_id').references(() => organisations.id, { onDelete: 'restrict' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index('organisation_applications_status_created_idx').on(t.status, t.createdAt),
+  index('organisation_applications_official_email_idx').on(t.officialEmail),
+  index('organisation_applications_applicant_email_idx').on(t.applicantEmail),
+  index('organisation_applications_org_name_idx').on(t.organisationName),
+  check('organisation_applications_status_check', sql`${t.status} IN ('pending_review','clarification_requested','approved','rejected')`),
+  check('organisation_applications_authority_check', sql`${t.authorityConfirmed} = true`),
+]);
+
+/** Append-only history for organisation applications; database trigger rejects UPDATE and DELETE. */
+export const organisationApplicationEvents = pgTable('organisation_application_events', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  applicationId: uuid('application_id').notNull().references(() => organisationApplications.id, { onDelete: 'restrict' }),
+  eventType: text('event_type').notNull(),
+  actorType: text('actor_type').notNull(),
+  actorEmail: text('actor_email'),
+  details: jsonb('details').$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index('organisation_application_events_application_created_idx').on(t.applicationId, t.createdAt),
+  check('organisation_application_events_actor_type_check', sql`${t.actorType} IN ('applicant','system','administrator')`),
+]);
