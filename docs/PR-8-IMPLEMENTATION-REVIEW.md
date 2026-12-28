@@ -3,8 +3,8 @@
 **Pull request:** [#8 — Integrate platform administration, billing and payment safeguards](https://github.com/glanshima/ballot-box/pull/8)  
 **Working branch:** `fix/manual-payment-review-integrity`  
 **Base:** `development` (`4cd352508a78b09731089faf33d45506191f45d1`)  
-**Reviewed head:** `dfbd273ffddb1a3c21a671eb96c09ad5f895ae3b` (latest head at this review pass; commits after application head `b39bad21de5c7a74a95044feb1c50c97e3e3fb7a` are documentation-only)  
-**Review status:** Draft; not approved for merge or deployment.
+**Reviewed head:** `e0ba96d181f385710aa2c78ebff1880efcab1e4c` (latest head at final review; commits after application head `b39bad21de5c7a74a95044feb1c50c97e3e3fb7a` are documentation-only)  
+**Review status:** Application review complete; no outstanding PR-specific blocker identified in the reviewed scope. Merge remains pending explicit user authorisation. No deployment approval is implied.
 
 ## Scope reviewed
 
@@ -70,7 +70,7 @@ A read-only check of the existing DEVELOPMENT recommendation confirmed that its 
 - Drizzle migration snapshot consistency, TypeScript typecheck, lint, unit tests and production build.
 - Temporary Next.js 16/Vitest 5 dependency candidate verification, migration checks, and database integration tests against the isolated disposable Neon test database.
 
-**Pull-request workflow #432** ([run](https://github.com/glanshima/ballot-box/actions/runs/52379778160), run ID `52379778160`) also passed its dependency audit and typecheck/lint/unit/build job. Its Neon integration job was skipped by design because repository secrets are not exposed to pull-request-triggered code. The successful push workflow #431 provides the full integration result.
+**Pull-request workflow #432** ([run](https://github.com/glanshima/ballot-box/actions/runs/52379778160), run ID `52379778160`) also passed its dependency audit and typecheck/lint/unit/build job. Its Neon integration job was skipped by design because repository secrets are not exposed to pull-request-triggered code. The successful push workflow #431 provides the full integration result. **Latest-head pull-request workflow #442** ([run](https://github.com/glanshima/ballot-box/actions/runs/52382768633), run ID `52382768633`, head `e0ba96d`) passed the dependency audit and typecheck/lint/unit/build jobs; the secret-dependent Neon job was skipped by design. No application code changed after the successful full integration run #431; the commits since then are documentation-only.
 
 **Dependency-scope clarification:** the PR itself already changes the committed dependency manifest and lockfile relative to `development`: Next.js `15.5.29` → `16.5.3`, Vitest `^2.1.8` → `5.1.2`, Vite `6.4.6`, Drizzle ORM `0.38.4` → `0.45.4`, Drizzle Kit `0.30.6` → `0.31.11`, ESLint Next config/plugin `15.5.29` → `16.5.3`, removes the direct `resend` dependency, pins `@vercel/blob` to `3.0.1`, and adds the Drizzle loader override. These are committed PR changes, not merely a temporary candidate. The ordinary CI typecheck/lint/unit/build job runs `npm ci` against the branch's committed lockfile and passed. The separate integration job then creates a temporary runner candidate from that checkout, applies its additional remediation steps, and validates it against the disposable Neon database; its artifact is temporary and does not itself commit changes. The earlier wording could be read as implying that the dependency upgrades were absent from the PR, which is incorrect.
 
@@ -88,10 +88,12 @@ The two entitlement findings are product-rule gaps in the existing baseline, not
 
 At the latest comparison before this documentation-only commit, the feature branch was 370 commits ahead of `development` and 0 commits behind, with a 99-file tree diff. The high commit count reflects the accumulated history on this long-running feature branch; it is not, by itself, evidence of 370 unrelated file changes. The complete 99-file diff remains the unit of review. The two documentation-only review updates add two commits to the feature branch and do not change the application diff.
 
-## Outstanding release gates
+## Final review conclusion and outstanding release gates
 
-- Keep PR #8 in draft. Passing CI is not approval to merge.
-- Complete any remaining product/security review and obtain explicit user authorization before merging.
+The final review found no outstanding PR-specific security, payment-authority, migration-integrity or test failure that requires blocking PR #8. The application changes were validated by the full push workflow #431, and the latest documentation-only head passed workflow #442's non-secret jobs. Recommendation: **PR #8 is ready for the user's merge authorisation**, subject to normal GitHub branch protection and required checks. This is a review recommendation, not a merge action.
+
+- Keep PR #8 in draft until the user explicitly authorises merge. Passing CI is not approval to merge.
+- Obtain explicit user authorisation before merging.
 - Resolve or explicitly schedule the inherited entitlement lifecycle and price-protection gaps before commercial release.
 - Assess and harden the inherited global outbox drain endpoint.
 - Do not deploy to Production, apply production migrations or write production data.
