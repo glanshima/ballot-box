@@ -2,7 +2,8 @@
 
 import { randomInt, randomUUID } from 'node:crypto';
 import { headers } from 'next/headers';
-import { and, eq, ilike, or } from 'drizzle-orm';
+import { redirect } from 'next/navigation';
+import { and, eq, gt, ilike, isNull, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDb } from '@/lib/db/client';
 import { organisationApplications, organisationApplicationEvents, organisations } from '@/lib/db/schema';
@@ -114,5 +115,38 @@ export async function submitOrganisationApplication(_prev: ActionState, fd: Form
   } catch (error) {
     console.error('[organisation-application] submission failed', error);
     return { ok: false, error: 'We could not submit the application. Please try again later or contact BallotBox support.' };
+  }
+}
+
+/** Explicit confirmation prevents email security scanners from consuming verification links on GET. */
+export async function confirmOrganisationApplicationEmail(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  try {
+    const token = String(fd.get('token') ?? '');
+    if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return { ok: false, error: 'This verification link is invalid.' };
+    const ip = getClientIp(await headers());
+    if (!await checkLimitClosed('organisationApplicationVerifyIp', ip)) {
+      return { ok: false, error: 'Too many verification attempts. Please try again later.' };
+    }
+    const now = new Date();
+    const accessToken = generateToken();
+    const [application] = await getDb().update(organisationApplications).set({
+      emailVerifiedAt: now, verificationTokenHash: null, verificationExpiresAt: null,
+      applicantAccessTokenHash: hashToken(accessToken),
+      applicantAccessExpiresAt: new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000),
+    }).where(and(
+      eq(organisationApplications.verificationTokenHash, hashToken(token)),
+      gt(organisationApplications.verificationExpiresAt, now),
+      isNull(organisationApplications.emailVerifiedAt),
+    )).returning({ id: organisationApplications.id });
+    if (!application) return { ok: false, error: 'This verification link has expired or has already been used. If you have already verified, check your application status link.' };
+    await getDb().insert(organisationApplicationEvents).values({
+      applicationId: application.id, eventType: 'official_email_verified', actorType: 'applicant', details: {},
+    });
+    redirect(`/apply/status?access=${encodeURIComponent(accessToken)}`);
+  } catch (error) {
+    // Next.js redirect is a control-flow exception and must not be converted to an error state.
+    if (error && typeof error === 'object' && 'digest' in error && String((error as { digest?: unknown }).digest).startsWith('NEXT_REDIRECT')) throw error;
+    console.error('[organisation-application] email verification failed', error);
+    return { ok: false, error: 'We could not verify this email right now. Please try again later.' };
   }
 }
