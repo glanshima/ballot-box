@@ -3,12 +3,12 @@
 **Pull request:** [#8 — Integrate platform administration, billing and payment safeguards](https://github.com/glanshima/ballot-box/pull/8)  
 **Working branch:** `fix/manual-payment-review-integrity`  
 **Base:** `development` (`4cd352508a78b09731089faf33d45506191f45d1`)  
-**Reviewed head:** `b39bad21de5c7a74a95044feb1c50c97e3e3fb7a`  
+**Reviewed head:** `fc56c5fede9ec20e9094578383ada795d756bafa` (documentation-only follow-up after application head `b39bad21de5c7a74a95044feb1c50c97e3e3fb7a))  
 **Review status:** Draft; not approved for merge or deployment.
 
 ## Scope reviewed
 
-The pull request changes 99 files. The review covered the changed-file inventory and patches, platform authorisation and admin-action paths, staged payment actions, billing and receipt UI, email and password-reset changes, CI/test-database workflow, and migrations 0031–0039 with their Drizzle journal/snapshot state.
+The pull request changes 99 files. The review covered the changed-file inventory and patches, platform authorisation and admin-action paths, staged payment actions, billing and receipt UI, email and password-reset changes, CI/test-database workflow, and migrations 0031–0039 with their Drizzle journal/snapshot state. Follow-up inspection also checked the monitoring API, platform staff role management, receipt access, entitlement lifecycle and related baseline behaviour.
 
 ## Payment workflow implementation and regression coverage
 
@@ -28,7 +28,7 @@ The replacement-evidence test initially exposed a fixture issue: the test submit
 
 The integration suite uses the disposable Neon test database provisioned by CI. It does not use Production.
 
-## Platform role management
+## Platform role management and access review
 
 Added custom platform-role creation and editing to the Administrator-only Platform Staff page.
 
@@ -39,6 +39,7 @@ Added custom platform-role creation and editing to the Administrator-only Platfo
 - Permission updates are atomic, audited and invalidate sessions for assigned staff.
 - Organisation System Admin and election-scoped roles remain separate from platform staff roles.
 - Platform Elections permission exposes a read-only monitoring dashboard, with election detail/action links withheld from platform staff; Operations organisation visibility is a read-only directory. These permissions are checked server-side as well as in navigation.
+- Platform billing read, Finance recommendation and Administrator final-decision actions are separately gated server-side. Finance cannot submit a final decision; custom platform roles cannot be granted the Administrator-only final-decision permission.
 
 ## Migration review
 
@@ -73,14 +74,26 @@ A read-only check of the existing DEVELOPMENT recommendation confirmed that its 
 
 The dependency candidate is generated and tested in the temporary CI runner and uploaded as an artifact; this workflow does not automatically commit or push dependency changes to the feature branch.
 
+## Follow-up findings outside the PR #8 change set
+
+These behaviours are present on the `development` base branch as well as the feature branch. They are recorded separately and must not be misrepresented as regressions introduced by PR #8.
+
+1. **Global outbox drain endpoint:** `app/api/admin/outbox/drain/route.ts` accepts a signed-in admin request with no `electionId`. It then calls `drainOutbox` without an election filter, allowing that request to process the global queue. The Sending panel always supplies an election ID, so the user-facing route should fail closed when the ID is absent and should require an authorised election scope. The daily cron endpoint already provides the separate secret-protected global drain. This is an inherited baseline hardening item, not a PR #8 regression.
+2. **Entitlement consumption timing:** `lib/entitlements.ts` currently consumes a reserved entitlement inside `publishElectionWithEntitlement`, and `lib/actions/elections.ts` calls it at publication. The approved product rule is consumption when voting formally opens, not when the election is merely created/prepared and not at later publication. The current implementation therefore does not match that approved lifecycle rule.
+3. **60-day price-protection window:** the reviewed entitlement and billing paths do not implement the approved 60-day price-protection window beginning at final payment approval. The approved rule is that an unused entitlement loses price protection after 60 days; if the applicable price has increased, the organisation pays the difference before opening voting, while no top-up applies if the price is unchanged or lower. Expiry must not remove the entitlement itself. This requires a separately designed and tested lifecycle change; do not silently fold it into PR #8.
+
+The two entitlement findings are product-rule gaps in the existing baseline, not changes made by PR #8. They should be addressed before the relevant commercial lifecycle is treated as release-ready.
+
 ## Branch comparison
 
-At this review point, the feature branch is 370 commits ahead of `development` and 0 commits behind, with a 99-file tree diff. The high commit count reflects the accumulated history on this long-running feature branch; it is not, by itself, evidence of 370 unrelated file changes. The complete 99-file diff remains the unit of review.
+At the latest comparison before this documentation-only commit, the feature branch was 370 commits ahead of `development` and 0 commits behind, with a 99-file tree diff. The high commit count reflects the accumulated history on this long-running feature branch; it is not, by itself, evidence of 370 unrelated file changes. The complete 99-file diff remains the unit of review. The documentation-only review update adds one commit to the feature branch and does not change the application diff.
 
 ## Outstanding release gates
 
 - Keep PR #8 in draft. Passing CI is not approval to merge.
 - Complete any remaining product/security review and obtain explicit user authorization before merging.
+- Resolve or explicitly schedule the inherited entitlement lifecycle and price-protection gaps before commercial release.
+- Assess and harden the inherited global outbox drain endpoint.
 - Do not deploy to Production, apply production migrations or write production data.
 - Do not introduce sample/demo data into Production.
 - Keep Vercel automatic deployments disabled until explicit final-release authorization.
