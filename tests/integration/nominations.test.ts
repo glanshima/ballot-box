@@ -182,6 +182,10 @@ d('nominations (integration)', () => {
         .where(inArray(x.s.admins.id, createdAdmins));
     }
     if (createdOrganisations.length) {
+      // Remove test-only organisation assignments before deleting their organisations;
+      // the production FK deliberately restricts organisation deletion while assigned.
+      await x.db.delete(x.s.adminOrganisationAssignments)
+        .where(inArray(x.s.adminOrganisationAssignments.organisationId, createdOrganisations));
       await x.db.delete(x.s.electionEntitlements).where(inArray(x.s.electionEntitlements.organisationId, createdOrganisations));
       await x.db.delete(x.s.organisations).where(inArray(x.s.organisations.id, createdOrganisations));
     }
