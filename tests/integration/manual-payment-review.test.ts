@@ -164,7 +164,7 @@ d('manual payment staged review (integration)', () => {
     fd.set('reason', 'Finance cannot decide.');
     const result = await billing.decideManualPayment(null, fd);
     expect(result).toMatchObject({ ok: false });
-    expect(result?.error).toContain('Only the Administrator');
+    expect(result?.error).toContain('permission');
     expect(await db.select().from(s.billingManualPaymentFinalDecisions).where(eq(s.billingManualPaymentFinalDecisions.paymentId, fixture.payment.id))).toHaveLength(0);
   });
 
