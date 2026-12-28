@@ -18,7 +18,7 @@ export async function sendAdminSetupEmail(args: { to: string; name: string; role
   const subject = 'Set up your Ballot Box administrator account';
   // Platform-created administrator accounts use Ballot Box identity. Only
   // organisation-created EM/AEM invitations retain organisation letterhead.
-  const emailBranding = args.roleLabel === 'System Admin' || args.roleLabel.startsWith('BallotBox Platform Staff') || args.roleLabel.startsWith('Admin - ')
+  const emailBranding = args.roleLabel.startsWith('BallotBox Platform Staff') || args.roleLabel.startsWith('Admin - ')
     ? undefined
     : args.branding;
   const text = [
