@@ -176,17 +176,27 @@ export async function updatePlatformStaffRole(adminId: string, _p: ActionState, 
         SELECT id FROM admins WHERE id = ${adminId}::uuid AND role = 'platform_staff'
           AND account_status IN ('active','suspended')
         FOR UPDATE
-      ), cleared AS (
-        DELETE FROM platform_admin_role_assignments WHERE admin_id IN (SELECT id FROM target)
-        RETURNING admin_id
+      ), desired_roles AS MATERIALIZED (
+        SELECT selected.role_id
+        FROM (VALUES ${roleValues}) AS selected(role_id)
       ), assigned AS (
         INSERT INTO platform_admin_role_assignments (admin_id, role_id, assigned_by_admin_id)
-        SELECT target.id, selected.role_id, ${actor.id}::uuid
-        FROM target CROSS JOIN (VALUES ${roleValues}) AS selected(role_id)
+        SELECT target.id, desired_roles.role_id, ${actor.id}::uuid
+        FROM target CROSS JOIN desired_roles
+        ON CONFLICT (admin_id, role_id) DO NOTHING
         RETURNING admin_id
+      ), removed AS (
+        DELETE FROM platform_admin_role_assignments assignment
+        USING target
+        WHERE assignment.admin_id = target.id
+          AND NOT EXISTS (
+            SELECT 1 FROM desired_roles
+            WHERE desired_roles.role_id = assignment.role_id
+          )
+        RETURNING assignment.admin_id
       ), bumped AS (
         UPDATE admins SET session_version = session_version + 1
-        WHERE id IN (SELECT admin_id FROM assigned) RETURNING id
+        WHERE id IN (SELECT id FROM target) RETURNING id
       ) SELECT id FROM bumped
     `));
     if (!updated.length) throw new AppError('Platform staff account not found or invitation has not been redeemed.');
