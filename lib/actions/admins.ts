@@ -16,6 +16,7 @@ import { issuePasswordToken, type PasswordTokenPurpose } from '@/lib/password-to
 import { generateToken } from '@/lib/tokens';
 import { adminCreateSchema, passwordSchema } from '@/lib/validators';
 import { sendAdminSetupEmail } from '@/lib/email';
+import { PLATFORM_STAFF_PERMISSIONS } from '@/lib/permissions';
 
 
 function invitationBranding(org: {
@@ -102,6 +103,88 @@ export async function createAdmin(_p: ActionState, fd: FormData) {
     return { message: emailSent
       ? `System Admin created. The setup link was emailed directly to ${v.email}. You can also copy or share it below. The link expires in 30 minutes.`
       : `System Admin created, but the setup email could not be delivered. Copy or share the one-time link below (valid for 30 minutes).`, link };
+  });
+}
+
+
+function selectedPlatformPermissions(fd: FormData) {
+  const selected = [...new Set(fd.getAll('permissions')
+    .filter((value): value is string => typeof value === 'string')
+    .map((value) => value.trim()).filter(Boolean))];
+  const allowed = new Set<string>(PLATFORM_STAFF_PERMISSIONS);
+  if (!selected.length) throw new AppError('Select at least one platform permission.');
+  if (selected.some((permission) => !allowed.has(permission))) {
+    throw new AppError('One or more selected permissions are not assignable to platform staff.');
+  }
+  return selected;
+}
+
+/** Create a custom least-privilege platform role. Administrator-only powers cannot be delegated. */
+export async function createPlatformRole(_p: ActionState, fd: FormData) {
+  return run(async () => {
+    const actor = await requireSuperAction();
+    const name = (getStr(fd, 'name') ?? '').trim();
+    const suppliedKey = (getStr(fd, 'roleKey') ?? '').trim().toLowerCase();
+    const roleKey = (suppliedKey || name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')).slice(0, 50);
+    if (name.length < 2 || name.length > 60) throw new AppError('Enter a role name between 2 and 60 characters.');
+    if (!/^[a-z][a-z0-9_]{1,48}$/.test(roleKey)) throw new AppError('Role key must start with a letter and contain 2–49 lowercase letters, numbers or underscores.');
+    const permissions = selectedPlatformPermissions(fd);
+    const roleId = crypto.randomUUID();
+    const permissionValues = sql.join(permissions.map((permission) => sql`(${permission})`), sql`, `);
+    const created = rowsOf<{ id: string }>(await getDb().execute(sql`
+      WITH inserted AS (
+        INSERT INTO platform_roles (id, role_key, name, is_system, is_active, created_by_admin_id)
+        VALUES (${roleId}::uuid, ${roleKey}, ${name}, false, true, ${actor.id}::uuid)
+        ON CONFLICT (role_key) DO NOTHING RETURNING id
+      ), granted AS (
+        INSERT INTO platform_role_permissions (role_id, permission)
+        SELECT inserted.id, selected.permission FROM inserted
+        CROSS JOIN (VALUES ${permissionValues}) AS selected(permission)
+        RETURNING role_id
+      ) SELECT id FROM inserted
+    `));
+    if (!created.length) throw new AppError('A platform role with that key already exists.');
+    await logAudit({ actor: actor.email, actorId: actor.id, action: 'platform.role.create', targetType: 'platform_role', targetId: roleId, meta: { roleKey, name, permissions } });
+    revalidatePath('/admin/platform-staff');
+    return `Custom platform role “${name}” created.`;
+  });
+}
+
+/** Update a custom role's name and permissions; built-in roles are immutable. */
+export async function updatePlatformRole(roleId: string, _p: ActionState, fd: FormData) {
+  return run(async () => {
+    const actor = await requireSuperAction();
+    if (!isUuid(roleId)) throw new AppError('Platform role not found.');
+    const name = (getStr(fd, 'name') ?? '').trim();
+    if (name.length < 2 || name.length > 60) throw new AppError('Enter a role name between 2 and 60 characters.');
+    const permissions = selectedPlatformPermissions(fd);
+    const permissionValues = sql.join(permissions.map((permission) => sql`(${permission})`), sql`, `);
+    const updated = rowsOf<{ id: string }>(await getDb().execute(sql`
+      WITH target AS MATERIALIZED (
+        SELECT id FROM platform_roles WHERE id = ${roleId}::uuid AND is_system = false AND is_active = true FOR UPDATE
+      ), inserted AS (
+        INSERT INTO platform_role_permissions (role_id, permission)
+        SELECT target.id, selected.permission FROM target
+        CROSS JOIN (VALUES ${permissionValues}) AS selected(permission)
+        ON CONFLICT (role_id, permission) DO NOTHING RETURNING role_id
+      ), removed AS (
+        DELETE FROM platform_role_permissions existing USING target
+        WHERE existing.role_id = target.id
+          AND NOT EXISTS (SELECT 1 FROM (VALUES ${permissionValues}) AS desired(permission)
+            WHERE desired.permission = existing.permission)
+        RETURNING existing.role_id
+      ), bumped AS (
+        UPDATE admins SET session_version = session_version + 1
+        WHERE id IN (SELECT assignment.admin_id FROM platform_admin_role_assignments assignment
+          JOIN target ON target.id = assignment.role_id) RETURNING id
+      ), renamed AS (
+        UPDATE platform_roles SET name = ${name} WHERE id IN (SELECT id FROM target) RETURNING id
+      ) SELECT id FROM renamed
+    `));
+    if (!updated.length) throw new AppError('Custom role not found or inactive. Built-in roles cannot be edited.');
+    await logAudit({ actor: actor.email, actorId: actor.id, action: 'platform.role.update', targetType: 'platform_role', targetId: roleId, meta: { name, permissions } });
+    revalidatePath('/admin/platform-staff');
+    return 'Custom platform role updated. Sessions of assigned staff have been invalidated.';
   });
 }
 
