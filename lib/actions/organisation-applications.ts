@@ -32,7 +32,7 @@ const schema = z.object({
   websiteTrap: z.string().max(0).optional(),
 }).strict();
 
-const normalise = (s: string) => s.trim().toLowerCase().replace(/\\s+/g, ' ');
+const normalise = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
 const reference = () => `BB-ORG-${new Date().getUTCFullYear()}-${randomInt(100000, 1000000)}`;
 
 export async function submitOrganisationApplication(_prev: ActionState, fd: FormData): Promise<ActionState> {
@@ -51,7 +51,7 @@ export async function submitOrganisationApplication(_prev: ActionState, fd: Form
       return { ok: false, error: 'An application was recently submitted using this official email. Please check that inbox or contact BallotBox support.' };
     }
     const db = getDb();
-    const websiteDomain = v.website ? new URL(v.website).hostname.replace(/^www\\./, '').toLowerCase() : null;
+    const websiteDomain = v.website ? new URL(v.website).hostname.replace(/^www\./, '').toLowerCase() : null;
     const possible = await db.select({ id: organisationApplications.id, organisationName: organisationApplications.organisationName, officialEmail: organisationApplications.officialEmail, officialPhone: organisationApplications.officialPhone, website: organisationApplications.website })
       .from(organisationApplications)
       .where(or(
@@ -60,12 +60,12 @@ export async function submitOrganisationApplication(_prev: ActionState, fd: Form
         eq(organisationApplications.officialPhone, v.officialPhone),
         ...(websiteDomain ? [ilike(organisationApplications.website, `%${websiteDomain}%`)] : []),
       )).limit(10);
-    const matches = possible.filter(x => normalise(x.organisationName) === normalise(v.organisationName) || x.officialEmail.toLowerCase() === v.officialEmail || x.officialPhone.replace(/\\D/g, '') === v.officialPhone.replace(/\\D/g, '') || (!!websiteDomain && !!x.website && new URL(x.website).hostname.replace(/^www\\./, '').toLowerCase() === websiteDomain));
+    const matches = possible.filter(x => normalise(x.organisationName) === normalise(v.organisationName) || x.officialEmail.toLowerCase() === v.officialEmail || x.officialPhone.replace(/\D/g, '') === v.officialPhone.replace(/\D/g, '') || (!!websiteDomain && !!x.website && new URL(x.website).hostname.replace(/^www\./, '').toLowerCase() === websiteDomain));
     const duplicateFields = matches.flatMap(x => [
       normalise(x.organisationName) === normalise(v.organisationName) ? 'organisation name' : null,
       x.officialEmail.toLowerCase() === v.officialEmail ? 'official email' : null,
-      x.officialPhone.replace(/\\D/g, '') === v.officialPhone.replace(/\\D/g, '') ? 'contact phone' : null,
-      (!!websiteDomain && !!x.website && new URL(x.website).hostname.replace(/^www\\./, '').toLowerCase() === websiteDomain) ? 'website domain' : null,
+      x.officialPhone.replace(/\D/g, '') === v.officialPhone.replace(/\D/g, '') ? 'contact phone' : null,
+      (!!websiteDomain && !!x.website && new URL(x.website).hostname.replace(/^www\./, '').toLowerCase() === websiteDomain) ? 'website domain' : null,
     ].filter((x): x is string => !!x));
     const id = randomUUID();
     const ref = reference();
