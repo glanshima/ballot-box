@@ -135,6 +135,45 @@ d('manual payment staged review (integration)', () => {
     expect(entitlements[0]?.status).toBe('available');
   });
 
+  it('does not allow the Administrator to decide before Finance has recommended', async () => {
+    const submitter = await makeAdmin('system_admin', 'No Recommendation Submitter');
+    const administrator = await makeAdmin('super_admin', 'No Recommendation Administrator');
+    const fixture = await makeManualPayment(submitter.id);
+    asUser(administrator);
+    const fd = new FormData();
+    fd.set('orderId', fixture.order.id);
+    fd.set('decision', 'approve');
+    fd.set('verifiedAmount', '20,000.00');
+    fd.set('reason', 'No Finance recommendation exists.');
+    expect(await billing.decideManualPayment(null, fd)).toMatchObject({ ok: false, code: 'BILL_FINANCE_RECOMMENDATION_REQUIRED' });
+    expect(await db.select().from(s.electionEntitlements).where(eq(s.electionEntitlements.orderId, fixture.order.id))).toHaveLength(0);
+  });
+
+  it('records Administrator rejection after Finance recommendation without issuing an entitlement', async () => {
+    const submitter = await makeAdmin('system_admin', 'Reject Submitter');
+    const finance = await makeAdmin('platform_staff', 'Reject Finance');
+    const administrator = await makeAdmin('super_admin', 'Reject Administrator');
+    await financeRoleFor(finance.id);
+    const fixture = await makeManualPayment(submitter.id);
+    asUser(finance);
+    const recommendationFd = new FormData();
+    recommendationFd.set('orderId', fixture.order.id);
+    recommendationFd.set('recommendation', 'rejected');
+    recommendationFd.set('reason', 'Receiving bank could not confirm credit.');
+    expect(await billing.recommendManualPayment(null, recommendationFd)).toMatchObject({ ok: true });
+    asUser(administrator);
+    const decisionFd = new FormData();
+    decisionFd.set('orderId', fixture.order.id);
+    decisionFd.set('decision', 'reject');
+    decisionFd.set('reason', 'Final rejection after Finance review.');
+    expect(await billing.decideManualPayment(null, decisionFd)).toMatchObject({ ok: true });
+    const [order] = await db.select().from(s.electionOrders).where(eq(s.electionOrders.id, fixture.order.id));
+    const [payment] = await db.select().from(s.paymentTransactions).where(eq(s.paymentTransactions.id, fixture.payment.id));
+    expect(order?.status).toBe('failed');
+    expect(payment?.status).toBe('rejected');
+    expect(await db.select().from(s.electionEntitlements).where(eq(s.electionEntitlements.orderId, fixture.order.id))).toHaveLength(0);
+  });
+
   it('rejects mismatched independently verified amounts without issuing an entitlement', async () => {
     const submitter = await makeAdmin('system_admin', 'Mismatch Submitter');
     const finance = await makeAdmin('platform_staff', 'Mismatch Finance');
