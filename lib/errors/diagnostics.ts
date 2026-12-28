@@ -3,7 +3,7 @@ export function logUnexpectedError(scope: string, error: unknown): string {
   const referenceId = globalThis.crypto.randomUUID();
   const errorName = error instanceof Error ? error.name : 'UnknownError';
   // The first stack line repeats the exception message, which may contain user data.
-  const stackFrames = error instanceof Error ? error.stack?.split('\\n').slice(1).join('\\n') : undefined;
+  const stackFrames = error instanceof Error ? error.stack?.split('\n').slice(1).join('\n') : undefined;
   const databaseError = safeDatabaseErrorMetadata(error);
   console.error(JSON.stringify({
     event: 'app.unexpected_error',
@@ -66,7 +66,7 @@ export function logRequestError(
   const referenceId = typeof digest === 'string' && digest.length <= 128
     ? digest
     : globalThis.crypto.randomUUID();
-  const stackFrames = value?.stack?.split('\\n').slice(1).join('\\n');
+  const stackFrames = value?.stack?.split('\n').slice(1).join('\n');
 
   console.error(JSON.stringify({
     event: 'app.request_error',
