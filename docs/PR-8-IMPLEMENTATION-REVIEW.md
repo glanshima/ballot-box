@@ -66,7 +66,7 @@ A read-only check of the existing DEVELOPMENT recommendation confirmed that its 
 
 **Push workflow #431** ([run](https://github.com/glanshima/ballot-box/actions/runs/52379770398), run ID `52379770398`) completed successfully. All three jobs passed:
 
-- Dependency security audit (report only).
+- Dependency security audit (report only): the full dependency tree and production-only dependency tree both reported **0 vulnerabilities** in run #431.
 - Drizzle migration snapshot consistency, TypeScript typecheck, lint, unit tests and production build.
 - Temporary Next.js 16/Vitest 5 dependency candidate verification, migration checks, and database integration tests against the isolated disposable Neon test database.
 
