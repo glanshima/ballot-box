@@ -2,7 +2,7 @@
  * Database-backed regression tests for staged manual payment review and
  * custom platform role boundaries. Runs only against TEST_DATABASE_URL.
  */
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/auth', () => ({ auth: vi.fn() }));
@@ -17,6 +17,7 @@ let authMock: ReturnType<typeof vi.fn>;
 let billing: typeof import('@/lib/actions/billing-operations');
 let adminActions: typeof import('@/lib/actions/admins');
 let authz: typeof import('@/lib/authz');
+const createdAdminIds: string[] = [];
 
 async function makeAdmin(role: 'super_admin' | 'system_admin' | 'platform_staff', label: string) {
   const [row] = await db.insert(s.admins).values({
@@ -27,6 +28,7 @@ async function makeAdmin(role: 'super_admin' | 'system_admin' | 'platform_staff'
     accountStatus: 'active',
     isActive: true,
   }).returning();
+  createdAdminIds.push(row!.id);
   return row!;
 }
 
@@ -86,6 +88,14 @@ d('manual payment staged review (integration)', () => {
     billing = await import('@/lib/actions/billing-operations');
     adminActions = await import('@/lib/actions/admins');
     authz = await import('@/lib/authz');
+  });
+
+  afterAll(async () => {
+    if (createdAdminIds.length) {
+      await db.update(s.admins)
+        .set({ isActive: false, accountStatus: 'deactivated' })
+        .where(inArray(s.admins.id, createdAdminIds));
+    }
   });
 
   it('Finance recommends and only the Administrator final approval issues one entitlement', async () => {
@@ -203,13 +213,15 @@ d('manual payment staged review (integration)', () => {
     const staff = await makeAdmin('platform_staff', 'RBAC Staff');
     asUser(administrator);
     const createFd = new FormData();
+    const roleKey = `payment_support_${crypto.randomUUID().replaceAll('-', '').slice(0, 8)}`;
     createFd.set('name', 'Payment Support');
+    createFd.set('roleKey', roleKey);
     createFd.append('permissions', 'platform.billing.view');
     createFd.append('permissions', 'platform.support.manage');
     const created = await adminActions.createPlatformRole(null, createFd);
     expect(created).toMatchObject({ ok: true });
 
-    const [role] = await db.select().from(s.platformRoles).where(eq(s.platformRoles.roleKey, 'payment_support')).limit(1);
+    const [role] = await db.select().from(s.platformRoles).where(eq(s.platformRoles.roleKey, roleKey)).limit(1);
     expect(role?.isSystem).toBe(false);
     await db.insert(s.platformAdminRoleAssignments).values({ adminId: staff.id, roleId: role!.id });
     const initialSessionVersion = staff.sessionVersion;
