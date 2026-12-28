@@ -74,7 +74,13 @@ export async function submitOrganisationApplication(_prev: ActionState, fd: Form
       normalise(x.organisationName) === normalise(v.organisationName) ? 'organisation name' : null,
       x.officialEmail.toLowerCase() === v.officialEmail ? 'official email' : null,
       x.officialPhone.replace(/\D/g, '') === v.officialPhone.replace(/\D/g, '') ? 'contact phone' : null,
-      (!!websiteDomain && !!x.website && new URL(x.website).hostname.replace(/^www\./, '').toLowerCase() === websiteDomain) ? 'website domain' : null,
+      (!!websiteDomain && websiteHost(x.website) === websiteDomain) ? 'website domain' : null,
+    ].filter((x): x is string => !!x));
+    const existingDuplicateFields = existingOrganisations.flatMap(x => [
+      normalise(x.name) === normalise(v.organisationName) ? 'existing organisation name' : null,
+      !!x.email && x.email.toLowerCase() === v.officialEmail ? 'existing official email' : null,
+      !!x.phone && x.phone.replace(/\D/g, '') === v.officialPhone.replace(/\D/g, '') ? 'existing contact phone' : null,
+      !!websiteDomain && websiteHost(x.website) === websiteDomain ? 'existing website domain' : null,
     ].filter((x): x is string => !!x));
     const id = randomUUID();
     const ref = reference();
