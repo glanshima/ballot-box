@@ -1,6 +1,6 @@
 import { getTableConfig } from 'drizzle-orm/pg-core';
 import { describe, expect, it } from 'vitest';
-import { ballots, billingManualPaymentFinalDecisions, billingManualPaymentRecommendations, messageOutbox, voteClaimOtps, voters } from '@/lib/db/schema';
+import { ballots, billingManualPaymentFinalDecisions, billingManualPaymentRecommendations, messageOutbox, organisationApplications, organisationApplicationEvents, voteClaimOtps, voters } from '@/lib/db/schema';
 
 describe('ballot secrecy (schema)', () => {
   it('ballots has no reference to voters and no voter-like column', () => {
@@ -60,5 +60,28 @@ describe('manual payment review integrity (schema)', () => {
         'id,payment_id,evidence_receipt_id';
     });
     expect(linked).toBe(true);
+  });
+});
+
+describe('organisation application foundation', () => {
+  it('stores application details and verification/access secrets only as hashes', () => {
+    const cfg = getTableConfig(organisationApplications);
+    const columns = cfg.columns.map((column) => column.name);
+    expect(columns).toContain('verification_token_hash');
+    expect(columns).toContain('applicant_access_token_hash');
+    expect(columns).not.toContain('verification_token');
+    expect(columns).not.toContain('applicant_access_token');
+    expect(cfg.uniqueConstraints.some((constraint) => constraint.columns.map((column) => column.name).join(',') === 'reference')).toBe(true);
+    expect(cfg.checks.some((check) => check.name === 'organisation_applications_status_check')).toBe(true);
+  });
+
+  it('keeps application history linked with restrictive deletion and no update/delete API columns', () => {
+    const cfg = getTableConfig(organisationApplicationEvents);
+    expect(cfg.columns.map((column) => column.name)).toEqual([
+      'id', 'application_id', 'event_type', 'actor_type', 'actor_email', 'details', 'created_at',
+    ]);
+    const applicationFk = cfg.foreignKeys.find((fk) => fk.reference().foreignTable === organisationApplications);
+    expect(applicationFk?.onDelete).toBe('restrict');
+    expect(cfg.checks.some((check) => check.name === 'organisation_application_events_actor_type_check')).toBe(true);
   });
 });
