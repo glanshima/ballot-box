@@ -2,7 +2,8 @@ import { asc, eq } from 'drizzle-orm';
 import { ActionForm } from '@/components/ActionForm';
 import { HelpTip } from '@/components/HelpTip';
 import { StatusBadge } from '@/components/StatusBadge';
-import { createPlatformStaff, resendAdminInvite, setPlatformStaffActive, updatePlatformStaffRole } from '@/lib/actions/admins';
+import { createPlatformRole, createPlatformStaff, resendAdminInvite, setPlatformStaffActive, updatePlatformRole, updatePlatformStaffRole } from '@/lib/actions/admins';
+import { PLATFORM_STAFF_PERMISSIONS } from '@/lib/permissions';
 import { requireSuperPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
 import { admins, platformAdminRoleAssignments, platformRoles } from '@/lib/db/schema';
@@ -13,7 +14,7 @@ export default async function PlatformStaffPage() {
   await requireSuperPage();
   const db = getDb();
   const [roles, staff, assignments] = await Promise.all([
-    db.select().from(platformRoles).where(eq(platformRoles.isActive, true)).orderBy(asc(platformRoles.name)),
+    db.select().from(platformRoles).orderBy(asc(platformRoles.name)),
     db.select().from(admins).where(eq(admins.role, 'platform_staff')).orderBy(asc(admins.name)),
     db.select({
       adminId: platformAdminRoleAssignments.adminId,
@@ -22,6 +23,11 @@ export default async function PlatformStaffPage() {
     }).from(platformAdminRoleAssignments)
       .innerJoin(platformRoles, eq(platformRoles.id, platformAdminRoleAssignments.roleId)),
   ]);
+  const { platformRolePermissions } = await import('@/lib/db/schema');
+  const permissionRows = await db.select({ roleId: platformRolePermissions.roleId, permission: platformRolePermissions.permission }).from(platformRolePermissions);
+  const rolePermissions = new Map<string, string[]>();
+  for (const row of permissionRows) rolePermissions.set(row.roleId, [...(rolePermissions.get(row.roleId) ?? []), row.permission]);
+  const activeRoles = roles.filter((role) => role.isActive);
   const assigned = new Map<string, { roleKey: string; roleName: string }[]>();
   for (const row of assignments) assigned.set(row.adminId, [...(assigned.get(row.adminId) ?? []), { roleKey: row.roleKey, roleName: row.roleName }]);
 
@@ -42,7 +48,7 @@ export default async function PlatformStaffPage() {
             <legend className="label inline-flex items-center gap-1">Assign platform roles <HelpTip label="Platform role assignment">A staff member may hold multiple roles. Select only the roles needed for their duties; permissions from assigned roles are combined. The Administrator remains the final authority and cannot be replaced by a platform staff role.</HelpTip></legend>
             <p className="hint">Select one or more roles. Staff can hold more than one role.</p>
             <div className="grid gap-2 sm:grid-cols-2">
-              {roles.map((role) => (
+              {activeRoles.map((role) => (
                 <label key={role.id} className="flex cursor-pointer items-center gap-3 rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700">
                   <input className="h-4 w-4 accent-blue-700" type="checkbox" name="roleKeys" value={role.roleKey} />
                   <span>Admin - {role.name}</span>
