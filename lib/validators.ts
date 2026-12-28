@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { DEFAULT_ELECTION_TIMEZONE, isValidTimeZone } from './timezone';
 
 const isoDate = z
-  .string({ required_error: 'Date is required.' })
+  .string({ error: (issue) => issue.input === undefined ? 'Date is required.' : undefined })
   .datetime({ offset: true, message: 'Invalid date.' })
   .transform((s) => new Date(s));
 

@@ -98,3 +98,17 @@ export function isAemDelegablePermission(value: string): value is (typeof AEM_DE
 export function isElectionPermission(value: string): value is ElectionPermission {
   return (ELECTION_PERMISSIONS as readonly string[]).includes(value);
 }
+
+/**
+ * Permissions assignable to ordinary platform staff roles.
+ * Administrator-only powers are deliberately excluded.
+ */
+export const PLATFORM_STAFF_PERMISSIONS = [
+  'platform.billing.view',
+  'platform.billing.finance_review',
+  'platform.organisations.view',
+  'platform.elections.view',
+  'platform.support.manage',
+] as const;
+
+export type PlatformStaffPermission = (typeof PLATFORM_STAFF_PERMISSIONS)[number];

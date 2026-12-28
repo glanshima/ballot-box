@@ -4,7 +4,9 @@ export const ERROR_CATALOGUE = {
   SYS_UNEXPECTED: {
     title: "We couldn't complete this request",
     message: 'We could not confirm whether the request completed.',
-    nextStep: 'Refresh the page and check its status before trying again. If the problem continues, contact the administrator with the reference number.',
+    nextStep: 'Do not submit the same action again yet. Refresh this page and check the current record status and activity history first.',
+    whereToGo: 'Stay on this screen, then open the affected record or its activity/history panel. For payment work, use Platform Billing → Payment Review; for organisation billing, use Billing → Orders.',
+    contact: 'If the record still looks incorrect, contact the Administrator responsible for this area and provide the reference number. Organisation System Admins should contact the BallotBox Administrator; Finance reviewers should escalate final-decision issues to the Administrator.',
     severity: 'error', retryable: false, operationMayHaveChanged: true,
   },
   SYS_VALIDATION: {
@@ -153,12 +155,71 @@ export const ERROR_CATALOGUE = {
     nextStep: 'Refresh the voter list to confirm saved rows. Then preview the same CSV again; existing records will be skipped.',
     severity: 'warning', retryable: false, operationMayHaveChanged: true,
   },
+  BILL_FINANCE_REVIEW_STALE: {
+    title: 'This payment is no longer awaiting Finance review',
+    message: 'The payment status or evidence changed before the Finance recommendation could be saved.',
+    nextStep: 'Refresh the order and review its latest status, receipt evidence and activity history. If it is already reviewed, do not submit another recommendation.',
+    whereToGo: 'Platform Billing → Payment Review → open the affected order and inspect Finance review history.',
+    contact: 'Contact the Administrator if the order remains stuck or its history does not match its status.',
+    severity: 'warning', retryable: false, operationMayHaveChanged: false,
+  },
+  BILL_FINAL_DECISION_EXISTS: {
+    title: 'A final decision is already recorded',
+    message: 'This payment has already received an Administrator final decision or its state has changed.',
+    nextStep: 'Do not approve or reject it again. Refresh the order and confirm the final decision, payment status and entitlement history.',
+    whereToGo: 'Platform Billing → Payment Review → open the order, then inspect Final Decision and Entitlement History.',
+    contact: 'If the final decision and order status disagree, contact the Administrator for a reconciliation review.',
+    severity: 'warning', retryable: false, operationMayHaveChanged: true,
+  },
+  BILL_FINANCE_RECOMMENDATION_REQUIRED: {
+    title: 'Finance recommendation required',
+    message: 'The Administrator cannot approve this payment until Finance has recorded a current recommendation.',
+    nextStep: 'Ask an assigned Finance reviewer to verify the receipt, reference and amount, then record a recommendation. The Administrator may record a final rejection where permitted.',
+    whereToGo: 'Platform Billing → Payment Review → Finance Review History.',
+    contact: 'Contact the platform Finance team if no assigned reviewer can complete the review.',
+    severity: 'warning', retryable: false,
+  },
+  BILL_AMOUNT_MISMATCH: {
+    title: 'The verified amount does not match the order',
+    message: 'The submitted and independently verified amounts must exactly match the election price. No entitlement was issued.',
+    nextStep: 'Recheck the original receipt and receiving-account record. If the amount is genuinely different, do not approve; record the appropriate Finance recommendation and escalate to the Administrator.',
+    whereToGo: 'Platform Billing → Payment Review → order evidence and verified amount fields.',
+    contact: 'Contact the platform Finance team for evidence checks; the Administrator makes the final decision.',
+    severity: 'warning', retryable: false,
+  },
+  BILL_ENTITLEMENT_UNCONFIRMED: {
+    title: 'Payment confirmed; entitlement needs checking',
+    message: 'Payment was confirmed, but the entitlement could not be verified.',
+    nextStep: 'Stop. Do not approve again or manually grant another entitlement. Refresh the order and check entitlement history before taking any further action.',
+    whereToGo: 'Platform Billing → Payment Review → affected order, then Entitlement History.',
+    contact: 'Contact the Administrator immediately with the order ID and support reference so the payment and entitlement can be reconciled.',
+    severity: 'error', retryable: false, operationMayHaveChanged: true,
+  },
+  BILL_REFUND_RECONCILIATION: {
+    title: 'Refund could not be confirmed',
+    message: 'The refund provider response and the local refund record could not be reconciled.',
+    nextStep: 'Do not submit another refund. Check the provider transaction and local refund history first.',
+    whereToGo: 'Platform Billing → Refunds → open the affected order and inspect its refund history.',
+    contact: 'Contact the Administrator and Finance team with the order ID and provider reference.',
+    severity: 'error', retryable: false, operationMayHaveChanged: true,
+  },
+  RES_EXPORT_FAILED: {
+    title: 'Results export could not be completed',
+    message: 'BallotBox could not generate or deliver the requested results file.',
+    nextStep: 'Check whether the file downloaded. If it did not, refresh the Results page and try once more. If the error returns, keep the reference number and ask support to investigate.',
+    whereToGo: 'Election → Results → Export results.',
+    contact: 'Contact the assigned Election Manager or BallotBox Administrator.',
+    severity: 'error', retryable: true, operationMayHaveChanged: false,
+  },
   RES_NOT_AVAILABLE: {
     title: 'Results are not available', message: 'Results cannot be shown in the election’s current state.',
-    nextStep: 'Check the election status or ask an election manager.', severity: 'info', retryable: false,
+    nextStep: 'Check the election status or ask an election manager.',
+    whereToGo: 'Election → Results.',
+    contact: 'Contact an assigned Election Manager if results should be available.',
+    severity: 'info', retryable: false,
   },
 } as const satisfies Record<string, {
-  title: string; message: string; nextStep: string; severity: ErrorSeverity; retryable: boolean; operationMayHaveChanged?: boolean;
+  title: string; message: string; nextStep: string; whereToGo?: string; contact?: string; severity: ErrorSeverity; retryable: boolean; operationMayHaveChanged?: boolean;
 }>;
 
 export type ErrorCode = keyof typeof ERROR_CATALOGUE;
@@ -177,6 +238,8 @@ export function errorPayload(code: ErrorCode, overrides: { message?: string; ref
     title: details.title,
     error: overrides.message ?? details.message,
     nextStep: details.nextStep,
+    ...('whereToGo' in details && details.whereToGo ? { whereToGo: details.whereToGo } : {}),
+    ...('contact' in details && details.contact ? { contact: details.contact } : {}),
     severity: details.severity,
     retryable: details.retryable,
     ...('operationMayHaveChanged' in details ? { operationMayHaveChanged: details.operationMayHaveChanged } : {}),

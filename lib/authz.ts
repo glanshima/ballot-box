@@ -12,6 +12,9 @@ import {
   electionMembershipRoles,
   electionPermissionGrants,
   organisations,
+  platformAdminRoleAssignments,
+  platformRolePermissions,
+  platformRoles,
   type AdminRole,
   type Election,
   type ElectionMembershipRole,
@@ -45,6 +48,41 @@ export const getAdminUser = cache(async (): Promise<AdminUser | null> => {
 });
 
 export const isSuper = (u: AdminUser) => u.role === 'super_admin';
+
+export type PlatformPermission =
+  | 'platform.staff.manage'
+  | 'platform.billing.view'
+  | 'platform.billing.finance_review'
+  | 'platform.billing.final_decision'
+  | 'platform.billing.settings.manage'
+  | 'platform.entitlements.manage'
+  | 'platform.organisations.view'
+  | 'platform.elections.view'
+  | 'platform.support.manage';
+
+export async function hasPlatformPermission(user: AdminUser, permission: PlatformPermission): Promise<boolean> {
+  if (isSuper(user)) return true;
+  if (user.role !== 'platform_staff') return false;
+  const rows = await getDb().select({ permission: platformRolePermissions.permission })
+    .from(platformAdminRoleAssignments)
+    .innerJoin(platformRoles, eq(platformRoles.id, platformAdminRoleAssignments.roleId))
+    .innerJoin(platformRolePermissions, eq(platformRolePermissions.roleId, platformAdminRoleAssignments.roleId))
+    .where(and(eq(platformAdminRoleAssignments.adminId, user.id), eq(platformRoles.isActive, true)));
+  return rows.some((row) => row.permission === permission);
+}
+
+export async function requirePlatformPermissionPage(permission: PlatformPermission): Promise<AdminUser> {
+  const user = await requireAdminPage();
+  if (!(await hasPlatformPermission(user, permission))) redirect('/admin/access-denied?reason=permission');
+  return user;
+}
+
+export async function requirePlatformPermissionAction(permission: PlatformPermission): Promise<AdminUser> {
+  const user = await requireAdminAction();
+  if (!(await hasPlatformPermission(user, permission))) throw new AppError('You do not have permission to perform this platform action.');
+  return user;
+}
+
 
 /** Election if the user has an active organisation or election assignment. */
 export async function electionFor(user: AdminUser, electionId: string): Promise<Election | null> {

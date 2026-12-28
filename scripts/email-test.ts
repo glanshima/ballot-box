@@ -1,30 +1,27 @@
 /**
- * Sends a probe email with the same RESEND_API_KEY / EMAIL_FROM the app uses,
- * so a verified domain can be checked without going through a real election.
+ * Sends a probe email through the same configured provider used by Ballot Box.
  * Run:  npm run email:test -- recipient@example.com
  */
 import { config } from 'dotenv';
 
 config({ path: ['.env.local', '.env'] });
 
-import { formatEmailFrom } from '../lib/messaging/email-sender';
+import { sendMessage } from '../lib/messaging';
 
 async function main() {
   const to = process.argv[2];
   if (!to) throw new Error('Usage: npm run email:test -- recipient@example.com');
-  const key = process.env.RESEND_API_KEY;
-  if (!key || !process.env.EMAIL_FROM) throw new Error('RESEND_API_KEY and EMAIL_FROM must be set.');
-  const from = formatEmailFrom(process.env);
+  const from = process.env.EMAIL_FROM;
+  if (!from) throw new Error('EMAIL_FROM must be set.');
 
-  const { Resend } = await import('resend');
-  const { data, error } = await new Resend(key).emails.send({
-    from,
+  const result = await sendMessage('email', {
     to,
     subject: 'Ballot Box email test',
-    text: `Resend is configured for Ballot Box.\nSender: ${from}\nSent: ${new Date().toISOString()}\n`,
+    text: `Ballot Box email delivery is configured.\nSender: ${from}\nSent: ${new Date().toISOString()}\n`,
+    templateKey: 'email_test',
   });
-  if (error) throw new Error(`Resend rejected the message: ${error.name}: ${error.message}`);
-  console.log(`Sent ${data?.id ?? '(no id returned)'} from ${from} to ${to}`);
+  if (!result.ok) throw new Error(`Email test failed: ${result.reason}`);
+  console.log(`Sent ${result.providerId ?? '(no provider id returned)'} from ${from} to ${to}`);
 }
 
 main().catch((e) => {

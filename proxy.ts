@@ -43,7 +43,7 @@ function isSameOrigin(req: Parameters<Parameters<typeof auth>[0]>[0]) {
  * First line of defence for /admin and /api/admin. Every server action and
  * route handler ALSO re-checks the session and the caller's rights (lib/authz.ts).
  */
-export default auth((req) => {
+export const proxy = auth((req) => {
   const { pathname } = req.nextUrl;
   const isApi = pathname.startsWith('/api/');
 

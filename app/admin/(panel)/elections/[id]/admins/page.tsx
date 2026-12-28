@@ -20,7 +20,7 @@ export default async function ElectionAdminsTab({ params }: { params: Promise<{ 
 
   return (
     <section className="card max-w-xl">
-      <div className="mb-1 flex items-center gap-2"><h2 className="font-semibold">Who can manage this election</h2><HelpTip label="Election manager assignments">Assigned managers can edit draft setup, review results, resolve position ties, and publish a resolved position outcome. Election-wide publication and public visibility remain super-admin controls. Access-code distribution is granted separately on the Access tab.</HelpTip></div>
+      <div className="mb-1 flex items-center gap-2"><h2 className="font-semibold">Who can manage this election</h2><HelpTip label="Election manager assignments">Assigned managers can edit draft setup, review results, resolve position ties, and publish a resolved position outcome. Election-wide publication and public visibility remain super-admin controls. Access-code distribution is granted separately on the Access tab.</HelpTip><HelpTip label="Saving manager assignments">Select only active managers who need access to this election. Saving replaces the current assignment list; removing a manager here does not deactivate their organisation account or remove their access to other assigned elections.</HelpTip></div>
       <p className="mb-4 text-sm text-slate-700">
         Assigned election managers can edit draft setup and review results. They can approve and publish resolved position outcomes. The super admin still controls election-wide publication and public visibility.
       </p>

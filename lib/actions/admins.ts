@@ -1,21 +1,22 @@
 'use server';
 
 import bcrypt from 'bcryptjs';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { signOut } from '@/auth';
 import { AppError, getStr, run, type ActionState } from '@/lib/action-utils';
 import { isLastActiveSuperAdmin } from '@/lib/admin-guards';
 import { logAudit } from '@/lib/audit';
 import { hasOrganisationPermission, requireAdminAction, requireOrganisationAction, requireSuperAction } from '@/lib/authz';
-import { getDb } from '@/lib/db/client';
+import { getDb, rowsOf } from '@/lib/db/client';
 import { isUuid } from '@/lib/db/queries';
-import { adminOrganisationAssignments, admins, organisations } from '@/lib/db/schema';
+import { adminOrganisationAssignments, admins, organisations, platformAdminRoleAssignments, platformRoles } from '@/lib/db/schema';
 import { appUrl } from '@/lib/env';
 import { issuePasswordToken, type PasswordTokenPurpose } from '@/lib/password-tokens';
 import { generateToken } from '@/lib/tokens';
 import { adminCreateSchema, passwordSchema } from '@/lib/validators';
 import { sendAdminSetupEmail } from '@/lib/email';
+import { PLATFORM_STAFF_PERMISSIONS } from '@/lib/permissions';
 
 
 function invitationBranding(org: {
@@ -62,18 +63,27 @@ export async function createAdmin(_p: ActionState, fd: FormData) {
       website: organisations.brandingWebsite, status: organisations.status,
     }).from(organisations).where(eq(organisations.id, organisationId)).limit(1);
     if (!organisation || organisation.status !== 'active') throw new AppError('Choose an active organisation for this System Admin.');
-    const created = await db.transaction(async (tx) => {
-      const [account] = await tx.insert(admins).values({
-        name: v.name, email: v.email, role: 'system_admin', accountStatus: 'invitation_pending',
-        isActive: true, passwordHash: await bcrypt.hash(generateToken(), 12),
-      }).onConflictDoNothing().returning({ id: admins.id });
-      if (!account) throw new AppError('An admin with that email already exists.');
-      await tx.insert(adminOrganisationAssignments).values({
-        adminId: account.id, organisationId, assignedBy: user.id, status: 'active',
-      });
-      return account;
-    });
-    const adminId = created.id;
+    // Neon HTTP does not support interactive db.transaction(). Use one atomic CTE
+    // so the account and organisation assignment either both commit or neither does.
+    const adminId = crypto.randomUUID();
+    const passwordHash = await bcrypt.hash(generateToken(), 12);
+    const result = await db.execute(sql`
+      WITH inserted_admin AS (
+        INSERT INTO admins (id, name, email, password_hash, role, account_status, is_active)
+        VALUES (${adminId}::uuid, ${v.name}, ${v.email}, ${passwordHash}, 'system_admin', 'invitation_pending', true)
+        ON CONFLICT (email) DO NOTHING
+        RETURNING id
+      ),
+      inserted_assignment AS (
+        INSERT INTO admin_organisation_assignments (admin_id, organisation_id, assigned_by, status)
+        SELECT id, ${organisationId}::uuid, ${user.id}::uuid, 'active'
+        FROM inserted_admin
+        RETURNING admin_id
+      )
+      SELECT admin_id AS id FROM inserted_assignment
+    `);
+    const [created] = rowsOf<{ id: string }>(result);
+    if (!created) throw new AppError('An admin with that email already exists.');
     const raw = await issuePasswordToken(adminId, 'invite');
     const link = resetLink(raw);
     let emailSent = false;
@@ -96,25 +106,239 @@ export async function createAdmin(_p: ActionState, fd: FormData) {
   });
 }
 
+
+function selectedPlatformPermissions(fd: FormData) {
+  const selected = [...new Set(fd.getAll('permissions')
+    .filter((value): value is string => typeof value === 'string')
+    .map((value) => value.trim()).filter(Boolean))];
+  const allowed = new Set<string>(PLATFORM_STAFF_PERMISSIONS);
+  if (!selected.length) throw new AppError('Select at least one platform permission.');
+  if (selected.some((permission) => !allowed.has(permission))) {
+    throw new AppError('One or more selected permissions are not assignable to platform staff.');
+  }
+  return selected;
+}
+
+/** Create a custom least-privilege platform role. Administrator-only powers cannot be delegated. */
+export async function createPlatformRole(_p: ActionState, fd: FormData) {
+  return run(async () => {
+    const actor = await requireSuperAction();
+    const name = (getStr(fd, 'name') ?? '').trim();
+    const suppliedKey = (getStr(fd, 'roleKey') ?? '').trim().toLowerCase();
+    const roleKey = (suppliedKey || name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')).slice(0, 50);
+    if (name.length < 2 || name.length > 60) throw new AppError('Enter a role name between 2 and 60 characters.');
+    if (!/^[a-z][a-z0-9_]{1,48}$/.test(roleKey)) throw new AppError('Role key must start with a letter and contain 2–49 lowercase letters, numbers or underscores.');
+    const permissions = selectedPlatformPermissions(fd);
+    const roleId = crypto.randomUUID();
+    const permissionValues = sql.join(permissions.map((permission) => sql`(${permission})`), sql`, `);
+    const created = rowsOf<{ id: string }>(await getDb().execute(sql`
+      WITH inserted AS (
+        INSERT INTO platform_roles (id, role_key, name, is_system, is_active, created_by_admin_id)
+        VALUES (${roleId}::uuid, ${roleKey}, ${name}, false, true, ${actor.id}::uuid)
+        ON CONFLICT (role_key) DO NOTHING RETURNING id
+      ), granted AS (
+        INSERT INTO platform_role_permissions (role_id, permission)
+        SELECT inserted.id, selected.permission FROM inserted
+        CROSS JOIN (VALUES ${permissionValues}) AS selected(permission)
+        RETURNING role_id
+      ) SELECT id FROM inserted
+    `));
+    if (!created.length) throw new AppError('A platform role with that key already exists.');
+    await logAudit({ actor: actor.email, actorId: actor.id, action: 'platform.role.create', targetType: 'platform_role', targetId: roleId, meta: { roleKey, name, permissions } });
+    revalidatePath('/admin/platform-staff');
+    return `Custom platform role “${name}” created.`;
+  });
+}
+
+/** Update a custom role's name and permissions; built-in roles are immutable. */
+export async function updatePlatformRole(roleId: string, _p: ActionState, fd: FormData) {
+  return run(async () => {
+    const actor = await requireSuperAction();
+    if (!isUuid(roleId)) throw new AppError('Platform role not found.');
+    const name = (getStr(fd, 'name') ?? '').trim();
+    if (name.length < 2 || name.length > 60) throw new AppError('Enter a role name between 2 and 60 characters.');
+    const permissions = selectedPlatformPermissions(fd);
+    const permissionValues = sql.join(permissions.map((permission) => sql`(${permission})`), sql`, `);
+    const updated = rowsOf<{ id: string }>(await getDb().execute(sql`
+      WITH target AS MATERIALIZED (
+        SELECT id FROM platform_roles WHERE id = ${roleId}::uuid AND is_system = false AND is_active = true FOR UPDATE
+      ), inserted AS (
+        INSERT INTO platform_role_permissions (role_id, permission)
+        SELECT target.id, selected.permission FROM target
+        CROSS JOIN (VALUES ${permissionValues}) AS selected(permission)
+        ON CONFLICT (role_id, permission) DO NOTHING RETURNING role_id
+      ), removed AS (
+        DELETE FROM platform_role_permissions existing USING target
+        WHERE existing.role_id = target.id
+          AND NOT EXISTS (SELECT 1 FROM (VALUES ${permissionValues}) AS desired(permission)
+            WHERE desired.permission = existing.permission)
+        RETURNING existing.role_id
+      ), bumped AS (
+        UPDATE admins SET session_version = session_version + 1
+        WHERE id IN (SELECT assignment.admin_id FROM platform_admin_role_assignments assignment
+          JOIN target ON target.id = assignment.role_id) RETURNING id
+      ), renamed AS (
+        UPDATE platform_roles SET name = ${name} WHERE id IN (SELECT id FROM target) RETURNING id
+      ) SELECT id FROM renamed
+    `));
+    if (!updated.length) throw new AppError('Custom role not found or inactive. Built-in roles cannot be edited.');
+    await logAudit({ actor: actor.email, actorId: actor.id, action: 'platform.role.update', targetType: 'platform_role', targetId: roleId, meta: { name, permissions } });
+    revalidatePath('/admin/platform-staff');
+    return 'Custom platform role updated. Sessions of assigned staff have been invalidated.';
+  });
+}
+
+/** Administrator provisions a separate platform-staff identity. */
+export async function createPlatformStaff(_p: ActionState, fd: FormData) {
+  return run(async () => {
+    const actor = await requireSuperAction();
+    const v = adminCreateSchema.parse({ name: getStr(fd, 'name'), email: getStr(fd, 'email') });
+    const roleKeys = [...new Set(fd.getAll('roleKeys').filter((value): value is string => typeof value === 'string').map((value) => value.trim()).filter(Boolean))];
+    if (!roleKeys.length || roleKeys.length > 5) throw new AppError('Choose between one and five platform roles.');
+    const roles = await getDb().select({ id: platformRoles.id, roleKey: platformRoles.roleKey, name: platformRoles.name })
+      .from(platformRoles).where(and(inArray(platformRoles.roleKey, roleKeys), eq(platformRoles.isActive, true)));
+    if (roles.length !== roleKeys.length) throw new AppError('One or more selected platform roles are unavailable.');
+    const adminId = crypto.randomUUID();
+    const passwordHash = await bcrypt.hash(generateToken(), 12);
+    // Bind each UUID as an individual scalar. Passing a JS array through the
+    // Neon HTTP driver as uuid[] can produce an invalid PostgreSQL array value.
+    const roleValues = sql.join(roles.map((role) => sql`(${role.id}::uuid)`), sql`, `);
+    const created = rowsOf<{ id: string }>(await getDb().execute(sql`
+      WITH inserted_admin AS (
+        INSERT INTO admins (id, name, email, password_hash, role, account_status, is_active)
+        VALUES (${adminId}::uuid, ${v.name}, ${v.email}, ${passwordHash}, 'platform_staff', 'invitation_pending', true)
+        ON CONFLICT (email) DO NOTHING RETURNING id
+      ), assigned AS (
+        INSERT INTO platform_admin_role_assignments (admin_id, role_id, assigned_by_admin_id)
+        SELECT inserted_admin.id, selected.role_id, ${actor.id}::uuid
+        FROM inserted_admin CROSS JOIN (VALUES ${roleValues}) AS selected(role_id)
+        RETURNING admin_id
+      ) SELECT DISTINCT admin_id AS id FROM assigned
+    `));
+    if (!created.length) throw new AppError('An account with that email already exists.');
+    const raw = await issuePasswordToken(adminId, 'invite');
+    const link = resetLink(raw);
+    const roleLabel = roles.map((role) => `Admin - ${role.name}`).join(', ');
+    let emailSent = false;
+    try {
+      await sendAdminSetupEmail({ to: v.email, name: v.name, roleLabel, link });
+      emailSent = true;
+    } catch {
+      // The one-time setup link remains available to the Administrator as a fallback.
+    }
+    await logAudit({ actor: actor.email, actorId: actor.id, action: 'platform.staff.invite', targetType: 'admin', targetId: adminId, meta: { roleKeys, emailSent } });
+    revalidatePath('/admin/platform-staff');
+    return { message: emailSent
+      ? `${roleLabel} invited. A setup link was emailed to ${v.email}; it expires in 30 minutes.`
+      : `${roleLabel} created, but email delivery failed. Copy or share the one-time setup link below; it expires in 30 minutes.`, link };
+  });
+}
+
+/** Replace platform role assignments and invalidate existing sessions immediately. */
+export async function updatePlatformStaffRole(adminId: string, _p: ActionState, fd: FormData) {
+  return run(async () => {
+    const actor = await requireSuperAction();
+    if (!isUuid(adminId)) throw new AppError('Platform staff account not found.');
+    const roleKeys = [...new Set(fd.getAll('roleKeys').filter((value): value is string => typeof value === 'string').map((value) => value.trim()).filter(Boolean))];
+    if (!roleKeys.length || roleKeys.length > 5) throw new AppError('Choose between one and five platform roles.');
+    const db = getDb();
+    const roles = await db.select({ id: platformRoles.id, roleKey: platformRoles.roleKey, name: platformRoles.name })
+      .from(platformRoles).where(and(inArray(platformRoles.roleKey, roleKeys), eq(platformRoles.isActive, true)));
+    if (roles.length !== roleKeys.length) throw new AppError('One or more selected platform roles are unavailable.');
+    const previousAssignments = await db.select({ roleKey: platformRoles.roleKey })
+      .from(platformAdminRoleAssignments)
+      .innerJoin(platformRoles, eq(platformRoles.id, platformAdminRoleAssignments.roleId))
+      .where(eq(platformAdminRoleAssignments.adminId, adminId));
+    const previousRoleKeys = previousAssignments.map((assignment) => assignment.roleKey);
+    const nextRoleKeys = roles.map((role) => role.roleKey);
+    const addedRoleKeys = nextRoleKeys.filter((key) => !previousRoleKeys.includes(key));
+    const removedRoleKeys = previousRoleKeys.filter((key) => !nextRoleKeys.includes(key));
+    const roleValues = sql.join(roles.map((role) => sql`(${role.id}::uuid)`), sql`, `);
+    const updated = rowsOf<{ id: string }>(await db.execute(sql`
+      WITH target AS MATERIALIZED (
+        SELECT id FROM admins WHERE id = ${adminId}::uuid AND role = 'platform_staff'
+          AND account_status IN ('active','suspended')
+        FOR UPDATE
+      ), desired_roles AS MATERIALIZED (
+        SELECT selected.role_id
+        FROM (VALUES ${roleValues}) AS selected(role_id)
+      ), assigned AS (
+        INSERT INTO platform_admin_role_assignments (admin_id, role_id, assigned_by_admin_id)
+        SELECT target.id, desired_roles.role_id, ${actor.id}::uuid
+        FROM target CROSS JOIN desired_roles
+        ON CONFLICT (admin_id, role_id) DO NOTHING
+        RETURNING admin_id
+      ), removed AS (
+        DELETE FROM platform_admin_role_assignments assignment
+        USING target
+        WHERE assignment.admin_id = target.id
+          AND NOT EXISTS (
+            SELECT 1 FROM desired_roles
+            WHERE desired_roles.role_id = assignment.role_id
+          )
+        RETURNING assignment.admin_id
+      ), bumped AS (
+        UPDATE admins SET session_version = session_version + 1
+        WHERE id IN (SELECT id FROM target) RETURNING id
+      ) SELECT id FROM bumped
+    `));
+    if (!updated.length) throw new AppError('Platform staff account not found or invitation has not been redeemed.');
+    await logAudit({
+      actor: actor.email, actorId: actor.id, action: 'platform.staff.role_update',
+      targetType: 'admin', targetId: adminId,
+      meta: { assignedRoleKeys: nextRoleKeys, addedRoleKeys, removedRoleKeys },
+    });
+    revalidatePath('/admin/platform-staff');
+    return `Platform roles updated: ${roles.map((role) => `Admin - ${role.name}`).join(', ')}. The staff member must sign in again.`;
+  });
+}
+
+/** Activate or suspend a platform staff account; session version invalidates old sessions. */
+export async function setPlatformStaffActive(adminId: string, active: boolean, _p: ActionState, _fd: FormData) {
+  return run(async () => {
+    const actor = await requireSuperAction();
+    if (!isUuid(adminId)) throw new AppError('Platform staff account not found.');
+    const changed = rowsOf<{ id: string }>(await getDb().execute(sql`
+      UPDATE admins SET is_active = ${active}, account_status = ${active ? 'active' : 'suspended'},
+        session_version = session_version + 1
+      WHERE id = ${adminId}::uuid AND role = 'platform_staff'
+        AND ((${active} = true AND account_status = 'suspended') OR (${active} = false AND account_status = 'active'))
+      RETURNING id
+    `));
+    if (!changed.length) throw new AppError('Platform staff account not found.');
+    await logAudit({ actor: actor.email, actorId: actor.id, action: active ? 'platform.staff.activate' : 'platform.staff.suspend', targetType: 'admin', targetId: adminId, meta: {} });
+    revalidatePath('/admin/platform-staff');
+    return active ? 'Platform staff account activated. The staff member must sign in again.' : 'Platform staff account suspended and signed out.';
+  });
+}
+
 /** System Admin provisions an EM or AEM inside an assigned organisation. */
 export async function createElectionAccount(organisationId: string, role: 'election_manager' | 'assistant_election_manager', _p: ActionState, fd: FormData) {
   return run(async () => {
     const user = await requireOrganisationAction(organisationId, role === 'election_manager' ? 'organisation.accounts.create_em' : 'organisation.accounts.create_aem');
     const v = adminCreateSchema.parse({ name: getStr(fd, 'name'), email: getStr(fd, 'email') });
     const db = getDb();
-    const created = await db.transaction(async (tx) => {
-      const [account] = await tx.insert(admins).values({
-        name: v.name,
-        email: v.email,
-        role,
-        accountStatus: 'invitation_pending',
-        isActive: true,
-        passwordHash: await bcrypt.hash(generateToken(), 12),
-      }).onConflictDoNothing().returning({ id: admins.id });
-      if (!account) throw new AppError('An account with that email already exists.');
-      await tx.insert(adminOrganisationAssignments).values({ adminId: account.id, organisationId, assignedBy: user.id, status: 'active' });
-      return account;
-    });
+    // Keep this atomic on Neon HTTP: an unsupported interactive transaction
+    // would fail before either statement can run.
+    const adminId = crypto.randomUUID();
+    const passwordHash = await bcrypt.hash(generateToken(), 12);
+    const result = await db.execute(sql`
+      WITH inserted_admin AS (
+        INSERT INTO admins (id, name, email, password_hash, role, account_status, is_active)
+        VALUES (${adminId}::uuid, ${v.name}, ${v.email}, ${passwordHash}, ${role}, 'invitation_pending', true)
+        ON CONFLICT (email) DO NOTHING
+        RETURNING id
+      ),
+      inserted_assignment AS (
+        INSERT INTO admin_organisation_assignments (admin_id, organisation_id, assigned_by, status)
+        SELECT id, ${organisationId}::uuid, ${user.id}::uuid, 'active'
+        FROM inserted_admin
+        RETURNING admin_id
+      )
+      SELECT admin_id AS id FROM inserted_assignment
+    `);
+    const [created] = rowsOf<{ id: string }>(result);
+    if (!created) throw new AppError('An account with that email already exists.');
     const [organisation] = await db.select({
       name: organisations.name,
       email: organisations.contactEmail,
@@ -215,7 +439,7 @@ export async function resendAdminInvite(adminId: string, _p: ActionState, _fd: F
     try {
       await sendAdminSetupEmail({
         to: target.email, name: target.name,
-        roleLabel: target.role === 'system_admin' ? 'System Admin' : target.role === 'election_manager' ? 'Election Manager' : 'Assistant Election Manager',
+        roleLabel: target.role === 'platform_staff' ? 'BallotBox Platform Staff' : target.role === 'system_admin' ? 'System Admin' : target.role === 'election_manager' ? 'Election Manager' : 'Assistant Election Manager',
         link,
         branding: assignment ? invitationBranding(assignment) : undefined,
       });

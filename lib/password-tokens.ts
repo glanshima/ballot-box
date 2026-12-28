@@ -23,19 +23,50 @@ export async function issuePasswordToken(adminId: string, purpose: PasswordToken
   return raw;
 }
 
-/** Atomically marks a token used and returns its admin. Null when unknown, expired, or already used. */
+/**
+ * Atomically marks a token used and returns its admin. Null when unknown,
+ * expired, or already used. Rejection diagnostics intentionally record only a
+ * reason code: never the raw token or its hash.
+ */
 export async function consumePasswordToken(raw: string): Promise<{ adminId: string; purpose: PasswordTokenPurpose } | null> {
-  if (!TOKEN_REGEX.test(raw)) return null;
-  const [row] = await getDb()
+  if (!TOKEN_REGEX.test(raw)) {
+    console.warn('[password-token] redemption rejected', { reason: 'malformed' });
+    return null;
+  }
+
+  const db = getDb();
+  const tokenHash = hashToken(raw);
+  const [row] = await db
     .update(adminPasswordTokens)
     .set({ usedAt: new Date() })
     .where(
       and(
-        eq(adminPasswordTokens.tokenHash, hashToken(raw)),
+        eq(adminPasswordTokens.tokenHash, tokenHash),
         isNull(adminPasswordTokens.usedAt),
         gt(adminPasswordTokens.expiresAt, new Date()),
       ),
     )
     .returning({ adminId: adminPasswordTokens.adminId, purpose: adminPasswordTokens.purpose });
-  return row ?? null;
+
+  if (row) return row;
+
+  // Diagnose the rejection without exposing a credential or changing token state.
+  const [existing] = await db
+    .select({
+      usedAt: adminPasswordTokens.usedAt,
+      expiresAt: adminPasswordTokens.expiresAt,
+    })
+    .from(adminPasswordTokens)
+    .where(eq(adminPasswordTokens.tokenHash, tokenHash))
+    .limit(1);
+
+  const reason = !existing
+    ? 'not_found'
+    : existing.usedAt
+      ? 'already_used'
+      : existing.expiresAt.getTime() <= Date.now()
+        ? 'expired'
+        : 'redemption_race_or_database_condition';
+  console.warn('[password-token] redemption rejected', { reason });
+  return null;
 }

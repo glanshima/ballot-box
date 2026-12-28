@@ -39,6 +39,7 @@ export default async function InvitationsTab({ params, searchParams }: { params:
     <div className="space-y-6">
       {can && <SendingPanel electionId={id} queued={queued} />}
       {!can && queuedLifecycleEmails > 0 && <SendingPanel electionId={id} queued={queuedLifecycleEmails} lifecycleOnly />}
+      <div className="flex items-center gap-2"><p className="hint">Invitation status counts</p><HelpTip label="Invitation delivery statuses">Pending means no successful send is recorded; Sent means the provider accepted the message, not that the voter opened it; Failed needs investigation or a resend; Exported means a fresh voting link was generated for download. A voter who has voted is shown as Voted regardless of invitation status.</HelpTip></div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {(['pending', 'sent', 'failed', 'exported'] as const).map((s) => (
           <div key={s} className="card !p-4">

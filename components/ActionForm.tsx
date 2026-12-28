@@ -116,7 +116,7 @@ export function ActionForm({ action, children, className, submitLabel, submitCla
         )}
         {visible?.error && (
           <div className="mt-2 flex items-start gap-2">
-            <div className="flex-1"><ErrorMessage message={visible.error} title={visible.title} nextStep={visible.nextStep} referenceId={visible.referenceId} severity={visible.severity} operationMayHaveChanged={visible.operationMayHaveChanged} /></div>
+            <div className="flex-1"><ErrorMessage message={visible.error} title={visible.title} nextStep={visible.nextStep} whereToGo={visible.whereToGo} contact={visible.contact} referenceId={visible.referenceId} severity={visible.severity} operationMayHaveChanged={visible.operationMayHaveChanged} /></div>
             <button type="button" onClick={() => setDismissed(true)} className="text-red-800/70 hover:text-red-900" aria-label="Dismiss">×</button>
           </div>
         )}

@@ -10,7 +10,7 @@
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 
 const ENV_TEST = '.env.test';
-const BRANCH_NAME = 'integration-test';
+const BRANCH_NAME = process.env.NEON_TEST_BRANCH_NAME || 'integration-test';
 const DATABASE_NAME = 'ballotbox_test';
 const API = 'https://console.neon.tech/api/v2';
 
@@ -45,12 +45,18 @@ async function api(key, method, path, body) {
 
 const local = readEnvFile(ENV_TEST);
 const apiKey = process.env.NEON_API_KEY || local.NEON_API_KEY;
+const orgId = process.env.NEON_ORG_ID || local.NEON_ORG_ID;
 if (!apiKey) {
   console.error('NEON_API_KEY is missing. Add it to .env.test (git-ignored) or export it in the shell.');
   process.exit(1);
 }
 
-const projects = (await api(apiKey, 'GET', '/projects')).projects ?? [];
+if (!orgId) {
+  console.error('NEON_ORG_ID is missing. Set it to the Neon organization that owns the test project.');
+  process.exit(1);
+}
+
+const projects = (await api(apiKey, 'GET', `/projects?org_id=${encodeURIComponent(orgId)}`)).projects ?? [];
 let projectId = process.env.NEON_PROJECT_ID || local.NEON_PROJECT_ID;
 if (!projectId) {
   const named = projects.filter((p) => /ballot/i.test(p.name));
@@ -66,8 +72,9 @@ if (!project) {
 }
 
 const branches = (await api(apiKey, 'GET', `/projects/${project.id}/branches`)).branches ?? [];
-const parent = branches.find((b) => b.default) ?? branches.find((b) => b.primary);
-if (!parent) throw new Error('No default branch found in the Neon project.');
+// Integration testing must branch from DEVELOPMENT, never production.
+const parent = branches.find((b) => b.name === 'development');
+if (!parent) throw new Error('No Neon development branch found. Refusing to create an integration-test branch from production.');
 
 const recreate = process.argv.includes('--recreate');
 let testBranch = branches.find((b) => b.name === BRANCH_NAME);
@@ -91,20 +98,74 @@ if (!role) throw new Error('No role found on the default branch.');
 
 // Existing branches may have been created without a compute endpoint. Ensure
 // the test branch can accept connections before requesting its URI.
-const endpoints = (await api(apiKey, 'GET', `/projects/${project.id}/branches/${testBranch.id}/endpoints`)).endpoints ?? [];
+const endpointsPath = `/projects/${project.id}/branches/${testBranch.id}/endpoints`;
+let endpoints = (await api(apiKey, 'GET', endpointsPath)).endpoints ?? [];
 if (!endpoints.some((endpoint) => endpoint.type === 'read_write')) {
-  await api(apiKey, 'POST', `/projects/${project.id}/endpoints`, {
-    endpoint: { branch_id: testBranch.id, type: 'read_write' },
-  });
-  console.log(`Created a read-write endpoint for ${BRANCH_NAME}.`);
+  // Neon can briefly lock project operations immediately after branch creation.
+  // Retry only the endpoint-creation operation on 423; re-check first so a
+  // request that succeeded asynchronously is never duplicated.
+  let endpointReady = false;
+  for (let attempt = 1; attempt <= 12; attempt += 1) {
+    try {
+      await api(apiKey, 'POST', `/projects/${project.id}/endpoints`, {
+        endpoint: { branch_id: testBranch.id, type: 'read_write' },
+      });
+      endpointReady = true;
+      break;
+    } catch (error) {
+      if (!String(error).includes('-> 423:') || attempt === 12) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+      endpoints = (await api(apiKey, 'GET', endpointsPath)).endpoints ?? [];
+      if (endpoints.some((endpoint) => endpoint.type === 'read_write')) {
+        endpointReady = true;
+        break;
+      }
+    }
+  }
+  if (!endpointReady) throw new Error(`Could not provision a read-write endpoint for ${BRANCH_NAME} after waiting for Neon project operations.`);
+  console.log(`Created or confirmed a read-write endpoint for ${BRANCH_NAME}.`);
 }
 
-const databases = (await api(apiKey, 'GET', `/projects/${project.id}/branches/${testBranch.id}/databases`)).databases ?? [];
+const databasesPath = `/projects/${project.id}/branches/${testBranch.id}/databases`;
+// Neon may report the new branch as created before its database endpoint is
+// visible through the databases API. Poll transient 404/423 responses rather
+// than treating control-plane propagation as a permanent provisioning failure.
+async function getBranchDatabases() {
+  for (let attempt = 1; attempt <= 12; attempt += 1) {
+    try {
+      return (await api(apiKey, 'GET', databasesPath)).databases ?? [];
+    } catch (error) {
+      const message = String(error);
+      const transient = message.includes('-> 404:') || message.includes('-> 423:');
+      if (!transient || attempt === 12) throw error;
+      console.log(`Waiting for Neon branch database API visibility (attempt ${attempt}/12).`);
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+    }
+  }
+  throw new Error(`Neon database API did not become available for branch ${testBranch.id}.`);
+}
+let databases = await getBranchDatabases();
 if (!databases.some((d) => d.name === DATABASE_NAME)) {
-  await api(apiKey, 'POST', `/projects/${project.id}/branches/${testBranch.id}/databases`, {
-    database: { name: DATABASE_NAME, owner_name: role.name },
-  });
-  console.log(`Created empty database ${DATABASE_NAME} owned by ${role.name}.`);
+  let databaseReady = false;
+  for (let attempt = 1; attempt <= 12; attempt += 1) {
+    try {
+      await api(apiKey, 'POST', databasesPath, {
+        database: { name: DATABASE_NAME, owner_name: role.name },
+      });
+      databaseReady = true;
+      break;
+    } catch (error) {
+      if (!String(error).includes('-> 423:') || attempt === 12) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+      databases = await getBranchDatabases();
+      if (databases.some((d) => d.name === DATABASE_NAME)) {
+        databaseReady = true;
+        break;
+      }
+    }
+  }
+  if (!databaseReady) throw new Error(`Could not create ${DATABASE_NAME} after waiting for Neon project operations.`);
+  console.log(`Created or confirmed empty database ${DATABASE_NAME} owned by ${role.name}.`);
 } else {
   console.log(`Reusing database ${DATABASE_NAME}.`);
 }
