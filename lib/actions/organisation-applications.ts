@@ -46,6 +46,7 @@ export async function submitOrganisationApplication(_prev: ActionState, fd: Form
     const parsed = schema.safeParse(raw);
     if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? 'Check the application details and try again.' };
     const v = parsed.data;
+    if (v.websiteTrap) return { ok: false, error: 'The application could not be accepted. Please review the form and try again.' };
     if (!await checkLimitClosed('organisationApplicationEmail', hashToken(v.officialEmail))) {
       return { ok: false, error: 'An application was recently submitted using this official email. Please check that inbox or contact BallotBox support.' };
     }
@@ -57,6 +58,7 @@ export async function submitOrganisationApplication(_prev: ActionState, fd: Form
         ilike(organisationApplications.organisationName, normalise(v.organisationName)),
         eq(organisationApplications.officialEmail, v.officialEmail),
         eq(organisationApplications.officialPhone, v.officialPhone),
+        ...(websiteDomain ? [ilike(organisationApplications.website, `%${websiteDomain}%`)] : []),
       )).limit(10);
     const matches = possible.filter(x => normalise(x.organisationName) === normalise(v.organisationName) || x.officialEmail.toLowerCase() === v.officialEmail || x.officialPhone.replace(/\\D/g, '') === v.officialPhone.replace(/\\D/g, '') || (!!websiteDomain && !!x.website && new URL(x.website).hostname.replace(/^www\\./, '').toLowerCase() === websiteDomain));
     const duplicateFields = matches.flatMap(x => [
