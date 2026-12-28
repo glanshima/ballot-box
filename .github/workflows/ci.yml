@@ -316,7 +316,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref_name }}
+          # pull_request refs are synthetic (for example, "8/merge").
+          # Check out the source branch so the verified candidate can be committed there.
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
 
       - uses: actions/setup-node@v4
         with:
@@ -359,4 +361,5 @@ jobs:
             exit 0
           fi
           git commit -m "Upgrade Vitest 5, remove unused Resend SDK and replace Drizzle loader"
-          git push origin "HEAD:${GITHUB_REF_NAME}"
+          TARGET_BRANCH="${{ github.event.pull_request.head.ref || github.ref_name }}"
+          git push origin "HEAD:${TARGET_BRANCH}"
