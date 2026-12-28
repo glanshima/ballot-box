@@ -34,7 +34,7 @@ const schema = z.object({
 
 const normalise = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
 const reference = () => `BB-ORG-${new Date().getUTCFullYear()}-${randomInt(100000, 1000000)}`;
-const websiteHost = (value: string | null | undefined) => { try { return value ? new URL(value).hostname.replace(/^www\\./, '').toLowerCase() : null; } catch { return null; } };
+const websiteHost = (value: string | null | undefined) => { try { return value ? new URL(value).hostname.replace(/^www\./, '').toLowerCase() : null; } catch { return null; } };
 
 export async function submitOrganisationApplication(_prev: ActionState, fd: FormData): Promise<ActionState> {
   try {
@@ -61,7 +61,7 @@ export async function submitOrganisationApplication(_prev: ActionState, fd: Form
         eq(organisationApplications.officialPhone, v.officialPhone),
         ...(websiteDomain ? [ilike(organisationApplications.website, `%${websiteDomain}%`)] : []),
       )).limit(10);
-    const matches = possible.filter(x => normalise(x.organisationName) === normalise(v.organisationName) || x.officialEmail.toLowerCase() === v.officialEmail || x.officialPhone.replace(/\D/g, '') === v.officialPhone.replace(/\D/g, '') || (!!websiteDomain && !!x.website && new URL(x.website).hostname.replace(/^www\./, '').toLowerCase() === websiteDomain));
+    const matches = possible.filter(x => normalise(x.organisationName) === normalise(v.organisationName) || x.officialEmail.toLowerCase() === v.officialEmail || x.officialPhone.replace(/\D/g, '') === v.officialPhone.replace(/\D/g, '') || (!!websiteDomain && websiteHost(x.website) === websiteDomain));
     const existingOrganisations = await db.select({
       name: organisations.name, email: organisations.contactEmail, phone: organisations.contactPhone, website: organisations.brandingWebsite,
     }).from(organisations).where(or(
