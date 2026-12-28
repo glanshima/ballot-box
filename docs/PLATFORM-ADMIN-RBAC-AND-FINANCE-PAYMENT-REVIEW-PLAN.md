@@ -4,11 +4,12 @@
 Approved for implementation in DEVELOPMENT only.
 
 - Repository: `glanshima/ballot-box`
-- Working branch: `feat/platform-admin-rbac-finance-payment-review`
-- Base branch: `fix/manual-payment-receipt-verification-combined`
+- Working branch: `fix/manual-payment-review-integrity`
+- Base branch: `development`
 - Automatic Vercel Git deployments are disabled and must remain disabled throughout this work.
 - Do not deploy, merge to main, or modify production.
-- Do not apply migrations to any database until implementation and review are complete and the user explicitly authorizes the DEVELOPMENT migration.
+- The DEVELOPMENT migration chain 0031–0039 has since been applied/reconciled under explicit user authorization on the isolated DEVELOPMENT Neon branch. No production migration was performed.
+- Do not apply further migrations to any database until implementation and review are complete and the user explicitly authorizes the specific DEVELOPMENT migration.
 
 ## Approved product decisions
 
@@ -82,7 +83,7 @@ Internal workflow:
 
 - Generate the next sequential Drizzle migration and matching schema/journal/snapshot changes.
 - Inspect the generated SQL carefully; avoid destructive changes and avoid altering existing payment status values unless essential.
-- Do not run migrations against Neon or any other database during implementation.
+- Do not run additional migrations against Neon or any other database during implementation.
 - Provide exact DEVELOPMENT migration commands and verification SQL only after implementation is reviewed.
 - Keep deployment disabled. No Vercel deployment, production migration, merge to main, or production change.
 
