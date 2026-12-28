@@ -77,6 +77,9 @@ describe('receipt amount extraction', () => {
     expect(extractReceiptAmount('Transfer Amount: 125000 NGN')).toBe('125000');
     expect(extractReceiptAmount('Total Amount = 1,250.50')).toBe('1250.50');
     expect(extractReceiptAmount('Amount: $100.00')).toBe('100.00');
+    expect(extractReceiptAmount('Transaction Amount: N20,000.00')).toBe('20000.00');
+    expect(extractReceiptAmount('Amount Paid: N 20,000.00')).toBe('20000.00');
+    expect(extractReceiptAmount('Transaction Amount: NGN20,000.00')).toBe('20000.00');
   });
 
   it('does not guess from unlabelled numbers or unrelated account details', () => {
