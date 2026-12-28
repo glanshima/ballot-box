@@ -6,6 +6,7 @@ import {
   date,
   doublePrecision,
   index,
+  foreignKey,
   integer,
   jsonb,
   pgTable,
@@ -1031,7 +1032,7 @@ export const billingManualPaymentViews = pgTable('billing_manual_payment_views',
 export const billingManualPaymentReviewEvents = pgTable('billing_manual_payment_review_events', {
   id: uuid('id').primaryKey().defaultRandom(),
   paymentId: uuid('payment_id').notNull().references(() => paymentTransactions.id, { onDelete: 'restrict' }),
-  actorAdminId: uuid('actor_admin_id').references(() => admins.id, { onDelete: 'set null' }),
+  actorAdminId: uuid('actor_admin_id').references(() => admins.id, { onDelete: 'restrict' }),
   eventType: text('event_type').notNull(),
   expectedAmountMinor: integer('expected_amount_minor').notNull(),
   submittedAmountMinor: integer('submitted_amount_minor').notNull(),
@@ -1105,6 +1106,8 @@ export const billingManualPaymentRecommendations = pgTable('billing_manual_payme
   unique('billing_manual_payment_recommendations_payment_round_uq').on(t.paymentId, t.reviewRound),
   index('billing_manual_payment_recommendations_reviewer_idx').on(t.reviewerAdminId, t.createdAt),
   index('billing_manual_payment_recommendations_evidence_idx').on(t.evidenceReceiptId),
+  unique('billing_manual_payment_recommendations_id_payment_evidence_uq').on(t.id, t.paymentId, t.evidenceReceiptId),
+  check('billing_manual_payment_recommendations_review_round_positive', sql`${t.reviewRound} > 0`),
 ]);
 
 /** Administrator's final, immutable decision after Finance recommendation. */
@@ -1122,4 +1125,13 @@ export const billingManualPaymentFinalDecisions = pgTable('billing_manual_paymen
   unique('billing_manual_payment_final_decisions_payment_uq').on(t.paymentId),
   index('billing_manual_payment_final_decisions_admin_idx').on(t.administratorId, t.createdAt),
   index('billing_manual_payment_final_decisions_recommendation_idx').on(t.recommendationId),
+  foreignKey({
+    name: 'billing_manual_payment_final_decisions_review_match_fk',
+    columns: [t.recommendationId, t.paymentId, t.evidenceReceiptId],
+    foreignColumns: [
+      billingManualPaymentRecommendations.id,
+      billingManualPaymentRecommendations.paymentId,
+      billingManualPaymentRecommendations.evidenceReceiptId,
+    ],
+  }).onDelete('restrict'),
 ]);
