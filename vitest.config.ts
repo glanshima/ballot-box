@@ -9,6 +9,8 @@ export default defineConfig({
   test: {
     // Preserve Vitest 2 mock-history behavior.
     clearMocks: false,
+    // Integration suites share a disposable Neon database and must not race while parking test super-admins.
+    fileParallelism: false,
     environment: 'node',
     include: ['tests/**/*.test.ts'],
     testTimeout: 30_000,
