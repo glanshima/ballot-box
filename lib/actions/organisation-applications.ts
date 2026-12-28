@@ -53,13 +53,14 @@ export async function submitOrganisationApplication(_prev: ActionState, fd: Form
       return { ok: false, error: 'An application was recently submitted using this official email. Please check that inbox or contact BallotBox support.' };
     }
     const db = getDb();
+    const phoneDigits = v.officialPhone.replace(/\D/g, '');
     const websiteDomain = v.website ? new URL(v.website).hostname.replace(/^www\./, '').toLowerCase() : null;
     const possible = await db.select({ id: organisationApplications.id, organisationName: organisationApplications.organisationName, officialEmail: organisationApplications.officialEmail, officialPhone: organisationApplications.officialPhone, website: organisationApplications.website })
       .from(organisationApplications)
       .where(or(
         ilike(organisationApplications.organisationName, normalise(v.organisationName)),
         eq(organisationApplications.officialEmail, v.officialEmail),
-        eq(organisationApplications.officialPhone, v.officialPhone),
+        sql`regexp_replace(coalesce(${organisationApplications.officialPhone}, ''), '[^0-9]', '', 'g') = ${phoneDigits}`,
         ...(websiteDomain ? [ilike(organisationApplications.website, `%${websiteDomain}%`)] : []),
       )).limit(10);
     const matches = possible.filter(x => normalise(x.organisationName) === normalise(v.organisationName) || x.officialEmail.toLowerCase() === v.officialEmail || x.officialPhone.replace(/\D/g, '') === v.officialPhone.replace(/\D/g, '') || (!!websiteDomain && websiteHost(x.website) === websiteDomain));
@@ -68,7 +69,7 @@ export async function submitOrganisationApplication(_prev: ActionState, fd: Form
     }).from(organisations).where(or(
       ilike(organisations.name, normalise(v.organisationName)),
       eq(organisations.contactEmail, v.officialEmail),
-      eq(organisations.contactPhone, v.officialPhone),
+      sql`regexp_replace(coalesce(${organisations.contactPhone}, ''), '[^0-9]', '', 'g') = ${phoneDigits}`,
       ...(websiteDomain ? [ilike(organisations.brandingWebsite, `%${websiteDomain}%`)] : []),
     )).limit(10);
     const duplicateFields = matches.flatMap(x => [
