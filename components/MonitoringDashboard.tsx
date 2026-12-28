@@ -88,7 +88,7 @@ function MetricCard({
   );
 }
 
-export function MonitoringDashboard({ initialData }: { initialData: MonitoringSnapshot }) {
+export function MonitoringDashboard({ initialData, readOnlyPlatformStaff = false }: { initialData: MonitoringSnapshot; readOnlyPlatformStaff?: boolean }) {
   const searchParams = useSearchParams();
   const queryString = searchParams.toString();
   const snapshotUrl = queryString ? `/api/admin/monitoring?${queryString}` : '/api/admin/monitoring';
@@ -300,9 +300,9 @@ export function MonitoringDashboard({ initialData }: { initialData: MonitoringSn
           return (
             <li key={election.id}>
               <article className="card group relative isolate space-y-3 transition duration-150 hover:border-indigo-400 hover:shadow-md !p-4 sm:!p-5">
-                <Link href={`/admin/elections/${election.id}`} aria-label={`Open election ${election.title}`} className="absolute inset-0 z-10 rounded-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-700">
+                {!readOnlyPlatformStaff && <Link href={`/admin/elections/${election.id}`} aria-label={`Open election ${election.title}`} className="absolute inset-0 z-10 rounded-surface focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-700">
                   <span className="sr-only">Open election {election.title}</span>
-                </Link>
+                </Link>}
                 <div className="pointer-events-none relative z-20 space-y-3">
                   <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
                     <div className="flex min-w-0 items-start gap-2">
@@ -345,9 +345,9 @@ export function MonitoringDashboard({ initialData }: { initialData: MonitoringSn
                         <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className="mt-0.5 h-4 w-4 shrink-0 text-amber-700"><path fillRule="evenodd" d="M9.1 2.3a1.05 1.05 0 0 1 1.8 0l7.6 13.2a1.05 1.05 0 0 1-.9 1.55H2.4a1.05 1.05 0 0 1-.9-1.55l7.6-13.2ZM10 6.5a.8.8 0 0 0-.8.8v3.9a.8.8 0 1 0 1.6 0V7.3a.8.8 0 0 0-.8-.8Zm0 8.2a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clipRule="evenodd" /></svg>
                         <span className="min-w-0"><strong>Attention:</strong> {election.attention}{isDraftSetupAttention(election) ? ' · Resolve before launch.' : ''}</span>
                       </p>
-                      <Link href={attentionHref(election)} className="pointer-events-auto relative z-30 shrink-0 whitespace-nowrap font-semibold text-amber-900 underline decoration-amber-500 underline-offset-2 hover:text-amber-950">
+                      {!readOnlyPlatformStaff && <Link href={attentionHref(election)} className="pointer-events-auto relative z-30 shrink-0 whitespace-nowrap font-semibold text-amber-900 underline decoration-amber-500 underline-offset-2 hover:text-amber-950">
                         {attentionAction(election)}
-                      </Link>
+                      </Link>}
                     </div>
                   )}
                 </div>
