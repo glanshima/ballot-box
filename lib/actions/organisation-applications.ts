@@ -10,7 +10,7 @@ import { generateToken, hashToken } from '@/lib/tokens';
 import { checkLimitClosed, getClientIp } from '@/lib/ratelimit';
 import { appUrl } from '@/lib/env';
 import { sendOrganisationApplicationVerificationEmail } from '@/lib/email';
-import { getStr, type ActionState } from '@/lib/action-utils';
+import type { ActionState } from '@/lib/action-utils';
 
 const schema = z.object({
   organisationName: z.string().trim().min(2).max(160),
