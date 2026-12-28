@@ -142,3 +142,15 @@ export async function sendNominationOtpEmail(args: {
     templateKey: 'nomination_otp',
   });
 }
+
+/** Sends the official-email verification link for a public organisation application. */
+export async function sendOrganisationApplicationVerificationEmail(args: { to: string; organisationName: string; link: string }) {
+  const name = esc(args.organisationName);
+  await deliverEmail({
+    to: args.to,
+    subject: 'Verify your BallotBox organisation application',
+    text: `Hello,\n\nBallotBox received an organisation application for ${args.organisationName}. Verify the organisation's official email using this one-time link (expires in 30 minutes):\n${args.link}\n\nIf you did not submit this application, ignore this email. No organisation or administrator account is created by submitting an application.\n`,
+    html: renderElectionEmailShell(`<p>Hello,</p><p>BallotBox received an organisation application for <strong>${name}</strong>.</p>${renderEmailButton('Verify official email', args.link)}<p style="color:#555">This one-time link expires in 30 minutes. If you did not submit this application, ignore this email. Submitting an application does not create an organisation or administrator account.</p>`),
+    templateKey: 'organisation_application_verification',
+  });
+}
