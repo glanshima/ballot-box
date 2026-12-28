@@ -198,6 +198,7 @@ d('manual payment staged review (integration)', () => {
     const [replacementReceipt] = await db.insert(s.billingReceipts).values({
       organisationId: fixture.organisation.id,
       uploadedByAdminId: submitter.id,
+      reference: replacementReference,
       contentType: 'image/png',
       contentBase64: 'cmVwbGFjZW1lbnQtZXZpZGVuY2U=',
       extractionStatus: 'manual',
