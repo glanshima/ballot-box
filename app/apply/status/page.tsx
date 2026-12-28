@@ -6,7 +6,7 @@ import { organisationApplications, organisationApplicationEvents } from '@/lib/d
 import { hashToken, TOKEN_REGEX } from '@/lib/tokens';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: 'Application status' };
+export const metadata = { title: 'Application status', robots: { index: false, follow: false }, referrer: 'no-referrer' };
 
 const labels: Record<string, string> = {
   pending_review: 'Pending review',
