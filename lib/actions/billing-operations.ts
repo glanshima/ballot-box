@@ -426,7 +426,7 @@ export async function decideManualPayment(_prev: ActionState, fd: FormData) {
           verified_by_admin_id = ${actor.id}::uuid,
           verified_at = now(), updated_at = now(),
           verification_metadata = p.verification_metadata || jsonb_build_object(
-            'administratorDecision', ${decision === 'approve' ? 'verified' : 'rejected'},
+            'administratorDecision', ${decision === 'approve' ? 'verified' : 'rejected'}::text,
             'administratorNote', ${note}::text, 'financeRecommendation', ${target.recommendation}::text)
         FROM locked l, decision d
         WHERE p.id = l.id
