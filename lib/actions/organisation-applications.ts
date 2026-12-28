@@ -3,7 +3,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { headers } from 'next/headers';
 import { redirect, unstable_rethrow } from 'next/navigation';
-import { and, eq, gt, ilike, isNull, or, sql } from 'drizzle-orm';
+import { eq, ilike, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDb, rowsOf } from '@/lib/db/client';
 import { organisationApplications, organisationApplicationEvents, organisations } from '@/lib/db/schema';
