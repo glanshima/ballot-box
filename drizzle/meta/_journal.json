@@ -2,264 +2,43 @@
   "version": "7",
   "dialect": "postgresql",
   "entries": [
-    {
-      "idx": 0,
-      "version": "7",
-      "when": 1794757471374,
-      "tag": "0000_curvy_stingray",
-      "breakpoints": true
-    },
-    {
-      "idx": 1,
-      "version": "7",
-      "when": 1794765047366,
-      "tag": "0001_audit_append_only~",
-      "breakpoints": true
-    },
-    {
-      "idx": 2,
-      "version": "7",
-      "when": 1794765204363,
-      "tag": "0002_audit_append_only",
-      "breakpoints": true
-    },
-    {
-      "idx": 3,
-      "version": "7",
-      "when": 1794794776330,
-      "tag": "0003_keen_manta",
-      "breakpoints": true
-    },
-    {
-      "idx": 4,
-      "version": "7",
-      "when": 1794928027066,
-      "tag": "0004_optimal_richard_fisk",
-      "breakpoints": true
-    },
-    {
-      "idx": 5,
-      "version": "7",
-      "when": 1796250020046,
-      "tag": "0005_v3_claim_outbox_venue",
-      "breakpoints": true
-    },
-    {
-      "idx": 6,
-      "version": "7",
-      "when": 1796316326180,
-      "tag": "0006_orange_inertia",
-      "breakpoints": true
-    },
-    {
-      "idx": 7,
-      "version": "7",
-      "when": 1796318683894,
-      "tag": "0007_demonic_glorian",
-      "breakpoints": true
-    },
-    {
-      "idx": 8,
-      "version": "7",
-      "when": 1796319163955,
-      "tag": "0008_loud_slayback",
-      "breakpoints": true
-    },
-    {
-      "idx": 9,
-      "version": "7",
-      "when": 1796327551909,
-      "tag": "0009_election_branding",
-      "breakpoints": true
-    },
-    {
-      "idx": 10,
-      "version": "7",
-      "when": 1796337491942,
-      "tag": "0010_election_letterhead",
-      "breakpoints": true
-    },
-    {
-      "idx": 11,
-      "version": "7",
-      "when": 1796348695728,
-      "tag": "0011_purple_shinobi_shaw",
-      "breakpoints": true
-    },
-    {
-      "idx": 12,
-      "version": "7",
-      "when": 1796354159814,
-      "tag": "0012_rich_rocket_racer",
-      "breakpoints": true
-    },
-    {
-      "idx": 13,
-      "version": "7",
-      "when": 1796487108430,
-      "tag": "0013_ordinary_cardiac",
-      "breakpoints": true
-    },
-    {
-      "idx": 14,
-      "version": "7",
-      "when": 1796539381099,
-      "tag": "0014_runoff_tie_management",
-      "breakpoints": true
-    },
-    {
-      "idx": 15,
-      "version": "7",
-      "when": 1796539559637,
-      "tag": "0015_runoff_integrity",
-      "breakpoints": true
-    },
-    {
-      "idx": 16,
-      "version": "7",
-      "when": 1796570712080,
-      "tag": "0016_square_thor",
-      "breakpoints": true
-    },
-    {
-      "idx": 17,
-      "version": "7",
-      "when": 1796611633206,
-      "tag": "0017_nominee_contact_requirement",
-      "breakpoints": true
-    },
-    {
-      "idx": 18,
-      "version": "7",
-      "when": 1796692375226,
-      "tag": "0018_zippy_crusher_hogan",
-      "breakpoints": true
-    },
-    {
-      "idx": 19,
-      "version": "7",
-      "when": 1796723780610,
-      "tag": "0019_email_invitation_delivery",
-      "breakpoints": true
-    },
-    {
-      "idx": 20,
-      "version": "7",
-      "when": 1796729271221,
-      "tag": "0020_woozy_abomination",
-      "breakpoints": true
-    },
-    {
-      "idx": 21,
-      "version": "7",
-      "when": 1796729480912,
-      "tag": "0021_secret_lenny_balinger",
-      "breakpoints": true
-    },
-    {
-      "idx": 22,
-      "version": "7",
-      "when": 1796730275172,
-      "tag": "0022_nostalgic_clea",
-      "breakpoints": true
-    },
-    {
-      "idx": 23,
-      "version": "7",
-      "when": 1796980836361,
-      "tag": "0023_vengeful_silk_fever",
-      "breakpoints": true
-    },
-    {
-      "idx": 24,
-      "version": "7",
-      "when": 1796981029677,
-      "tag": "0024_magenta_madame_web",
-      "breakpoints": true
-    },
-    {
-      "idx": 25,
-      "version": "7",
-      "when": 1796982091057,
-      "tag": "0025_breezy_ender_wiggin",
-      "breakpoints": true
-    },
-    {
-      "idx": 26,
-      "version": "7",
-      "when": 1796983000000,
-      "tag": "0026_organisation_department_branding",
-      "breakpoints": true
-    },
-    {
-      "idx": 27,
-      "version": "7",
-      "when": 1797090000000,
-      "tag": "0027_department_soft_archive",
-      "breakpoints": true
-    },
-    {
-      "idx": 28,
-      "version": "7",
-      "when": 1797091000000,
-      "tag": "0028_election_entitlements",
-      "breakpoints": true
-    },
-    {
-      "idx": 29,
-      "version": "7",
-      "when": 1798138642057,
-      "tag": "0029_old_living_mummy",
-      "breakpoints": true
-    },
-    {
-      "idx": 30,
-      "version": "7",
-      "when": 1798146433879,
-      "tag": "0030_simple_bloodstorm",
-      "breakpoints": true
-    },
-    {
-      "idx": 31,
-      "version": "7",
-      "when": 1798230000000,
-      "tag": "0031_billing_plans_and_manual_review",
-      "breakpoints": true
-    },
-    {
-      "idx": 32,
-      "version": "7",
-      "when": 1798233600000,
-      "tag": "0032_receipt_extraction_evidence",
-      "breakpoints": true
-    },
-    {
-      "idx": 33,
-      "version": "7",
-      "when": 1798237200000,
-      "tag": "0033_billing_payment_views",
-      "breakpoints": true
-    },
-    {
-      "idx": 34,
-      "version": "7",
-      "when": 1798310000000,
-      "tag": "0034_platform_staff_rbac",
-      "breakpoints": true
-    },
-    {
-      "idx": 35,
-      "version": "7",
-      "when": 1798310060000,
-      "tag": "0035_staged_manual_payment_review",
-      "breakpoints": true
-    },
-    {
-      "idx": 36,
-      "version": "7",
-      "when": 1798310120000,
-      "tag": "0036_manual_payment_evidence_rounds",
-      "breakpoints": true
-    }
+    {"idx":0,"version":"7","when":1794757471374,"tag":"0000_curvy_stingray","breakpoints":true},
+    {"idx":1,"version":"7","when":1794765047366,"tag":"0001_audit_append_only~","breakpoints":true},
+    {"idx":2,"version":"7","when":1794765204363,"tag":"0002_audit_append_only","breakpoints":true},
+    {"idx":3,"version":"7","when":1794794776330,"tag":"0003_keen_manta","breakpoints":true},
+    {"idx":4,"version":"7","when":1794928027066,"tag":"0004_optimal_richard_fisk","breakpoints":true},
+    {"idx":5,"version":"7","when":1796250020046,"tag":"0005_v3_claim_outbox_venue","breakpoints":true},
+    {"idx":6,"version":"7","when":1796316326180,"tag":"0006_orange_inertia","breakpoints":true},
+    {"idx":7,"version":"7","when":1796318683895,"tag":"0007_demonic_glorian","breakpoints":true},
+    {"idx":8,"version":"7","when":1796319163955,"tag":"0008_loud_slayback","breakpoints":true},
+    {"idx":9,"version":"7","when":1796327551909,"tag":"0009_election_branding","breakpoints":true},
+    {"idx":10,"version":"7","when":1796337491942,"tag":"0010_election_letterhead","breakpoints":true},
+    {"idx":11,"version":"7","when":1796348695728,"tag":"0011_purple_shinobi_shaw","breakpoints":true},
+    {"idx":12,"version":"7","when":1796354159814,"tag":"0012_rich_rocket_racer","breakpoints":true},
+    {"idx":13,"version":"7","when":1796487108430,"tag":"0013_ordinary_cardiac","breakpoints":true},
+    {"idx":14,"version":"7","when":1796539381099,"tag":"0014_runoff_tie_management","breakpoints":true},
+    {"idx":15,"version":"7","when":1796539559637,"tag":"0015_runoff_integrity","breakpoints":true},
+    {"idx":16,"version":"7","when":1796570712080,"tag":"0016_square_thor","breakpoints":true},
+    {"idx":17,"version":"7","when":1796611633206,"tag":"0017_nominee_contact_requirement","breakpoints":true},
+    {"idx":18,"version":"7","when":1796692375226,"tag":"0018_zippy_crusher_hogan","breakpoints":true},
+    {"idx":19,"version":"7","when":1796723780610,"tag":"0019_email_invitation_delivery","breakpoints":true},
+    {"idx":20,"version":"7","when":1796729271221,"tag":"0020_woozy_abomination","breakpoints":true},
+    {"idx":21,"version":"7","when":1796729480912,"tag":"0021_secret_lenny_balinger","breakpoints":true},
+    {"idx":22,"version":"7","when":1796730275172,"tag":"0022_nostalgic_clea","breakpoints":true},
+    {"idx":23,"version":"7","when":1796980836361,"tag":"0023_vengeful_silk_fever","breakpoints":true},
+    {"idx":24,"version":"7","when":1796981029677,"tag":"0024_magenta_madame_web","breakpoints":true},
+    {"idx":25,"version":"7","when":1796982091059,"tag":"0025_breezy_ender_wiggin","breakpoints":true},
+    {"idx":26,"version":"7","when":1796983000000,"tag":"0026_organisation_department_branding","breakpoints":true},
+    {"idx":27,"version":"7","when":1797090000000,"tag":"0027_department_soft_archive","breakpoints":true},
+    {"idx":28,"version":"7","when":1797091000000,"tag":"0028_election_entitlements","breakpoints":true},
+    {"idx":29,"version":"7","when":1798138642057,"tag":"0029_old_living_mummy","breakpoints":true},
+    {"idx":30,"version":"7","when":1798146433879,"tag":"0030_simple_bloodstorm","breakpoints":true},
+    {"idx":31,"version":"7","when":1798230000000,"tag":"0031_billing_plans_and_manual_review","breakpoints":true},
+    {"idx":32,"version":"7","when":1798233600000,"tag":"0032_receipt_extraction_evidence","breakpoints":true},
+    {"idx":33,"version":"7","when":1798237200000,"tag":"0033_billing_payment_views","breakpoints":true},
+    {"idx":34,"version":"7","when":1798310000000,"tag":"0034_platform_staff_rbac","breakpoints":true},
+    {"idx":35,"version":"7","when":1798310060000,"tag":"0035_staged_manual_payment_review","breakpoints":true},
+    {"idx":36,"version":"7","when":1798310120000,"tag":"0036_manual_payment_evidence_rounds","breakpoints":true},
+    {"idx":37,"version":"7","when":1798310180000,"tag":"0037_manual_payment_review_integrity","breakpoints":true}
   ]
 }
