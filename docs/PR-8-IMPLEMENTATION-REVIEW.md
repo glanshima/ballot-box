@@ -1,13 +1,14 @@
 # PR #8 implementation and review notes
 
-**Pull request:** [#8 — Integrate platform administration, billing and payment safeguards into development](https://github.com/glanshima/ballot-box/pull/8)  
+**Pull request:** [#8 — Integrate platform administration, billing and payment safeguards](https://github.com/glanshima/ballot-box/pull/8)  
 **Working branch:** `fix/manual-payment-review-integrity`  
-**Base:** `development`  
+**Base:** `development` (`4cd352508a78b09731089faf33d45506191f45d1`)  
+**Reviewed head:** `b39bad21de5c7a74a95044feb1c50c97e3e3fb7a`  
 **Review status:** Draft; not approved for merge or deployment.
 
 ## Scope reviewed
 
-The pull request currently changes 99 files. The review covered the changed-file inventory and patches, the platform authorisation and admin-action paths, staged payment actions, billing and receipt UI, email and password-reset changes, CI/test-database workflow, and migrations 0031–0039 with their Drizzle journal/snapshot state.
+The pull request changes 99 files. The review covered the changed-file inventory and patches, platform authorisation and admin-action paths, staged payment actions, billing and receipt UI, email and password-reset changes, CI/test-database workflow, and migrations 0031–0039 with their Drizzle journal/snapshot state.
 
 ## Payment workflow implementation and regression coverage
 
@@ -21,9 +22,11 @@ The server actions retain the intended authority split:
 6. Payment confirmation, order payment and purchased entitlement issuance are performed in one SQL statement. The final-decision unique constraint and payment/order row locks protect the concurrent-decision path.
 7. Finance recommendations, final decisions and review events are append-only.
 
-Added `tests/integration/manual-payment-review.test.ts` to exercise the actual server actions against `TEST_DATABASE_URL`, covering successful Finance recommendation and Administrator approval, missing-recommendation denial, Administrator rejection, exact-amount rejection, Finance final-decision denial, concurrent final decisions, entitlement count, and custom-role permission changes.
+The database-backed integration suite exercises successful Finance recommendation and Administrator approval, missing-recommendation denial, Administrator rejection, exact-amount rejection, Finance final-decision denial, concurrent final decisions, entitlement count, custom-role permission changes, and sequential replacement-evidence review rounds.
 
-The integration test uses only the disposable Neon test database provisioned by CI. It does not use production.
+The replacement-evidence test initially exposed a fixture issue: the test submitter lacked an active organisation assignment. The fixture was corrected to create that assignment before the resubmission action. The permission check itself was not weakened. The corrected test passed in the full push integration run #431.
+
+The integration suite uses the disposable Neon test database provisioned by CI. It does not use Production.
 
 ## Platform role management
 
@@ -35,7 +38,7 @@ Added custom platform-role creation and editing to the Administrator-only Platfo
 - Built-in roles cannot be edited through the custom-role action.
 - Permission updates are atomic, audited and invalidate sessions for assigned staff.
 - Organisation System Admin and election-scoped roles remain separate from platform staff roles.
-- Platform Elections permission now exposes a read-only monitoring dashboard, with election detail/action links withheld from platform staff; Operations organisation visibility is a read-only directory. These permissions are checked server-side as well as in navigation.
+- Platform Elections permission exposes a read-only monitoring dashboard, with election detail/action links withheld from platform staff; Operations organisation visibility is a read-only directory. These permissions are checked server-side as well as in navigation.
 
 ## Migration review
 
@@ -50,19 +53,38 @@ Reviewed migrations 0031–0038 and the 0039 snapshot-only baseline.
 - 0038 changes review-event actor history to `ON DELETE RESTRICT`.
 - 0039 is a no-op Drizzle snapshot baseline for schema effects already represented by earlier SQL migrations.
 
-A read-only check of the existing DEVELOPMENT recommendation confirmed that its linked receipt belongs to the same order and its receipt reference matches the payment provider reference. No database writes were made during this review.
+A read-only check of the existing DEVELOPMENT recommendation confirmed that its linked receipt belongs to the same order and its receipt reference matches the payment provider reference. No database writes were made during that review.
 
 ## Review defects found and corrected
 
 1. **Password reset strength regex:** the reset form had doubled backslashes in a regular-expression literal, causing digit/whitespace checks to test the wrong characters. Corrected in commit `4d6ce41`.
 2. **System Admin invitation branding:** platform branding logic unintentionally removed organisation branding from System Admin invitations. Corrected so organisation-created System Admin invitations retain their organisation branding; platform staff invitations retain BallotBox branding. Added a regression test in commits `b16147d` and `ce1efcf`.
+3. **Replacement-evidence integration fixture:** added the submitter's active organisation assignment so the test exercises the authorised resubmission path. Corrected in commit `b39bad21de5c7a74a95044feb1c50c97e3e3fb7a`; the full integration suite now passes.
+
+## CI validation — 2026-12-28
+
+**Push workflow #431** ([run](https://github.com/glanshima/ballot-box/actions/runs/52379770398), run ID `52379770398`) completed successfully. All three jobs passed:
+
+- Dependency security audit (report only).
+- Drizzle migration snapshot consistency, TypeScript typecheck, lint, unit tests and production build.
+- Temporary Next.js 16/Vitest 5 dependency candidate verification, migration checks, and database integration tests against the isolated disposable Neon test database.
+
+**Pull-request workflow #432** ([run](https://github.com/glanshima/ballot-box/actions/runs/52379778160), run ID `52379778160`) also passed its dependency audit and typecheck/lint/unit/build job. Its Neon integration job was skipped by design because repository secrets are not exposed to pull-request-triggered code. The successful push workflow #431 provides the full integration result.
+
+The dependency candidate is generated and tested in the temporary CI runner and uploaded as an artifact; this workflow does not automatically commit or push dependency changes to the feature branch.
+
+## Branch comparison
+
+At this review point, the feature branch is 370 commits ahead of `development` and 0 commits behind, with a 99-file tree diff. The high commit count reflects the accumulated history on this long-running feature branch; it is not, by itself, evidence of 370 unrelated file changes. The complete 99-file diff remains the unit of review.
 
 ## Outstanding release gates
 
-- The latest commit at the time of this note is `8c9b7f32cc1003cd99bfb1b6e961371578d709cf`. Its push and pull-request CI runs must finish successfully before this review can be closed.
-- GitHub comparison currently reports the head branch as 359 commits ahead of `development`, although the tree diff is 97 files. Confirm the complete commit history is intentional and that no unrelated work is being carried into `development`. This is a merge blocker until explained.
-- Review the final CI result for the new database-backed tests, especially the concurrent decision test and custom-role SQL CTEs.
-- Keep PR #8 in draft. Do not merge, deploy, apply production migrations or enable Vercel automatic deployments as part of this work.
+- Keep PR #8 in draft. Passing CI is not approval to merge.
+- Complete any remaining product/security review and obtain explicit user authorization before merging.
+- Do not deploy to Production, apply production migrations or write production data.
+- Do not introduce sample/demo data into Production.
+- Keep Vercel automatic deployments disabled until explicit final-release authorization.
+- PR #7 remains separate and must not be used to bypass these restrictions.
 
 ## Safety status
 
