@@ -7,7 +7,7 @@
 
 ## Scope reviewed
 
-The pull request currently changes 97 files. The review covered the changed-file inventory and patches, the platform authorisation and admin-action paths, staged payment actions, billing and receipt UI, email and password-reset changes, CI/test-database workflow, and migrations 0031–0039 with their Drizzle journal/snapshot state.
+The pull request currently changes 98 files. The review covered the changed-file inventory and patches, the platform authorisation and admin-action paths, staged payment actions, billing and receipt UI, email and password-reset changes, CI/test-database workflow, and migrations 0031–0039 with their Drizzle journal/snapshot state.
 
 ## Payment workflow implementation and regression coverage
 
@@ -21,7 +21,7 @@ The server actions retain the intended authority split:
 6. Payment confirmation, order payment and purchased entitlement issuance are performed in one SQL statement. The final-decision unique constraint and payment/order row locks protect the concurrent-decision path.
 7. Finance recommendations, final decisions and review events are append-only.
 
-Added `tests/integration/manual-payment-review.test.ts` to exercise the actual server actions against `TEST_DATABASE_URL`, covering successful Finance recommendation and Administrator approval, exact-amount rejection, Finance final-decision denial, concurrent final decisions, entitlement count, and custom-role permission changes.
+Added `tests/integration/manual-payment-review.test.ts` to exercise the actual server actions against `TEST_DATABASE_URL`, covering successful Finance recommendation and Administrator approval, missing-recommendation denial, Administrator rejection, exact-amount rejection, Finance final-decision denial, concurrent final decisions, entitlement count, and custom-role permission changes.
 
 The integration test uses only the disposable Neon test database provisioned by CI. It does not use production.
 
@@ -59,7 +59,7 @@ A read-only check of the existing DEVELOPMENT recommendation confirmed that its 
 ## Outstanding release gates
 
 - The latest commit at the time of this note is `8c9b7f32cc1003cd99bfb1b6e961371578d709cf`. Its push and pull-request CI runs must finish successfully before this review can be closed.
-- GitHub comparison currently reports the head branch as 347 commits ahead of `development`, although the tree diff is 97 files. Confirm the complete commit history is intentional and that no unrelated work is being carried into `development`. This is a merge blocker until explained.
+- GitHub comparison currently reports the head branch as 349 commits ahead of `development`, although the tree diff is 97 files. Confirm the complete commit history is intentional and that no unrelated work is being carried into `development`. This is a merge blocker until explained.
 - Review the final CI result for the new database-backed tests, especially the concurrent decision test and custom-role SQL CTEs.
 - Keep PR #8 in draft. Do not merge, deploy, apply production migrations or enable Vercel automatic deployments as part of this work.
 
