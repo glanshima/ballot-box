@@ -55,14 +55,11 @@ enabled('organisation application email correction (integration)', () => {
     expect(requested?.official_email).toBe(originalEmail);
     expect(requested?.verification_token_hash).toBe(hashToken(originalVerificationToken));
 
-    const blockedSameContact = await db.execute(sql`
-      SELECT count(*)::int AS count
-      FROM organisation_applications
-      WHERE reference = ${reference}
-        AND lower(applicant_email) <> lower(official_email)
-        AND lower(applicant_email) <> lower(applicant_email)
+    const independentContact = await db.execute(sql`
+      SELECT lower(applicant_email) <> lower(${correctedEmail}) AS is_independent
+      FROM organisation_applications WHERE reference = ${reference}
     `);
-    expect(rowsOf<{ count: number }>(blockedSameContact)[0]?.count).toBe(0);
+    expect(rowsOf<{ is_independent: boolean }>(independentContact)[0]?.is_independent).toBe(true);
 
     const confirmed = await db.execute(sql`
       WITH corrected AS (
