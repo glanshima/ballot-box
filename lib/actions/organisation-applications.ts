@@ -185,6 +185,7 @@ export async function requestOrganisationApplicationEmailCorrection(_prev: Actio
       WITH requested AS (
         UPDATE organisation_applications
         SET pending_official_email = ${correctedEmail}, email_correction_token_hash = ${hashToken(token)},
+            verification_token_hash = NULL, verification_expires_at = NULL,
             email_correction_expires_at = ${expires}, updated_at = ${now}
         WHERE reference = ${ref} AND email_verified_at IS NULL AND status = 'pending_review'
           AND lower(applicant_email) <> lower(official_email)
