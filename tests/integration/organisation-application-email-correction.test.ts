@@ -39,21 +39,50 @@ enabled('organisation application email correction (integration)', () => {
     `);
 
     const request = await db.execute(sql`
-      UPDATE organisation_applications
-      SET pending_official_email = ${correctedEmail},
-          email_correction_token_hash = ${hashToken(correctionToken)},
-          email_correction_expires_at = ${new Date(now.getTime() + 30 * 60 * 1000)}
-      WHERE reference = ${reference}
-        AND email_verified_at IS NULL
-        AND status = 'pending_review'
-        AND lower(applicant_email) <> lower(official_email)
-        AND lower(applicant_email) <> ${correctedEmail}
-        AND lower(official_email) <> ${correctedEmail}
-      RETURNING official_email, verification_token_hash
+      WITH requested AS (
+        UPDATE organisation_applications
+        SET pending_official_email = ${correctedEmail},
+            email_correction_token_hash = ${hashToken(correctionToken)},
+            email_correction_expires_at = ${new Date(now.getTime() + 30 * 60 * 1000)}
+        WHERE reference = ${reference}
+          AND email_verified_at IS NULL
+          AND status = 'pending_review'
+          AND lower(applicant_email) <> lower(official_email)
+          AND lower(applicant_email) <> ${correctedEmail}
+          AND lower(official_email) <> ${correctedEmail}
+        RETURNING id, official_email, verification_token_hash
+      ), recorded AS (
+        INSERT INTO organisation_application_events (application_id, event_type, actor_type, details)
+        SELECT id, 'official_email_correction_requested', 'applicant',
+          jsonb_build_object(
+            'previousOfficialEmail', official_email,
+            'requestedEmail', ${correctedEmail},
+            'authorisationSentToApplicantContact', true
+          )
+        FROM requested
+        RETURNING application_id
+      )
+      SELECT r.official_email, r.verification_token_hash
+      FROM requested r JOIN recorded e ON e.application_id = r.id
     `);
     const [requested] = rowsOf<{ official_email: string; verification_token_hash: string }>(request);
     expect(requested?.official_email).toBe(originalEmail);
     expect(requested?.verification_token_hash).toBe(hashToken(originalVerificationToken));
+
+    const audit = await db.execute(sql`
+      SELECT details->>'previousOfficialEmail' AS previous_email,
+             details->>'requestedEmail' AS requested_email,
+             details->>'authorisationSentToApplicantContact' AS contact_authorisation
+      FROM organisation_application_events
+      WHERE application_id = (
+        SELECT id FROM organisation_applications WHERE reference = ${reference}
+      )
+        AND event_type = 'official_email_correction_requested'
+    `);
+    const [auditEvent] = rowsOf<{ previous_email: string; requested_email: string; contact_authorisation: string }>(audit);
+    expect(auditEvent?.previous_email).toBe(originalEmail);
+    expect(auditEvent?.requested_email).toBe(correctedEmail);
+    expect(auditEvent?.contact_authorisation).toBe('true');
 
     const independentContact = await db.execute(sql`
       SELECT lower(applicant_email) <> lower(${correctedEmail}) AS is_independent
