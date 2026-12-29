@@ -56,7 +56,7 @@ enabled('organisation application email correction (integration)', () => {
         SELECT id, 'official_email_correction_requested', 'applicant',
           jsonb_build_object(
             'previousOfficialEmail', official_email,
-            'requestedEmail', ${correctedEmail},
+            'requestedEmail', ${correctedEmail}::text,
             'authorisationSentToApplicantContact', true
           )
         FROM requested
