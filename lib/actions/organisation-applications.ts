@@ -10,7 +10,7 @@ import { organisationApplications, organisationApplicationEvents, organisations 
 import { generateToken, hashToken } from '@/lib/tokens';
 import { checkLimitClosed, getClientIp } from '@/lib/ratelimit';
 import { appUrl } from '@/lib/env';
-import { sendOrganisationApplicationVerificationEmail } from '@/lib/email';
+import { sendOrganisationApplicationVerificationEmail, sendOrganisationApplicationEmailCorrectionAuthorisation } from '@/lib/email';
 import type { ActionState } from '@/lib/action-utils';
 
 const schema = z.object({
@@ -162,5 +162,97 @@ export async function confirmOrganisationApplicationEmail(_prev: ActionState, fd
     unstable_rethrow(error);
     console.error('[organisation-application] email verification failed', error);
     return { ok: false, error: 'We could not verify this email right now. Please try again later.' };
+  }
+}
+
+
+const correctionRequestSchema = z.object({
+  reference: z.string().trim().toUpperCase().regex(/^BB-ORG-\\d{4}-\\d{6}$/),
+  correctedEmail: z.string().trim().toLowerCase().email().max(254),
+}).strict();
+
+export async function requestOrganisationApplicationEmailCorrection(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  try {
+    const ip = getClientIp(await headers());
+    if (!await checkLimitClosed('organisationApplicationCorrectionIp', ip)) return { ok: false, error: 'We cannot process another request from this connection right now. Please try again later.' };
+    const raw = Object.fromEntries(Array.from(fd.entries()).filter(([key]) => !key.startsWith('$ACTION_')));
+    const parsed = correctionRequestSchema.safeParse(raw);
+    if (!parsed.success) return { ok: false, error: 'Enter a valid application reference and corrected email address.' };
+    const { reference: ref, correctedEmail } = parsed.data;
+    if (!await checkLimitClosed('organisationApplicationCorrectionRef', hashToken(ref))) return { ok: false, error: 'A correction request was recently made for this reference. Please check the applicant contact inbox or contact BallotBox support.' };
+    const token = generateToken(), now = new Date(), expires = new Date(now.getTime() + 30 * 60 * 1000), db = getDb();
+    const result = await db.execute(sql`
+      WITH requested AS (
+        UPDATE organisation_applications
+        SET pending_official_email = ${correctedEmail}, email_correction_token_hash = ${hashToken(token)},
+            email_correction_expires_at = ${expires}, updated_at = ${now}
+        WHERE reference = ${ref} AND email_verified_at IS NULL AND status = 'pending_review'
+          AND lower(applicant_email) <> lower(official_email)
+          AND lower(applicant_email) <> ${correctedEmail}
+          AND lower(official_email) <> ${correctedEmail}
+        RETURNING id, applicant_email, organisation_name
+      ), recorded AS (
+        INSERT INTO organisation_application_events (application_id, event_type, actor_type, details)
+        SELECT id, 'official_email_correction_requested', 'applicant',
+          jsonb_build_object('requestedEmail', ${correctedEmail}, 'authorisationSentToApplicantContact', true) FROM requested
+        RETURNING application_id
+      )
+      SELECT r.id, r.applicant_email, r.organisation_name FROM requested r JOIN recorded e ON e.application_id = r.id
+    `);
+    const [row] = rowsOf<{ id: string; applicant_email: string; organisation_name: string }>(result);
+    if (row) {
+      try {
+        await sendOrganisationApplicationEmailCorrectionAuthorisation({ to: row.applicant_email, organisationName: row.organisation_name, link: `${appUrl()}/apply/correct-email/confirm?token=${encodeURIComponent(token)}` });
+        await db.insert(organisationApplicationEvents).values({ applicationId: row.id, eventType: 'official_email_correction_authorisation_sent', actorType: 'system', details: {} });
+      } catch {
+        await db.insert(organisationApplicationEvents).values({ applicationId: row.id, eventType: 'official_email_correction_authorisation_failed', actorType: 'system', details: {} });
+      }
+    }
+    return { ok: true, message: 'If the application is eligible, an authorisation link has been sent to the applicant contact email already recorded on the application. Check that inbox, including spam. If you cannot access it, contact BallotBox support.' };
+  } catch (error) {
+    console.error('[organisation-application] email correction request failed', error);
+    return { ok: false, error: 'We could not process this request right now. Please try again later.' };
+  }
+}
+
+export async function confirmOrganisationApplicationEmailCorrection(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  try {
+    const token = String(fd.get('token') ?? '');
+    if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return { ok: false, error: 'This authorisation link is invalid.' };
+    const ip = getClientIp(await headers());
+    if (!await checkLimitClosed('organisationApplicationCorrectionConfirmIp', ip)) return { ok: false, error: 'Too many confirmation attempts. Please try again later.' };
+    const now = new Date(), verificationToken = generateToken(), db = getDb();
+    const result = await db.execute(sql`
+      WITH corrected AS (
+        UPDATE organisation_applications
+        SET official_email = pending_official_email, pending_official_email = NULL,
+            email_correction_token_hash = NULL, email_correction_expires_at = NULL,
+            verification_token_hash = ${hashToken(verificationToken)},
+            verification_expires_at = ${new Date(now.getTime() + 30 * 60 * 1000)},
+            email_verified_at = NULL, updated_at = ${now}
+        WHERE email_correction_token_hash = ${hashToken(token)} AND email_correction_expires_at > ${now}
+          AND pending_official_email IS NOT NULL AND email_verified_at IS NULL AND status = 'pending_review'
+        RETURNING id, official_email, organisation_name
+      ), recorded AS (
+        INSERT INTO organisation_application_events (application_id, event_type, actor_type, details)
+        SELECT id, 'official_email_correction_confirmed', 'applicant',
+          jsonb_build_object('correctedEmail', official_email, 'verificationEmailRequired', true) FROM corrected
+        RETURNING application_id
+      )
+      SELECT c.id, c.official_email, c.organisation_name FROM corrected c JOIN recorded e ON e.application_id = c.id
+    `);
+    const [row] = rowsOf<{ id: string; official_email: string; organisation_name: string }>(result);
+    if (!row) return { ok: false, error: 'This authorisation link has expired, has already been used, or the application is no longer eligible. Request a new link or contact BallotBox support.' };
+    try {
+      await sendOrganisationApplicationVerificationEmail({ to: row.official_email, organisationName: row.organisation_name, link: `${appUrl()}/apply/verify?token=${encodeURIComponent(verificationToken)}` });
+      await db.insert(organisationApplicationEvents).values({ applicationId: row.id, eventType: 'verification_email_sent', actorType: 'system', details: { reason: 'official_email_corrected' } });
+      return { ok: true, message: 'The official email address has been corrected. A fresh verification link has been sent to the corrected address. The link expires in 30 minutes.' };
+    } catch {
+      await db.insert(organisationApplicationEvents).values({ applicationId: row.id, eventType: 'verification_email_failed', actorType: 'system', details: { reason: 'official_email_corrected' } });
+      return { ok: true, message: 'The official email address has been corrected, but we could not send the new verification email. Please contact BallotBox support and quote your application reference.' };
+    }
+  } catch (error) {
+    console.error('[organisation-application] email correction confirmation failed', error);
+    return { ok: false, error: 'We could not complete the correction right now. Please try again later.' };
   }
 }

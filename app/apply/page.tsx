@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: 'Apply for an organisation account', 
 
 export default function ApplyPage() {
   return <main className="mx-auto max-w-4xl px-5 py-10 sm:py-14">
-    <Link href="/" className="text-sm font-semibold text-blue-700 underline">← BallotBox home</Link>
+    <Link href="/" className="text-sm font-semibold text-blue-700 underline">← BallotBox home</Link><p className="mt-3 text-sm text-slate-600">Already submitted an application with an incorrect official email? <Link href="/apply/correct-email" className="font-semibold text-blue-700 underline">Request an email correction</Link>.</p>
     <header className="mt-6"><p className="text-sm font-bold uppercase tracking-wider text-blue-700">Organisation onboarding</p><h1 className="mt-2 text-3xl font-bold text-slate-900 sm:text-4xl">Apply to use BallotBox</h1><p className="mt-3 max-w-2xl text-slate-600">Tell us about your organisation and the people responsible for the application. We will verify the organisation&apos;s official email before the application can enter review. Submitting this form does not create an organisation or administrator account.</p></header>
     <ActionForm action={submitOrganisationApplication} submitLabel="Submit application" className="mt-8 space-y-7 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-8" resetOnSuccess>
       <section className="space-y-4"><h2 className="text-lg font-bold">Organisation details</h2>

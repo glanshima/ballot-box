@@ -1162,6 +1162,9 @@ export const organisationApplications = pgTable('organisation_applications', {
   emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
   verificationTokenHash: text('verification_token_hash').unique(),
   verificationExpiresAt: timestamp('verification_expires_at', { withTimezone: true }),
+  pendingOfficialEmail: text('pending_official_email'),
+  emailCorrectionTokenHash: text('email_correction_token_hash').unique(),
+  emailCorrectionExpiresAt: timestamp('email_correction_expires_at', { withTimezone: true }),
   applicantAccessTokenHash: text('applicant_access_token_hash').unique(),
   applicantAccessExpiresAt: timestamp('applicant_access_expires_at', { withTimezone: true }),
   applicantAccessRevokedAt: timestamp('applicant_access_revoked_at', { withTimezone: true }),
@@ -1180,6 +1183,7 @@ export const organisationApplications = pgTable('organisation_applications', {
   index('organisation_applications_org_name_idx').on(t.organisationName),
   check('organisation_applications_status_check', sql`${t.status} IN ('pending_review','clarification_requested','approved','rejected')`),
   check('organisation_applications_authority_check', sql`${t.authorityConfirmed} = true`),
+  check('organisation_applications_email_correction_state_check', sql`(${t.pendingOfficialEmail} IS NULL AND ${t.emailCorrectionTokenHash} IS NULL AND ${t.emailCorrectionExpiresAt} IS NULL) OR (${t.pendingOfficialEmail} IS NOT NULL AND ${t.emailCorrectionTokenHash} IS NOT NULL AND ${t.emailCorrectionExpiresAt} IS NOT NULL)`),
 ]);
 
 /** Append-only history for organisation applications; database trigger rejects UPDATE and DELETE. */

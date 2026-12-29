@@ -69,6 +69,11 @@ describe('organisation application foundation', () => {
     const columns = cfg.columns.map((column) => column.name);
     expect(columns).toContain('verification_token_hash');
     expect(columns).toContain('applicant_access_token_hash');
+    expect(columns).toContain('pending_official_email');
+    expect(columns).toContain('email_correction_token_hash');
+    expect(columns).toContain('email_correction_expires_at');
+    expect(cfg.uniqueConstraints.some((constraint) => constraint.columns.map((column) => column.name).join(',') === 'email_correction_token_hash')).toBe(true);
+    expect(cfg.checks.some((check) => check.name === 'organisation_applications_email_correction_state_check')).toBe(true);
     expect(columns).not.toContain('verification_token');
     expect(columns).not.toContain('applicant_access_token');
     expect(cfg.uniqueConstraints.some((constraint) => constraint.columns.map((column) => column.name).join(',') === 'reference')).toBe(true);

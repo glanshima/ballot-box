@@ -154,3 +154,16 @@ export async function sendOrganisationApplicationVerificationEmail(args: { to: s
     templateKey: 'organisation_application_verification',
   });
 }
+
+
+/** Sends a one-time authorisation link to the independently supplied applicant contact email. */
+export async function sendOrganisationApplicationEmailCorrectionAuthorisation(args: { to: string; organisationName: string; link: string }) {
+  const name = esc(args.organisationName);
+  await deliverEmail({
+    to: args.to,
+    subject: 'Authorise an email correction for your BallotBox application',
+    text: `Hello,\n\nA request was made to correct the official email address for the BallotBox organisation application for ${args.organisationName}. To authorise this change, use this one-time link (expires in 30 minutes):\n${args.link}\n\nIf you did not request this change, ignore this email. The official email address will not be changed unless this link is confirmed.\n`,
+    html: renderElectionEmailShell(`<p>Hello,</p><p>A request was made to correct the official email address for the BallotBox organisation application for <strong>${name}</strong>.</p>${renderEmailButton('Authorise email correction', args.link)}<p style="color:#555">This one-time link expires in 30 minutes. If you did not request this change, ignore this email.</p>`),
+    templateKey: 'organisation_application_email_correction',
+  });
+}
