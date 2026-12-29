@@ -167,7 +167,7 @@ export async function confirmOrganisationApplicationEmail(_prev: ActionState, fd
 
 
 const correctionRequestSchema = z.object({
-  reference: z.string().trim().toUpperCase().regex(/^BB-ORG-\\d{4}-\\d{6}$/),
+  reference: z.string().trim().toUpperCase().regex(/^BB-ORG-\d{4}-\d{6}$/),
   correctedEmail: z.string().trim().toLowerCase().email().max(254),
 }).strict();
 
