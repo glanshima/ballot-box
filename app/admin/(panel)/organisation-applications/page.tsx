@@ -64,6 +64,17 @@ export default async function OrganisationApplicationsPage() {
                 </div>
                 {application.decisionReason && <p className="mt-3 rounded-lg bg-slate-50 p-3 text-sm"><strong>Review note:</strong> {application.decisionReason}</p>}
                 {application.provisionedOrganisationId && <p className="mt-2 text-xs text-slate-500">Provisioned organisation ID: {application.provisionedOrganisationId}</p>}
+                {application.status === 'approved' && application.provisionedOrganisationId && (
+                  <div className="mt-4">
+                    <OrganisationApprovalFlow
+                      applicationId={application.id}
+                      reference={application.reference}
+                      organisationName={application.organisationName}
+                      officialEmail={application.officialEmail}
+                      invitationRetryOnly
+                    />
+                  </div>
+                )}
                 {application.emailVerifiedAt && ['pending_review', 'clarification_requested'].includes(application.status) && !application.provisionedOrganisationId && (
                   <div className="mt-4">
                     <OrganisationApprovalFlow
