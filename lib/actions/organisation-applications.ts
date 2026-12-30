@@ -224,10 +224,19 @@ export async function requestOrganisationApplicationEmailCorrection(_prev: Actio
     }
     return { ok: true, message: 'If the application is eligible, an authorisation link has been sent to the applicant contact email already recorded on the application. Check that inbox, including spam. If you cannot access it, contact BallotBox support.' };
   } catch (error) {
+    const outer = error && typeof error === 'object' ? error as Record<string, unknown> : {};
+    const cause = outer.cause && typeof outer.cause === 'object' ? outer.cause as Record<string, unknown> : {};
+    const safeString = (value: unknown) => typeof value === 'string' && /^[A-Za-z0-9_.-]{1,120}$/.test(value) ? value : undefined;
     console.error('[organisation-application] email correction request failed', {
       stage: diagnosticStage,
       errorName: error instanceof Error ? error.name : 'UnknownError',
-      errorCode: error && typeof error === 'object' && 'code' in error ? String(error.code) : undefined,
+      errorCode: safeString(outer.code) ?? safeString(cause.code),
+      causeName: cause.name instanceof Error ? cause.name : safeString(cause.name),
+      severity: safeString(cause.severity),
+      constraint: safeString(cause.constraint),
+      table: safeString(cause.table),
+      column: safeString(cause.column),
+      schema: safeString(cause.schema),
     });
     return { ok: false, error: 'We could not process this request right now. Please try again later.' };
   }
