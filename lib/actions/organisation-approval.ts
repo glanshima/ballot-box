@@ -85,6 +85,12 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
         const result = await db.execute(sql`
           WITH target AS MATERIALIZED (
             SELECT * FROM organisation_applications WHERE id = ${applicationId}::uuid FOR UPDATE
+          ), duplicate_locks AS MATERIALIZED (
+            SELECT
+              pg_advisory_xact_lock(hashtext('org-name:' || lower(trim(a.organisation_name)))),
+              pg_advisory_xact_lock(hashtext('org-email:' || lower(trim(a.official_email)))),
+              pg_advisory_xact_lock(hashtext('admin-email:' || lower(trim(a.designated_admin_email))))
+            FROM target a
           ), new_org AS (
             INSERT INTO organisations
               (id, name, slug, status, contact_email, contact_phone, address, branding_website, created_by, settings, created_at, updated_at)
@@ -93,7 +99,7 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
               concat_ws(', ', a.address, a.state, a.country), a.website, ${actor.id}::uuid,
               jsonb_build_object('onboarding', jsonb_build_object('stage','pre_payment','fullAccessEnabled',false,'applicationReference',a.reference)),
               ${now}, ${now}
-            FROM target a
+            FROM target a CROSS JOIN duplicate_locks
             WHERE a.status IN ('pending_review','clarification_requested')
               AND a.email_verified_at IS NOT NULL AND a.authority_confirmed = true
               AND a.potential_duplicate = false AND a.provisioned_organisation_id IS NULL
