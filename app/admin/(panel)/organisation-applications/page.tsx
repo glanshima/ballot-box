@@ -1,4 +1,6 @@
 import Link from 'next/link';
+import { ActionForm } from '@/components/ActionForm';
+import { resendOrganisationApplicationVerification, reviewOrganisationApplication } from '@/lib/actions/organisation-application-review';
 import { desc, inArray } from 'drizzle-orm';
 import { requireSuperPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
@@ -61,6 +63,19 @@ export default async function OrganisationApplicationsPage() {
                 </div>
                 {application.decisionReason && <p className="mt-3 rounded-lg bg-slate-50 p-3 text-sm"><strong>Review note:</strong> {application.decisionReason}</p>}
                 {application.provisionedOrganisationId && <p className="mt-2 text-xs text-slate-500">Provisioned organisation ID: {application.provisionedOrganisationId}</p>}
+                {!application.emailVerifiedAt && ['pending_review', 'clarification_requested'].includes(application.status) && (
+                  <ActionForm action={resendOrganisationApplicationVerification.bind(null, application.id)} className="mt-3" submitLabel="Resend official-email verification" submitClass="btn btn-secondary btn-sm" confirm={`Send a fresh verification link to ${application.officialEmail}? Any earlier unused verification link will stop working.`} />
+                )}
+                {['pending_review', 'clarification_requested'].includes(application.status) && !application.provisionedOrganisationId && (
+                  <div className="mt-4 grid gap-3 rounded-lg border border-slate-200 p-3 sm:grid-cols-2">
+                    <ActionForm action={reviewOrganisationApplication.bind(null, application.id, 'clarification_requested')} className="space-y-2" submitLabel="Request clarification" submitClass="btn btn-secondary btn-sm" confirm="Record this application as requiring clarification?">
+                      <label className="label">Clarification / review note<textarea className="input min-h-20" name="reviewNote" required minLength={5} maxLength={2000} placeholder="Explain what information is needed." /></label>
+                    </ActionForm>
+                    <ActionForm action={reviewOrganisationApplication.bind(null, application.id, 'rejected')} className="space-y-2" submitLabel="Reject application" submitClass="btn btn-danger btn-sm" confirm="Reject this application? This records a final rejection decision.">
+                      <label className="label">Reason for rejection<textarea className="input min-h-20" name="reviewNote" required minLength={5} maxLength={2000} placeholder="Record the reason for rejection." /></label>
+                    </ActionForm>
+                  </div>
+                )}
               </article>
             ))}
           </div>
