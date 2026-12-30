@@ -172,15 +172,22 @@ const correctionRequestSchema = z.object({
 }).strict();
 
 export async function requestOrganisationApplicationEmailCorrection(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  let diagnosticStage = 'request_started';
   try {
+    diagnosticStage = 'read_request_headers';
     const ip = getClientIp(await headers());
+    diagnosticStage = 'check_ip_rate_limit';
     if (!await checkLimitClosed('organisationApplicationCorrectionIp', ip)) return { ok: false, error: 'We cannot process another request from this connection right now. Please try again later.' };
+    diagnosticStage = 'validate_request';
     const raw = Object.fromEntries(Array.from(fd.entries()).filter(([key]) => !key.startsWith('$ACTION_')));
     const parsed = correctionRequestSchema.safeParse(raw);
     if (!parsed.success) return { ok: false, error: 'Enter a valid application reference and corrected email address.' };
     const { reference: ref, correctedEmail } = parsed.data;
+    diagnosticStage = 'check_reference_rate_limit';
     if (!await checkLimitClosed('organisationApplicationCorrectionRef', hashToken(ref))) return { ok: false, error: 'A correction request was recently made for this reference. Please check the applicant contact inbox or contact BallotBox support.' };
+    diagnosticStage = 'initialise_database';
     const token = generateToken(), now = new Date(), expires = new Date(now.getTime() + 30 * 60 * 1000), db = getDb();
+    diagnosticStage = 'write_correction_request_and_audit_event';
     const result = await db.execute(sql`
       WITH requested AS (
         UPDATE organisation_applications
@@ -201,16 +208,27 @@ export async function requestOrganisationApplicationEmailCorrection(_prev: Actio
     `);
     const [row] = rowsOf<{ id: string; applicant_email: string; organisation_name: string }>(result);
     if (row) {
+      diagnosticStage = 'send_applicant_authorisation_email';
       try {
         await sendOrganisationApplicationEmailCorrectionAuthorisation({ to: row.applicant_email, organisationName: row.organisation_name, link: `${appUrl()}/apply/correct-email/confirm?token=${encodeURIComponent(token)}` });
+        diagnosticStage = 'record_authorisation_email_sent';
         await db.insert(organisationApplicationEvents).values({ applicationId: row.id, eventType: 'official_email_correction_authorisation_sent', actorType: 'system', details: {} });
-      } catch {
+      } catch (emailError) {
+        console.error('[organisation-application] correction authorisation email failed', {
+          stage: diagnosticStage,
+          errorName: emailError instanceof Error ? emailError.name : 'UnknownError',
+        });
+        diagnosticStage = 'record_authorisation_email_failed';
         await db.insert(organisationApplicationEvents).values({ applicationId: row.id, eventType: 'official_email_correction_authorisation_failed', actorType: 'system', details: {} });
       }
     }
     return { ok: true, message: 'If the application is eligible, an authorisation link has been sent to the applicant contact email already recorded on the application. Check that inbox, including spam. If you cannot access it, contact BallotBox support.' };
   } catch (error) {
-    console.error('[organisation-application] email correction request failed', error);
+    console.error('[organisation-application] email correction request failed', {
+      stage: diagnosticStage,
+      errorName: error instanceof Error ? error.name : 'UnknownError',
+      errorCode: error && typeof error === 'object' && 'code' in error ? String(error.code) : undefined,
+    });
     return { ok: false, error: 'We could not process this request right now. Please try again later.' };
   }
 }
