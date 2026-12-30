@@ -1,0 +1,82 @@
+import Link from 'next/link';
+import { desc, eq } from 'drizzle-orm';
+import { requireSuperPage } from '@/lib/authz';
+import { getDb } from '@/lib/db/client';
+import { organisationApplications, organisationApplicationEvents } from '@/lib/db/schema';
+import { StatusBadge } from '@/components/StatusBadge';
+
+export const metadata = { title: 'Organisation Applications' };
+
+export default async function OrganisationApplicationsPage() {
+  await requireSuperPage();
+  const db = getDb();
+  const applications = await db.select().from(organisationApplications).orderBy(desc(organisationApplications.createdAt));
+  const events = applications.length
+    ? await db.select().from(organisationApplicationEvents).where(eq(organisationApplicationEvents.applicationId, applications[0].id)).orderBy(desc(organisationApplicationEvents.createdAt))
+    : [];
+
+  return (
+    <div className="space-y-6">
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">Organisation Applications</h1>
+          <p className="mt-1 text-sm text-slate-600">Review public applications before creating an organisation or granting administrator access.</p>
+        </div>
+        <Link href="/admin" className="btn btn-secondary btn-sm">Back to dashboard</Link>
+      </header>
+
+      <section className="card space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-bold text-slate-900">Applications ({applications.length})</h2>
+          <p className="hint">Newest applications appear first.</p>
+        </div>
+        {applications.length === 0 ? <p className="text-sm text-slate-600">No organisation applications have been received.</p> : (
+          <div className="space-y-3">
+            {applications.map((application) => (
+              <article key={application.id} className="rounded-xl border border-slate-200 p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h3 className="font-semibold text-slate-900">{application.organisationName}</h3>
+                    <p className="text-xs text-slate-500">{application.reference} · {application.organisationType}</p>
+                  </div>
+                  <StatusBadge value={application.status} />
+                </div>
+                <dl className="mt-3 grid gap-x-5 gap-y-2 text-sm sm:grid-cols-2">
+                  <div><dt className="text-xs text-slate-500">Official email</dt><dd className="break-all">{application.officialEmail}</dd></div>
+                  <div><dt className="text-xs text-slate-500">Official phone</dt><dd>{application.officialPhone}</dd></div>
+                  <div><dt className="text-xs text-slate-500">Applicant</dt><dd>{application.applicantName} · {application.applicantTitle}</dd></div>
+                  <div><dt className="text-xs text-slate-500">Applicant contact</dt><dd className="break-all">{application.applicantEmail} · {application.applicantPhone}</dd></div>
+                  <div><dt className="text-xs text-slate-500">Designated System Admin</dt><dd>{application.designatedAdminName} · <span className="break-all">{application.designatedAdminEmail}</span></dd></div>
+                  <div><dt className="text-xs text-slate-500">Location</dt><dd>{application.address}, {application.state}, {application.country}</dd></div>
+                  <div><dt className="text-xs text-slate-500">Website</dt><dd>{application.website ? <a className="text-blue-700 underline" href={application.website} target="_blank" rel="noreferrer">{application.website}</a> : 'Not provided'}</dd></div>
+                  <div><dt className="text-xs text-slate-500">Official email verification</dt><dd>{application.emailVerifiedAt ? `Verified · ${application.emailVerifiedAt.toLocaleString()}` : 'Not verified'}</dd></div>
+                  <div><dt className="text-xs text-slate-500">Submitted</dt><dd>{application.createdAt.toLocaleString()}</dd></div>
+                  <div><dt className="text-xs text-slate-500">Potential duplicate</dt><dd>{application.potentialDuplicate ? `Yes — ${application.duplicateMatchSummary.join(', ') || 'review required'}` : 'No match flagged'}</dd></div>
+                </dl>
+                <div className="mt-3 border-t border-slate-100 pt-3">
+                  <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Intended use</h4>
+                  <p className="mt-1 whitespace-pre-wrap text-sm text-slate-700">{application.intendedUse}</p>
+                </div>
+                {application.decisionReason && <p className="mt-3 rounded-lg bg-slate-50 p-3 text-sm"><strong>Review note:</strong> {application.decisionReason}</p>}
+                {application.provisionedOrganisationId && <p className="mt-2 text-xs text-slate-500">Provisioned organisation ID: {application.provisionedOrganisationId}</p>}
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {applications[0] && (
+        <section className="card space-y-3">
+          <h2 className="font-bold text-slate-900">Latest application event history — {applications[0].reference}</h2>
+          {events.length === 0 ? <p className="hint">No events recorded.</p> : <ol className="space-y-2">
+            {events.map((event) => <li key={event.id} className="border-l-2 border-slate-200 pl-3">
+              <p className="text-sm font-medium text-slate-800">{event.eventType.replaceAll('_', ' ')}</p>
+              <p className="text-xs text-slate-500">{event.actorType}{event.actorEmail ? ` · ${event.actorEmail}` : ''} · {event.createdAt.toLocaleString()}</p>
+              {Object.keys(event.details ?? {}).length > 0 && <pre className="mt-1 overflow-x-auto whitespace-pre-wrap text-xs text-slate-600">{JSON.stringify(event.details, null, 2)}</pre>}
+            </li>)}
+          </ol>}
+        </section>
+      )}
+    </div>
+  );
+}
