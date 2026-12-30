@@ -187,7 +187,7 @@ export async function requestOrganisationApplicationEmailCorrection(_prev: Actio
     if (!await checkLimitClosed('organisationApplicationCorrectionRef', hashToken(ref))) return { ok: false, error: 'A correction request was recently made for this reference. Please check the applicant contact inbox or contact BallotBox support.' };
     diagnosticStage = 'initialise_database';
     const token = generateToken(), now = new Date(), expires = new Date(now.getTime() + 30 * 60 * 1000), db = getDb();
-    diagnosticStage = 'write_correction_request_and_audit_event';
+    diagnosticStage = 'execute_correction_request_sql';
     const result = await db.execute(sql`
       WITH requested AS (
         UPDATE organisation_applications
@@ -206,6 +206,7 @@ export async function requestOrganisationApplicationEmailCorrection(_prev: Actio
       )
       SELECT r.id, r.applicant_email, r.organisation_name FROM requested r JOIN recorded e ON e.application_id = r.id
     `);
+    diagnosticStage = 'read_correction_request_result';
     const [row] = rowsOf<{ id: string; applicant_email: string; organisation_name: string }>(result);
     if (row) {
       diagnosticStage = 'send_applicant_authorisation_email';
@@ -231,7 +232,7 @@ export async function requestOrganisationApplicationEmailCorrection(_prev: Actio
       stage: diagnosticStage,
       errorName: error instanceof Error ? error.name : 'UnknownError',
       errorCode: safeString(outer.code) ?? safeString(cause.code),
-      causeName: cause.name instanceof Error ? cause.name : safeString(cause.name),
+      causeName: safeString(cause.name),
       severity: safeString(cause.severity),
       constraint: safeString(cause.constraint),
       table: safeString(cause.table),
