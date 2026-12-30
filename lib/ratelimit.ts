@@ -69,7 +69,7 @@ function getLimiter(name: LimitName): Ratelimit | null {
     l = new Ratelimit({
       redis,
       limiter: Ratelimit.slidingWindow(p.n, p.w),
-      prefix: `rl:${name}`,
+      prefix: name === 'organisationApplicationCorrectionRef' && process.env.VERCEL_ENV === 'preview' ? 'rl:organisationApplicationCorrectionRef:preview-v2' : `rl:${name}`,
       analytics: false,
     });
     limiters.set(name, l);
