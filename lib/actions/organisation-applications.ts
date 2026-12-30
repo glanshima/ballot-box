@@ -194,14 +194,12 @@ export async function requestOrganisationApplicationEmailCorrection(_prev: Actio
         SET pending_official_email = ${correctedEmail}, email_correction_token_hash = ${hashToken(token)},
             email_correction_expires_at = ${expires}, updated_at = ${now}
         WHERE reference = ${ref} AND email_verified_at IS NULL AND status = 'pending_review'
-          AND lower(applicant_email) <> lower(official_email)
-          AND lower(applicant_email) <> ${correctedEmail}
           AND lower(official_email) <> ${correctedEmail}
         RETURNING id, applicant_email, organisation_name, official_email AS previous_official_email
       ), recorded AS (
         INSERT INTO organisation_application_events (application_id, event_type, actor_type, details)
         SELECT id, 'official_email_correction_requested', 'applicant',
-          jsonb_build_object('previousOfficialEmail', previous_official_email, 'requestedEmail', ${correctedEmail}::text, 'authorisationSentToApplicantContact', true) FROM requested
+          jsonb_build_object('previousOfficialEmail', previous_official_email, 'requestedEmail', ${correctedEmail}::text, 'authorisationSentToApplicantContact', true, 'applicantContactMatchesRequestedEmail', lower(applicant_email) = ${correctedEmail}) FROM requested
         RETURNING application_id
       )
       SELECT r.id, r.applicant_email, r.organisation_name FROM requested r JOIN recorded e ON e.application_id = r.id
