@@ -14,7 +14,7 @@ export default function CorrectOrganisationApplicationEmailPage() {
     <ActionForm action={requestOrganisationApplicationEmailCorrection} submitLabel="Request correction authorisation" className="mt-7 space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
       <label className="block"><span className="mb-1 block text-sm font-medium">Application reference</span><input name="reference" required maxLength={24} placeholder="BB-ORG-2026-123456" className="w-full rounded-lg border border-slate-300 px-3 py-2"/></label>
       <label className="block"><span className="mb-1 block text-sm font-medium">Correct official email address</span><input name="correctedEmail" type="email" required maxLength={254} className="w-full rounded-lg border border-slate-300 px-3 py-2"/></label>
-      <p className="text-xs text-slate-500">This process is available only before the official email has been verified and only when the recorded applicant contact email is independent of both official email addresses.</p>
+      <p className="text-xs text-slate-500">This process is available only before the official email has been verified. The applicant contact email may be the same as the corrected official email. BallotBox will send an authorisation link to the recorded applicant contact, then send a separate fresh verification link to the corrected official email.</p>
     </ActionForm>
   </main>;
 }
