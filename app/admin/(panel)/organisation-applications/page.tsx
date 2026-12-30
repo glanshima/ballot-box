@@ -64,7 +64,7 @@ export default async function OrganisationApplicationsPage() {
                 </div>
                 {application.decisionReason && <p className="mt-3 rounded-lg bg-slate-50 p-3 text-sm"><strong>Review note:</strong> {application.decisionReason}</p>}
                 {application.provisionedOrganisationId && <p className="mt-2 text-xs text-slate-500">Provisioned organisation ID: {application.provisionedOrganisationId}</p>}
-                {application.status === 'approved' && application.provisionedOrganisationId && (
+                {application.status === 'approved' && application.provisionedOrganisationId && events.some((event) => event.applicationId === application.id && event.eventType === 'approval_invitation_failed') && !events.some((event) => event.applicationId === application.id && event.eventType === 'approval_invitation_sent') && (
                   <div className="mt-4">
                     <OrganisationApprovalFlow
                       applicationId={application.id}
