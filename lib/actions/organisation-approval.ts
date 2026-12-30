@@ -119,11 +119,11 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
           ), history AS (
             INSERT INTO organisation_application_events (application_id,event_type,actor_type,actor_email,details)
             SELECT a.id,'approval_stage_completed','administrator',${actor.email},
-              jsonb_build_object('approvalStage',s.n,'organisationId',a.organisation_id,'adminId',a.admin_id)
-            FROM approved a CROSS JOIN (VALUES (4),(5),(6)) AS s(n) RETURNING application_id
+              jsonb_build_object('approvalStage',4,'organisationId',a.organisation_id,'adminId',a.admin_id)
+            FROM approved a RETURNING application_id
           )
           SELECT a.organisation_id,a.admin_id FROM approved a
-          WHERE (SELECT count(*) FROM history)=3
+          WHERE (SELECT count(*) FROM history)=1
         `);
         const [created] = rowsOf<{ organisation_id: string; admin_id: string }>(result);
         if (!created) {
@@ -131,15 +131,34 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
             .from(organisationApplications).where(eq(organisationApplications.id, applicationId)).limit(1);
           if (!latest?.id) return { ok: false, completedStages: [...completed], error: 'Provisioning was not completed. No approval was recorded. Refresh and review the application before retrying.' };
         }
-        completed.add(4); completed.add(5); completed.add(6);
+        completed.add(4);
         revalidatePath('/admin/organisation-applications');
         revalidatePath('/admin/organisations');
       } else {
-        completed.add(4); completed.add(5); completed.add(6);
+        completed.add(4);
       }
-    } else if (stage === 5 || stage === 6) {
-      if (!application.provisionedOrganisationId) return { ok: false, completedStages: [...completed], error: 'The organisation has not been provisioned yet.' };
-      await record(stage, { verified: true });
+    } else if (stage === 5) {
+      const [provisioned] = await db.select({
+        adminId: admins.id, accountStatus: admins.accountStatus, role: admins.role,
+      }).from(organisationApplications)
+        .innerJoin(adminOrganisationAssignments, eq(adminOrganisationAssignments.organisationId, organisationApplications.provisionedOrganisationId!))
+        .innerJoin(admins, eq(admins.id, adminOrganisationAssignments.adminId))
+        .where(eq(organisationApplications.id, applicationId)).limit(1);
+      if (!provisioned || provisioned.role !== 'system_admin' || provisioned.accountStatus !== 'invitation_pending') {
+        return { ok: false, completedStages: [...completed], error: 'The designated System Admin account is not in the expected invitation-pending state.' };
+      }
+      await record(5, { verified: true, accountStatus: provisioned.accountStatus });
+    } else if (stage === 6) {
+      const [provisioned] = await db.select({
+        organisationId: organisations.id, settings: organisations.settings,
+      }).from(organisationApplications)
+        .innerJoin(organisations, eq(organisations.id, organisationApplications.provisionedOrganisationId!))
+        .where(eq(organisationApplications.id, applicationId)).limit(1);
+      const onboarding = (provisioned?.settings as Record<string, unknown> | undefined)?.onboarding as Record<string, unknown> | undefined;
+      if (!provisioned?.organisationId || onboarding?.stage !== 'pre_payment' || onboarding.fullAccessEnabled !== false) {
+        return { ok: false, completedStages: [...completed], error: 'The organisation is not confirmed as restricted pending payment approval.' };
+      }
+      await record(6, { verified: true, access: 'restricted_pending_payment' });
     } else if (stage === 7) {
       const [latest] = await db.select({ status: organisationApplications.status, organisationId: organisationApplications.provisionedOrganisationId })
         .from(organisationApplications).where(eq(organisationApplications.id, applicationId)).limit(1);
