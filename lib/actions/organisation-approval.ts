@@ -1,0 +1,205 @@
+'use server';
+
+import bcrypt from 'bcryptjs';
+import { eq, or, sql } from 'drizzle-orm';
+import { revalidatePath } from 'next/cache';
+import { requireSuperAction } from '@/lib/authz';
+import { getDb, rowsOf } from '@/lib/db/client';
+import { admins, adminOrganisationAssignments, organisationApplications, organisationApplicationEvents, organisations } from '@/lib/db/schema';
+import { appUrl } from '@/lib/env';
+import { sendAdminSetupEmail } from '@/lib/email';
+import { issuePasswordToken } from '@/lib/password-tokens';
+import { generateToken } from '@/lib/tokens';
+
+const stageLabels = [
+  'Validating application and approval authority',
+  'Checking official email verification',
+  'Checking for duplicate organisations and administrators',
+  'Creating the organisation record',
+  'Creating the designated System Admin account',
+  'Linking the administrator and applying pre-payment restrictions',
+  'Recording approval and audit history',
+  'Generating and sending the setup invitation',
+] as const;
+
+type StageResult = { ok: true; completedStages: number[]; message: string } | { ok: false; completedStages: number[]; error: string };
+
+export async function runOrganisationApprovalStage(applicationId: string, stage: number): Promise<StageResult> {
+  const completed = new Set<number>();
+  try {
+    const actor = await requireSuperAction();
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(applicationId) || !Number.isInteger(stage) || stage < 1 || stage > 8) {
+      return { ok: false, completedStages: [], error: 'Invalid approval request.' };
+    }
+    const db = getDb();
+    const events = await db.select({ eventType: organisationApplicationEvents.eventType, details: organisationApplicationEvents.details })
+      .from(organisationApplicationEvents).where(eq(organisationApplicationEvents.applicationId, applicationId));
+    for (const event of events) {
+      const n = Number(event.details?.approvalStage);
+      if (event.eventType === 'approval_stage_completed' && n >= 1 && n <= 8) completed.add(n);
+      if (event.eventType === 'approval_invitation_sent') completed.add(8);
+    }
+    if (completed.has(stage)) return { ok: true, completedStages: [...completed].sort((a,b)=>a-b), message: 'This stage was already completed.' };
+
+    const [application] = await db.select().from(organisationApplications)
+      .where(eq(organisationApplications.id, applicationId)).limit(1);
+    if (!application) return { ok: false, completedStages: [...completed], error: 'Application not found.' };
+
+    const record = async (n: number, details: Record<string, unknown> = {}) => {
+      await db.insert(organisationApplicationEvents).values({
+        applicationId, eventType: 'approval_stage_completed', actorType: 'administrator',
+        actorEmail: actor.email, details: { approvalStage: n, ...details },
+      });
+      completed.add(n);
+    };
+
+    if (stage === 1) {
+      if (!application.authorityConfirmed || !['pending_review', 'clarification_requested', 'approved'].includes(application.status)) {
+        return { ok: false, completedStages: [...completed], error: 'The application is not eligible for approval.' };
+      }
+      await record(1);
+    } else if (stage === 2) {
+      if (!application.emailVerifiedAt) return { ok: false, completedStages: [...completed], error: 'The official organisation email has not been verified.' };
+      await record(2);
+    } else if (stage === 3) {
+      if (application.potentialDuplicate) return { ok: false, completedStages: [...completed], error: 'A potential duplicate has been flagged. Resolve it before approval.' };
+      if (!application.provisionedOrganisationId) {
+        const matches = await db.select({ id: organisations.id }).from(organisations).where(or(
+          sql`lower(trim(${organisations.name})) = lower(trim(${application.organisationName}))`,
+          sql`lower(trim(coalesce(${organisations.contactEmail}, ''))) = lower(trim(${application.officialEmail}))`,
+        )).limit(1);
+        const adminsWithEmail = await db.select({ id: admins.id }).from(admins)
+          .where(sql`lower(${admins.email}) = lower(${application.designatedAdminEmail})`).limit(1);
+        if (matches.length || adminsWithEmail.length) return { ok: false, completedStages: [...completed], error: 'A matching organisation or administrator account already exists. Resolve the possible duplicate before approval.' };
+      }
+      await record(3, { duplicateChecks: 'passed' });
+    } else if (stage === 4) {
+      if (!application.provisionedOrganisationId) {
+        if (!completed.has(1) || !completed.has(2) || !completed.has(3)) return { ok: false, completedStages: [...completed], error: 'Complete the validation and duplicate-check stages first.' };
+        const organisationId = crypto.randomUUID();
+        const adminId = crypto.randomUUID();
+        const slugBase = application.organisationName.toLowerCase().normalize('NFKD').replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 65) || 'organisation';
+        const slug = `${slugBase}-${application.id.slice(0, 8)}`;
+        const passwordHash = await bcrypt.hash(generateToken(), 12);
+        const now = new Date();
+        const result = await db.execute(sql`
+          WITH target AS MATERIALIZED (
+            SELECT * FROM organisation_applications WHERE id = ${applicationId}::uuid FOR UPDATE
+          ), new_org AS (
+            INSERT INTO organisations
+              (id, name, slug, status, contact_email, contact_phone, address, branding_website, created_by, settings, created_at, updated_at)
+            SELECT ${organisationId}::uuid, a.organisation_name, ${slug}, 'active',
+              a.official_email, a.official_phone,
+              concat_ws(', ', a.address, a.state, a.country), a.website, ${actor.id}::uuid,
+              jsonb_build_object('onboarding', jsonb_build_object('stage','pre_payment','fullAccessEnabled',false,'applicationReference',a.reference)),
+              ${now}, ${now}
+            FROM target a
+            WHERE a.status IN ('pending_review','clarification_requested')
+              AND a.email_verified_at IS NOT NULL AND a.authority_confirmed = true
+              AND a.potential_duplicate = false AND a.provisioned_organisation_id IS NULL
+              AND NOT EXISTS (SELECT 1 FROM organisations o WHERE lower(trim(o.name))=lower(trim(a.organisation_name)) OR lower(trim(coalesce(o.contact_email,'')))=lower(trim(a.official_email)))
+              AND NOT EXISTS (SELECT 1 FROM admins u WHERE lower(u.email)=lower(a.designated_admin_email))
+            RETURNING id
+          ), new_admin AS (
+            INSERT INTO admins (id,name,email,password_hash,role,account_status,is_active)
+            SELECT ${adminId}::uuid,a.designated_admin_name,a.designated_admin_email,${passwordHash},'system_admin','invitation_pending',true
+            FROM target a CROSS JOIN new_org RETURNING id
+          ), assignment AS (
+            INSERT INTO admin_organisation_assignments (admin_id,organisation_id,assigned_by,status)
+            SELECT u.id,o.id,${actor.id}::uuid,'active' FROM new_admin u CROSS JOIN new_org o
+            RETURNING admin_id,organisation_id
+          ), approved AS (
+            UPDATE organisation_applications a SET status='approved',
+              provisioned_organisation_id=x.organisation_id, reviewed_at=${now},
+              reviewed_by_admin_id=${actor.id}::uuid,
+              decision_reason='Approved by Super Admin. Workspace access remains restricted pending payment approval.',
+              updated_at=${now}
+            FROM assignment x WHERE a.id=${applicationId}::uuid AND a.provisioned_organisation_id IS NULL
+            RETURNING a.id,x.organisation_id,x.admin_id
+          ), history AS (
+            INSERT INTO organisation_application_events (application_id,event_type,actor_type,actor_email,details)
+            SELECT a.id,'approval_stage_completed','administrator',${actor.email},
+              jsonb_build_object('approvalStage',s.n,'organisationId',a.organisation_id,'adminId',a.admin_id)
+            FROM approved a CROSS JOIN (VALUES (4),(5),(6)) AS s(n) RETURNING application_id
+          )
+          SELECT a.organisation_id,a.admin_id FROM approved a
+          WHERE (SELECT count(*) FROM history)=3
+        `);
+        const [created] = rowsOf<{ organisation_id: string; admin_id: string }>(result);
+        if (!created) {
+          const [latest] = await db.select({ id: organisationApplications.provisionedOrganisationId })
+            .from(organisationApplications).where(eq(organisationApplications.id, applicationId)).limit(1);
+          if (!latest?.id) return { ok: false, completedStages: [...completed], error: 'Provisioning was not completed. No approval was recorded. Refresh and review the application before retrying.' };
+        }
+        completed.add(4); completed.add(5); completed.add(6);
+        revalidatePath('/admin/organisation-applications');
+        revalidatePath('/admin/organisations');
+      } else {
+        completed.add(4); completed.add(5); completed.add(6);
+      }
+    } else if (stage === 5 || stage === 6) {
+      if (!application.provisionedOrganisationId) return { ok: false, completedStages: [...completed], error: 'The organisation has not been provisioned yet.' };
+      await record(stage, { verified: true });
+    } else if (stage === 7) {
+      const [latest] = await db.select({ status: organisationApplications.status, organisationId: organisationApplications.provisionedOrganisationId })
+        .from(organisationApplications).where(eq(organisationApplications.id, applicationId)).limit(1);
+      if (latest?.status !== 'approved' || !latest.organisationId) return { ok: false, completedStages: [...completed], error: 'The organisation provisioning step has not completed.' };
+      await record(7, { organisationId: latest.organisationId, decision: 'approved' });
+    } else if (stage === 8) {
+      const [latest] = await db.select({
+        organisationId: organisationApplications.provisionedOrganisationId,
+        adminId: admins.id, adminName: admins.name, adminEmail: admins.email,
+        orgName: organisations.name, orgAddress: organisations.address, orgPhone: organisations.contactPhone,
+        orgEmail: organisations.contactEmail, orgWebsite: organisations.brandingWebsite,
+        logoUrl: organisations.logoUrl, secondaryLogoUrl: organisations.secondaryLogoUrl,
+        brandingMode: organisations.brandingMode, brandingLogoLayout: organisations.brandingLogoLayout,
+        brandingBannerUrl: organisations.brandingBannerUrl,
+      }).from(organisationApplications)
+        .innerJoin(adminOrganisationAssignments, eq(adminOrganisationAssignments.organisationId, organisationApplications.provisionedOrganisationId!))
+        .innerJoin(admins, eq(admins.id, adminOrganisationAssignments.adminId))
+        .innerJoin(organisations, eq(organisations.id, organisationApplications.provisionedOrganisationId!))
+        .where(eq(organisationApplications.id, applicationId)).limit(1);
+      if (!latest?.organisationId || !latest.adminId) return { ok: false, completedStages: [...completed], error: 'The organisation and designated administrator must be provisioned before sending an invitation.' };
+      const [sent] = await db.select({ id: organisationApplicationEvents.id }).from(organisationApplicationEvents)
+        .where(sql`${organisationApplicationEvents.applicationId}=${applicationId}::uuid AND ${organisationApplicationEvents.eventType}='approval_invitation_sent'`).limit(1);
+      if (sent) {
+        completed.add(8);
+        return { ok: true, completedStages: [...completed].sort((a,b)=>a-b), message: 'The setup invitation was already sent.' };
+      }
+      const raw = await issuePasswordToken(latest.adminId, 'invite');
+      const link = `${appUrl()}/admin/reset?token=${encodeURIComponent(raw)}`;
+      try {
+        await sendAdminSetupEmail({
+          to: latest.adminEmail, name: latest.adminName, roleLabel: 'System Admin', link,
+          branding: {
+            brandingMode: latest.brandingMode, brandingLogoLayout: latest.brandingLogoLayout,
+            brandingBannerUrl: latest.brandingBannerUrl,
+            brandingLeftLogoUrl: latest.brandingLogoLayout === 'right' ? null : latest.logoUrl,
+            brandingRightLogoUrl: latest.brandingLogoLayout === 'left' ? null : latest.secondaryLogoUrl,
+            brandingOrgName: latest.orgName, brandingOrgAddress: latest.orgAddress,
+            brandingOrgPhone: latest.orgPhone, brandingOrgEmail: latest.orgEmail,
+            brandingOrgWebsite: latest.orgWebsite,
+          },
+        });
+        await db.insert(organisationApplicationEvents).values({
+          applicationId, eventType: 'approval_invitation_sent', actorType: 'system',
+          details: { recipient: latest.adminEmail, expiresInMinutes: 30 },
+        });
+        completed.add(8);
+        revalidatePath('/admin/organisation-applications');
+        return { ok: true, completedStages: [...completed].sort((a,b)=>a-b), message: `Setup invitation sent to ${latest.adminEmail}. The link expires in 30 minutes.` };
+      } catch (error) {
+        console.error('[organisation-application] setup invitation failed', error);
+        await db.insert(organisationApplicationEvents).values({
+          applicationId, eventType: 'approval_invitation_failed', actorType: 'system',
+          details: { recipient: latest.adminEmail },
+        });
+        return { ok: false, completedStages: [...completed], error: 'The organisation and administrator were created, but the invitation email failed. Retry this stage to send a fresh invitation; no duplicate accounts will be created.' };
+      }
+    }
+    return { ok: true, completedStages: [...completed].sort((a,b)=>a-b), message: `Stage ${stage} completed: ${stageLabels[stage - 1]}.` };
+  } catch (error) {
+    console.error('[organisation-application] approval stage failed', error);
+    return { ok: false, completedStages: [...completed].sort((a,b)=>a-b), error: 'This stage could not be completed. Completed stages have been preserved; you can safely retry.' };
+  }
+}
