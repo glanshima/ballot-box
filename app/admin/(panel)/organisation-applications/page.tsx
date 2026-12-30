@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { desc, eq } from 'drizzle-orm';
+import { desc, inArray } from 'drizzle-orm';
 import { requireSuperPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
 import { organisationApplications, organisationApplicationEvents } from '@/lib/db/schema';
@@ -12,8 +12,10 @@ export default async function OrganisationApplicationsPage() {
   const db = getDb();
   const applications = await db.select().from(organisationApplications).orderBy(desc(organisationApplications.createdAt));
   const events = applications.length
-    ? await db.select().from(organisationApplicationEvents).where(eq(organisationApplicationEvents.applicationId, applications[0].id)).orderBy(desc(organisationApplicationEvents.createdAt))
+    ? await db.select().from(organisationApplicationEvents).where(inArray(organisationApplicationEvents.applicationId, applications.map((application) => application.id))).orderBy(desc(organisationApplicationEvents.createdAt))
     : [];
+  const eventsByApplication = new Map<string, typeof events>();
+  for (const event of events) eventsByApplication.set(event.applicationId, [...(eventsByApplication.get(event.applicationId) ?? []), event]);
 
   return (
     <div className="space-y-6">
@@ -65,18 +67,21 @@ export default async function OrganisationApplicationsPage() {
         )}
       </section>
 
-      {applications[0] && (
-        <section className="card space-y-3">
-          <h2 className="font-bold text-slate-900">Latest application event history — {applications[0].reference}</h2>
-          {events.length === 0 ? <p className="hint">No events recorded.</p> : <ol className="space-y-2">
-            {events.map((event) => <li key={event.id} className="border-l-2 border-slate-200 pl-3">
-              <p className="text-sm font-medium text-slate-800">{event.eventType.replaceAll('_', ' ')}</p>
-              <p className="text-xs text-slate-500">{event.actorType}{event.actorEmail ? ` · ${event.actorEmail}` : ''} · {event.createdAt.toLocaleString()}</p>
-              {Object.keys(event.details ?? {}).length > 0 && <pre className="mt-1 overflow-x-auto whitespace-pre-wrap text-xs text-slate-600">{JSON.stringify(event.details, null, 2)}</pre>}
-            </li>)}
-          </ol>}
-        </section>
-      )}
+      {applications.map((application) => {
+        const applicationEvents = eventsByApplication.get(application.id) ?? [];
+        return (
+          <section key={application.id} className="card space-y-3">
+            <h2 className="font-bold text-slate-900">Event history — {application.reference}</h2>
+            {applicationEvents.length === 0 ? <p className="hint">No events recorded.</p> : <ol className="space-y-2">
+              {applicationEvents.map((event) => <li key={event.id} className="border-l-2 border-slate-200 pl-3">
+                <p className="text-sm font-medium text-slate-800">{event.eventType.replaceAll('_', ' ')}</p>
+                <p className="text-xs text-slate-500">{event.actorType}{event.actorEmail ? ` · ${event.actorEmail}` : ''} · {event.createdAt.toLocaleString()}</p>
+                {Object.keys(event.details ?? {}).length > 0 && <pre className="mt-1 overflow-x-auto whitespace-pre-wrap text-xs text-slate-600">{JSON.stringify(event.details, null, 2)}</pre>}
+              </li>)}
+            </ol>}
+          </section>
+        );
+      })}
     </div>
   );
 }
