@@ -11,7 +11,7 @@ import { generateToken, hashToken } from '@/lib/tokens';
 const enabled = process.env.TEST_DATABASE_URL ? describe : describe.skip;
 
 enabled('organisation application email correction (integration)', () => {
-  it('requires an independent applicant contact, keeps the current email until confirmation, then consumes the token once', async () => {
+  it('allows distinct applicant contact emails, keeps the current email until confirmation, then consumes the token once', async () => {
     process.env.DATABASE_URL = process.env.TEST_DATABASE_URL!;
     const db = getDb();
     const suffix = String(randomInt(100000, 1000000));
@@ -47,8 +47,6 @@ enabled('organisation application email correction (integration)', () => {
         WHERE reference = ${reference}
           AND email_verified_at IS NULL
           AND status = 'pending_review'
-          AND lower(applicant_email) <> lower(official_email)
-          AND lower(applicant_email) <> ${correctedEmail}
           AND lower(official_email) <> ${correctedEmail}
         RETURNING id, official_email, verification_token_hash
       ), recorded AS (
@@ -139,5 +137,65 @@ enabled('organisation application email correction (integration)', () => {
       RETURNING id
     `);
     expect(rowsOf(afterVerification)).toHaveLength(0);
+  });
+
+  it('allows the applicant contact and corrected official email to be the same address', async () => {
+    process.env.DATABASE_URL = process.env.TEST_DATABASE_URL!;
+    const db = getDb();
+    const suffix = String(randomInt(100000, 1000000));
+    const reference = `BB-ORG-2099-${suffix}`;
+    const originalEmail = `mistyped-${suffix}@example.invalid`;
+    const sharedEmail = `contact-${suffix}@example.invalid`;
+    const correctionToken = generateToken();
+    const now = new Date();
+
+    await db.execute(sql`
+      INSERT INTO organisation_applications (
+        reference, organisation_name, organisation_type, country, state, address,
+        official_email, official_phone, applicant_name, applicant_title, applicant_email,
+        applicant_phone, designated_admin_name, designated_admin_email, intended_use,
+        authority_confirmed
+      ) VALUES (
+        ${reference}, 'Shared email correction test', 'association', 'Nigeria', 'Kano', 'Test address',
+        ${originalEmail}, '+2348000000000', 'Test Applicant', 'Secretary', ${sharedEmail},
+        '+2348000000001', 'Test Administrator', ${sharedEmail}, 'Integration test only', true
+      )
+    `);
+
+    const requested = await db.execute(sql`
+      WITH changed AS (
+        UPDATE organisation_applications
+        SET pending_official_email = ${sharedEmail},
+            email_correction_token_hash = ${hashToken(correctionToken)},
+            email_correction_expires_at = ${new Date(now.getTime() + 30 * 60 * 1000)}
+        WHERE reference = ${reference}
+          AND email_verified_at IS NULL
+          AND status = 'pending_review'
+          AND lower(official_email) <> ${sharedEmail}
+        RETURNING id, applicant_email, pending_official_email
+      ), recorded AS (
+        INSERT INTO organisation_application_events (application_id, event_type, actor_type, details)
+        SELECT id, 'official_email_correction_requested', 'applicant',
+          jsonb_build_object(
+            'authorisationSentToApplicantContact', true,
+            'applicantContactMatchesRequestedEmail', lower(applicant_email) = ${sharedEmail}
+          )
+        FROM changed
+        RETURNING application_id
+      )
+      SELECT c.applicant_email, c.pending_official_email
+      FROM changed c JOIN recorded e ON e.application_id = c.id
+    `);
+    const [row] = rowsOf<{ applicant_email: string; pending_official_email: string }>(requested);
+    expect(row?.applicant_email).toBe(sharedEmail);
+    expect(row?.pending_official_email).toBe(sharedEmail);
+
+    const audit = await db.execute(sql`
+      SELECT details->>'applicantContactMatchesRequestedEmail' AS same_address
+      FROM organisation_application_events
+      WHERE application_id = (SELECT id FROM organisation_applications WHERE reference = ${reference})
+        AND event_type = 'official_email_correction_requested'
+    `);
+    expect(rowsOf<{ same_address: string }>(audit)[0]?.same_address).toBe('true');
   });
 });
