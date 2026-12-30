@@ -6,6 +6,7 @@ import { requireSuperPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
 import { organisationApplications, organisationApplicationEvents } from '@/lib/db/schema';
 import { StatusBadge } from '@/components/StatusBadge';
+import { OrganisationApprovalFlow } from '@/components/OrganisationApprovalFlow';
 
 export const metadata = { title: 'Organisation Applications' };
 
@@ -63,6 +64,16 @@ export default async function OrganisationApplicationsPage() {
                 </div>
                 {application.decisionReason && <p className="mt-3 rounded-lg bg-slate-50 p-3 text-sm"><strong>Review note:</strong> {application.decisionReason}</p>}
                 {application.provisionedOrganisationId && <p className="mt-2 text-xs text-slate-500">Provisioned organisation ID: {application.provisionedOrganisationId}</p>}
+                {application.emailVerifiedAt && ['pending_review', 'clarification_requested'].includes(application.status) && !application.provisionedOrganisationId && (
+                  <div className="mt-4">
+                    <OrganisationApprovalFlow
+                      applicationId={application.id}
+                      reference={application.reference}
+                      organisationName={application.organisationName}
+                      officialEmail={application.officialEmail}
+                    />
+                  </div>
+                )}
                 {!application.emailVerifiedAt && ['pending_review', 'clarification_requested'].includes(application.status) && (
                   <ActionForm action={resendOrganisationApplicationVerification.bind(null, application.id)} className="mt-3" submitLabel="Resend official-email verification" submitClass="btn btn-secondary btn-sm" confirm={`Send a fresh verification link to ${application.officialEmail}? Any earlier unused verification link will stop working.`} />
                 )}
