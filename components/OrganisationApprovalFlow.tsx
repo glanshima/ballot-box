@@ -70,7 +70,7 @@ export function OrganisationApprovalFlow({ applicationId, reference, organisatio
           <div className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl sm:p-7">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h2 id="approval-flow-title" className="text-lg font-bold text-slate-900">{finished ? 'Approval completed' : 'Approve organisation'}</h2>
+                <h2 id="approval-flow-title" className="text-lg font-bold text-slate-900">{finished ? (invitationRetryOnly ? 'Invitation sent' : 'Approval completed') : (invitationRetryOnly ? 'Retry setup invitation' : 'Approve organisation')}</h2>
                 <p className="mt-1 text-xs text-slate-500">{reference} · {organisationName}</p>
               </div>
               {!running && <button type="button" className="btn btn-secondary btn-sm" onClick={() => setOpen(false)}>{finished ? 'Close' : 'Cancel'}</button>}
@@ -90,10 +90,10 @@ export function OrganisationApprovalFlow({ applicationId, reference, organisatio
                     <div className="absolute inset-[9px] grid place-items-center rounded-full bg-white px-5 text-center">
                       <div className="text-3xl font-bold tabular-nums text-teal-700">{progress}°</div>
                       <div className="mt-2 text-sm font-semibold leading-snug text-slate-900">{activeLabel}</div>
-                      <div className="mt-2 text-xs text-slate-500">{finished ? '8 of 8 stages' : `{invitationRetryOnly ? 'Invitation retry' : `Stage ${Math.max(1, current)} of 8`}`}</div>
+                      <div className="mt-2 text-xs text-slate-500">{finished ? (invitationRetryOnly ? 'Invitation sent' : '8 of 8 stages') : invitationRetryOnly ? 'Invitation retry' : `Stage ${Math.max(1, current)} of 8`}</div>
                     </div>
                   </div>
-                  <p className="text-center text-sm text-slate-500">{running ? 'Please wait. Keep this page open while BallotBox processes the approval.' : finished ? 'The organisation and administrator have been provisioned.' : 'Processing paused. Completed stages have been preserved.'}</p>
+                  <p className="text-center text-sm text-slate-500">{running ? 'Please wait. Keep this page open while BallotBox processes the approval.' : finished ? '{invitationRetryOnly ? 'The invitation was sent successfully.' : 'The organisation and administrator have been provisioned.'}' : 'Processing paused. Completed stages have been preserved.'}</p>
                 </div>
 
                 <ol className="mt-2 space-y-2">
@@ -109,7 +109,7 @@ export function OrganisationApprovalFlow({ applicationId, reference, organisatio
 
                 {error && <div role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</div>}
                 {message && !error && <p className="mt-3 text-sm text-slate-600">{message}</p>}
-                {finished && <div className="mt-4 rounded-lg bg-teal-50 p-3 text-sm text-teal-900">The organisation is approved. Its workspace remains restricted pending payment approval.</div>}
+                {finished && <div className="mt-4 rounded-lg bg-teal-50 p-3 text-sm text-teal-900">{invitationRetryOnly ? 'The designated System Admin has been sent a fresh setup invitation.' : 'The organisation is approved. Its workspace remains restricted pending payment approval.'}</div>}
                 {!running && !finished && (
                   <button type="button" className="btn btn-primary mt-4 w-full" onClick={start}>{completed.length ? 'Resume approval' : 'Retry approval'}</button>
                 )}
