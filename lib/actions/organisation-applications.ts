@@ -201,7 +201,7 @@ export async function requestOrganisationApplicationEmailCorrection(_prev: Actio
       ), recorded AS (
         INSERT INTO organisation_application_events (application_id, event_type, actor_type, details)
         SELECT id, 'official_email_correction_requested', 'applicant',
-          jsonb_build_object('previousOfficialEmail', previous_official_email, 'requestedEmail', ${correctedEmail}, 'authorisationSentToApplicantContact', true) FROM requested
+          jsonb_build_object('previousOfficialEmail', previous_official_email, 'requestedEmail', ${correctedEmail}::text, 'authorisationSentToApplicantContact', true) FROM requested
         RETURNING application_id
       )
       SELECT r.id, r.applicant_email, r.organisation_name FROM requested r JOIN recorded e ON e.application_id = r.id
