@@ -93,7 +93,7 @@ export function OrganisationApprovalFlow({ applicationId, reference, organisatio
                       <div className="mt-2 text-xs text-slate-500">{finished ? (invitationRetryOnly ? 'Invitation sent' : '8 of 8 stages') : invitationRetryOnly ? 'Invitation retry' : `Stage ${Math.max(1, current)} of 8`}</div>
                     </div>
                   </div>
-                  <p className="text-center text-sm text-slate-500">{running ? 'Please wait. Keep this page open while BallotBox processes the approval.' : finished ? '{invitationRetryOnly ? 'The invitation was sent successfully.' : 'The organisation and administrator have been provisioned.'}' : 'Processing paused. Completed stages have been preserved.'}</p>
+                  <p className="text-center text-sm text-slate-500">{running ? 'Please wait. Keep this page open while BallotBox processes the approval.' : finished ? (invitationRetryOnly ? 'The invitation was sent successfully.' : 'The organisation and administrator have been provisioned.') : 'Processing paused. Completed stages have been preserved.'}</p>
                 </div>
 
                 <ol className="mt-2 space-y-2">
