@@ -183,7 +183,7 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
         .innerJoin(adminOrganisationAssignments, eq(adminOrganisationAssignments.organisationId, organisationApplications.provisionedOrganisationId!))
         .innerJoin(admins, eq(admins.id, adminOrganisationAssignments.adminId))
         .innerJoin(organisations, eq(organisations.id, organisationApplications.provisionedOrganisationId!))
-        .where(eq(organisationApplications.id, applicationId)).limit(1);
+        .where(sql`${organisationApplications.id}=${applicationId}::uuid AND lower(${admins.email})=lower(${organisationApplications.designatedAdminEmail})`).limit(1);
       if (!latest?.organisationId || !latest.adminId) return { ok: false, completedStages: [...completed], error: 'The organisation and designated administrator must be provisioned before sending an invitation.' };
       const [sent] = await db.select({ id: organisationApplicationEvents.id }).from(organisationApplicationEvents)
         .where(sql`${organisationApplicationEvents.applicationId}=${applicationId}::uuid AND ${organisationApplicationEvents.eventType}='approval_invitation_sent'`).limit(1);
