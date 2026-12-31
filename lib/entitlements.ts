@@ -6,15 +6,20 @@ type ClaimedEntitlement = { id: string };
 
 export async function reserveRealElectionEntitlement(organisationId: string): Promise<string> {
   const result = await getDb().execute(sql`
-    WITH candidate AS (
-      SELECT id
-      FROM election_entitlements
-      WHERE organisation_id = ${organisationId}::uuid
-        AND source <> 'demo'
-        AND status = 'available'
-        AND (expires_at IS NULL OR expires_at > now())
-      ORDER BY issued_at, id
-      FOR UPDATE SKIP LOCKED
+    WITH organisation_lock AS MATERIALIZED (
+      SELECT pg_advisory_xact_lock(
+        hashtextextended('election-entitlement:' || ${organisationId}::text, 0)
+      )
+    ), candidate AS (
+      SELECT e.id
+      FROM election_entitlements e
+      CROSS JOIN organisation_lock
+      WHERE e.organisation_id = ${organisationId}::uuid
+        AND e.source <> 'demo'
+        AND e.status = 'available'
+        AND (e.expires_at IS NULL OR e.expires_at > now())
+      ORDER BY e.issued_at, e.id
+      FOR UPDATE OF e
       LIMIT 1
     )
     UPDATE election_entitlements e
