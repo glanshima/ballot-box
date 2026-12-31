@@ -99,7 +99,21 @@ enabled('organisation setup invitation eligibility (integration)', () => {
 
     expect(await claim()).toHaveLength(1);
 
+    // Two workers racing to claim the same application must produce exactly
+    // one winner. The unique application key and conditional upsert provide
+    // the cross-worker serialization boundary.
     await makeRetryable();
+    const concurrentClaims = await Promise.all([claim(), claim()]);
+    expect(concurrentClaims.reduce((total, rows) => total + rows.length, 0)).toBe(1);
+
+    // An ambiguous or still-running attempt must never be reclaimed by a
+    // second worker. Only a confirmed-safe failed attempt is retryable.
+    await db.execute(sql`UPDATE organisation_application_invitation_deliveries SET status='unknown' WHERE application_id=${applicationId}::uuid`);
+    expect(await claim()).toHaveLength(0);
+    await db.execute(sql`UPDATE organisation_application_invitation_deliveries SET status='sending' WHERE application_id=${applicationId}::uuid`);
+    expect(await claim()).toHaveLength(0);
+    await makeRetryable();
+
     await db.execute(sql`UPDATE organisation_applications SET status='pending_review' WHERE id=${applicationId}::uuid`);
     await expectBlocked();
     await db.execute(sql`UPDATE organisation_applications SET status='approved' WHERE id=${applicationId}::uuid`);
