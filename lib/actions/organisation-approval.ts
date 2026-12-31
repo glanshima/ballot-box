@@ -183,7 +183,7 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
           AND ${adminOrganisationAssignments.organisationId}=${organisationApplications.provisionedOrganisationId}
           AND lower(${admins.email})=lower(${organisationApplications.designatedAdminEmail})`).limit(1);
       if (!provisioned || provisioned.role !== 'system_admin' || provisioned.accountStatus !== 'invitation_pending' || provisioned.assignmentStatus !== 'active') {
-        return { ok: false, completedStages: [...completed], error: 'The designated System Admin account is not in the expected invitation-pending state.' };
+        return { ok: false, completedStages: [...completed], error: 'The designated System Admin must be invitation-pending with an active organisation assignment.' };
       }
       await record(5, { verified: true, accountStatus: provisioned.accountStatus });
     } else if (stage === 6) {
@@ -221,7 +221,7 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
         .where(sql`${organisationApplications.id}=${applicationId}::uuid AND lower(${admins.email})=lower(${organisationApplications.designatedAdminEmail})`).limit(1);
       const onboarding = (latest?.orgSettings as Record<string, unknown> | undefined)?.onboarding as Record<string, unknown> | undefined;
       if (!latest?.organisationId || !latest.adminId || latest.adminRole !== 'system_admin' || latest.adminAccountStatus !== 'invitation_pending' || latest.assignmentStatus !== 'active') {
-        return { ok: false, completedStages: [...completed], error: 'The designated System Admin is not in the required invitation-pending state. Reconcile the account before sending an invitation.' };
+        return { ok: false, completedStages: [...completed], error: 'The designated System Admin must be invitation-pending with an active organisation assignment. Reconcile the account before sending an invitation.' };
       }
       if (onboarding?.stage !== 'pre_payment' || onboarding.fullAccessEnabled !== false) {
         return { ok: false, completedStages: [...completed], error: 'The organisation is not confirmed as restricted pending payment approval. Restore the pre-payment restriction before sending an invitation.' };
