@@ -42,7 +42,12 @@ export async function InvitationsSection({
   const count = (s: string) => summary.filter((v) => v.inviteStatus === s && !v.hasVoted).length;
   const waiting = count('pending') + count('failed');
 
-  const unknownRows = await getDb().select({ id: messageOutbox.id, type: messageOutbox.type, channel: messageOutbox.channel, toAddress: messageOutbox.toAddress, createdAt: messageOutbox.createdAt }).from(messageOutbox).where(and(eq(messageOutbox.electionId, id), eq(messageOutbox.status, 'unknown'), sql\`\${messageOutbox.type} <> 'otp'\`)).orderBy(asc(messageOutbox.createdAt));\n  const stats = await outboxStats(id);
+  const unknownRows = await getDb()
+    .select({ id: messageOutbox.id, type: messageOutbox.type, channel: messageOutbox.channel, toAddress: messageOutbox.toAddress, createdAt: messageOutbox.createdAt })
+    .from(messageOutbox)
+    .where(and(eq(messageOutbox.electionId, id), eq(messageOutbox.status, 'unknown'), sql`${messageOutbox.type} <> 'otp'`))
+    .orderBy(asc(messageOutbox.createdAt));
+  const stats = await outboxStats(id);
   const queued = stats.filter((r) => r.status === 'queued').reduce((n, r) => n + r.n, 0);
   const unknownDelivery = stats.filter((r) => r.status === 'unknown').reduce((n, r) => n + r.n, 0);
   const queuedLifecycleEmails = stats
