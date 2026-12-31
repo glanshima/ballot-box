@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
-import { confirmOrganisationInvitationNotSent, runOrganisationApprovalStage } from '@/lib/actions/organisation-approval';
+import { confirmOrganisationInvitationNotSent, getOrganisationDuplicateReview, resolveOrganisationDuplicateReview, runOrganisationApprovalStage, type DuplicateReviewData } from '@/lib/actions/organisation-approval';
 
 const labels = [
   'Validating application and approval authority',
@@ -35,6 +35,30 @@ export function OrganisationApprovalFlow({ applicationId, reference, organisatio
   const [currentDeliveryStatus, setCurrentDeliveryStatus] = useState(deliveryStatus);
   const [confirmNoDelivery, setConfirmNoDelivery] = useState(false);
   const [reconciling, setReconciling] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [reviewStep, setReviewStep] = useState(1);
+  const [reviewData, setReviewData] = useState<DuplicateReviewData | null>(null);
+  const [reviewLoading, setReviewLoading] = useState(false);
+  const [reviewConfirmed, setReviewConfirmed] = useState(false);
+  const [reviewError, setReviewError] = useState('');
+  const [reviewSaving, setReviewSaving] = useState(false);
+
+  async function openDuplicateReview() {
+    setReviewOpen(true); setReviewStep(1); setReviewLoading(true); setReviewError('');
+    const result = await getOrganisationDuplicateReview(applicationId);
+    if (result.ok) setReviewData(result.data); else setReviewError(result.error);
+    setReviewLoading(false);
+  }
+
+  async function confirmDuplicateResolution() {
+    if (!reviewData?.administrator || !reviewConfirmed || reviewSaving) return;
+    setReviewSaving(true); setReviewError('');
+    const result = await resolveOrganisationDuplicateReview(applicationId, reviewData.administrator.id);
+    if (!result.ok) { setReviewError(result.error); setReviewSaving(false); return; }
+    setMessage(result.message);
+    setReviewOpen(false); setReviewSaving(false);
+    setError(''); setDuplicateBlocked(false); setCompleted([1,2,3]);
+  }
 
   async function start() {
     if (running) return;
@@ -131,6 +155,21 @@ export function OrganisationApprovalFlow({ applicationId, reference, organisatio
       <button type="button" className="btn btn-primary btn-sm" onClick={() => setOpen(true)}>
         {invitationRetryOnly ? invitationActionLabel : 'Approve application'}
       </button>
+      {reviewOpen && (
+        <div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="duplicate-review-title">
+          <div className="w-full max-w-xl rounded-2xl bg-white p-5 shadow-2xl sm:p-7">
+            <div className="flex items-start justify-between gap-3"><div><h2 id="duplicate-review-title" className="text-lg font-bold text-slate-900">Duplicate review</h2><p className="text-xs text-slate-500">{reference} · Step {reviewStep} of 4</p></div><button type="button" className="btn btn-secondary btn-sm" onClick={()=>setReviewOpen(false)}>Close</button></div>
+            <div className="mt-4 h-1.5 rounded-full bg-slate-100"><div className="h-1.5 rounded-full bg-teal-600" style={{width:`${reviewStep*25}%`}} /></div>
+            {reviewLoading ? <p className="py-8 text-sm text-slate-600">Loading matching records…</p> : reviewError && !reviewData ? <p role="alert" className="mt-4 text-sm text-red-700">{reviewError}</p> : reviewData && <>
+              {reviewStep===1 && <section className="mt-5 space-y-3 text-sm"><h3 className="font-semibold">1. Application identity</h3><p><b>Organisation:</b> {reviewData.application.organisationName}</p><p><b>Official email:</b> {reviewData.application.officialEmail}</p><p><b>Proposed administrator:</b> {reviewData.application.designatedAdminName}</p><p><b>Administrator email:</b> {reviewData.application.designatedAdminEmail}</p><p className="rounded-lg bg-amber-50 p-3 text-amber-900">The administrator email already belongs to an existing account. Review that account before deciding.</p></section>}
+              {reviewStep===2 && <section className="mt-5 space-y-3 text-sm"><h3 className="font-semibold">2. Existing administrator</h3>{reviewData.administrator ? <><p><b>Name:</b> {reviewData.administrator.name}</p><p><b>Email:</b> {reviewData.administrator.email}</p><p><b>Role:</b> {reviewData.administrator.role}</p><p><b>Account status:</b> {reviewData.administrator.accountStatus}</p><p><b>Active:</b> {reviewData.administrator.isActive ? 'Yes' : 'No'}</p><div><b>Current organisation assignments</b>{reviewData.administrator.assignments.length ? <ul className="mt-1 list-disc pl-5">{reviewData.administrator.assignments.map((x,i)=><li key={i}>{x.organisationName} — {x.status}</li>)}</ul> : <p>No organisation assignments.</p>}</div></> : <p>No matching administrator account was found. Refresh and rerun the duplicate check.</p>}</section>}
+              {reviewStep===3 && <section className="mt-5 space-y-3 text-sm"><h3 className="font-semibold">3. Reviewer decision</h3><p>Only reuse this account if the existing account belongs to the exact person RATTAWU has designated and the person is authorised to administer the organisation.</p><p className="rounded-lg bg-amber-50 p-3 text-amber-900">Reusing the account adds an organisation assignment. It does not change the existing password, remove existing assignments or send another setup invitation.</p><label className="flex items-start gap-2"><input type="checkbox" checked={reviewConfirmed} onChange={e=>setReviewConfirmed(e.target.checked)} className="mt-1"/><span>I have independently verified the person's identity and authority, and confirm this is the same administrator.</span></label></section>}
+              {reviewStep===4 && <section className="mt-5 space-y-3 text-sm"><h3 className="font-semibold">4. Confirm resolution</h3><p>BallotBox will record your decision in the application audit history and reuse the existing active System Admin account during provisioning.</p><p><b>Application:</b> {reviewData.application.reference}</p><p><b>Existing account:</b> {reviewData.administrator?.email}</p><p className="rounded-lg bg-slate-50 p-3">No existing account will be deleted or have its credentials changed.</p>{reviewError && <p role="alert" className="text-red-700">{reviewError}</p>}</section>}
+              <div className="mt-6 flex justify-between gap-2"><button type="button" className="btn btn-secondary" disabled={reviewStep===1||reviewSaving} onClick={()=>setReviewStep(s=>s-1)}>Back</button>{reviewStep<4 ? <button type="button" className="btn btn-primary" disabled={reviewStep===2&&!reviewData.administrator} onClick={()=>setReviewStep(s=>s+1)}>Continue</button> : <button type="button" className="btn btn-primary" disabled={!reviewConfirmed||reviewSaving||!reviewData.administrator?.isActive||reviewData.administrator.role!=='system_admin'} onClick={confirmDuplicateResolution}>{reviewSaving?'Recording decision…':'Confirm and record resolution'}</button>}</div>
+            </>}
+          </div>
+        </div>
+      )}
       {open && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="approval-flow-title">
           <div className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl sm:p-7">
@@ -184,8 +223,8 @@ export function OrganisationApprovalFlow({ applicationId, reference, organisatio
                   {duplicateBlocked && <>
                     <p className="mt-2 text-sm">Do not resume approval yet. Compare the matching record(s) with this application and resolve the duplicate before running approval again.</p>
                     <div className="mt-3 flex flex-wrap gap-2">
-                      {duplicateAdminEmail && <Link href={`/admin/admins?email=${encodeURIComponent(duplicateAdminEmail)}`} className="btn btn-primary btn-sm">Review matching administrator</Link>}
-                      <Link href="/admin/organisations" className="btn btn-secondary btn-sm">Review organisations</Link>
+                      {duplicateAdminEmail && <button type="button" onClick={openDuplicateReview} className="btn btn-primary btn-sm">Review and resolve duplicate</button>}
+                      <Link href="/admin/organisations" className="btn btn-secondary btn-sm">Open organisation directory</Link>
                     </div>
                   </>}
                 </div>}
