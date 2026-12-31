@@ -248,7 +248,7 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
         .where(sql`${organisationApplications.id}=${applicationId}::uuid
           AND ${adminOrganisationAssignments.organisationId}=${organisationApplications.provisionedOrganisationId}
           AND lower(${admins.email})=lower(${organisationApplications.designatedAdminEmail})`).limit(1);
-      if (!provisioned || provisioned.role !== 'system_admin' || provisioned.accountStatus !== 'invitation_pending' || provisioned.assignmentStatus !== 'active') {
+      if (!provisioned || provisioned.role !== 'system_admin' || !['invitation_pending', 'active'].includes(provisioned.accountStatus) || provisioned.assignmentStatus !== 'active') {
         return { ok: false, completedStages: [...completed], error: 'The designated System Admin must be invitation-pending with an active organisation assignment.' };
       }
       await record(5, { verified: true, accountStatus: provisioned.accountStatus });
@@ -291,11 +291,15 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
           AND ${adminOrganisationAssignments.organisationId}=${organisationApplications.provisionedOrganisationId}
           AND lower(${admins.email})=lower(${organisationApplications.designatedAdminEmail})`).limit(1);
       const onboarding = (latest?.orgSettings as Record<string, unknown> | undefined)?.onboarding as Record<string, unknown> | undefined;
-      if (latest?.applicationStatus !== 'approved' || !latest.organisationId || !latest.adminId || latest.adminRole !== 'system_admin' || latest.adminAccountStatus !== 'invitation_pending' || latest.assignmentStatus !== 'active') {
+      if (latest?.applicationStatus !== 'approved' || !latest.organisationId || !latest.adminId || latest.adminRole !== 'system_admin' || !['invitation_pending', 'active'].includes(latest.adminAccountStatus) || latest.assignmentStatus !== 'active') {
         return { ok: false, completedStages: [...completed], error: 'The designated System Admin must be invitation-pending with an active organisation assignment. Reconcile the account before sending an invitation.' };
       }
       if (onboarding?.stage !== 'pre_payment' || onboarding.fullAccessEnabled !== false) {
         return { ok: false, completedStages: [...completed], error: 'The organisation is not confirmed as restricted pending payment approval. Restore the pre-payment restriction before sending an invitation.' };
+      }
+      if (latest.adminAccountStatus === 'active') {
+        await record(8, { reusedExistingAdmin: true, invitationSkipped: true });
+        return { ok: true, completedStages: [...completed].sort((a,b)=>a-b), message: 'Existing active System Admin linked. No new setup invitation was sent.' };
       }
       const [deliveryState] = rowsOf<{ status: string }>(await db.execute(sql`
         SELECT status FROM organisation_application_invitation_deliveries WHERE application_id = ${applicationId}::uuid
