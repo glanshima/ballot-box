@@ -200,8 +200,13 @@ export async function setOrganisationStatus(_p: ActionState, fd: FormData) {
       .from(organisations).where(eq(organisations.id, organisationId)).limit(1);
     if (!current) throw new AppError('Organisation not found.');
     if (current.status === status) throw new AppError('The organisation already has this status.');
-    await db.update(organisations).set({ status: status as 'active' | 'suspended' | 'deactivated', updatedAt: new Date() })
-      .where(eq(organisations.id, organisationId));
+    const changed = await db.update(organisations).set({ status: status as 'active' | 'suspended' | 'deactivated', updatedAt: new Date() })
+      .where(sql`${organisations.id}=${organisationId}::uuid AND NOT EXISTS (
+        SELECT 1 FROM organisation_applications a
+        INNER JOIN organisation_application_invitation_deliveries d ON d.application_id=a.id
+        WHERE a.provisioned_organisation_id=${organisations.id} AND d.status='sending'
+      )`).returning({ id: organisations.id });
+    if (!changed.length) throw new AppError('This organisation has an invitation delivery in progress. Wait for delivery to finish or reconcile its outcome before changing organisation status.');
     await logAudit({
       actor: actor.email, actorId: actor.id,
       action: 'organisation.status.change', organisationId,
