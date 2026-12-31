@@ -142,6 +142,7 @@ export async function queueMessages(
 export type DrainSummary = {
   sent: number;
   failed: number;
+  unknown: number;
   retried: number;
   fellBack: number;
   quotaHit: Channel[];
@@ -156,10 +157,13 @@ export type DrainSummary = {
 export async function drainOutbox(opts: { electionId?: string; batch?: number; lifecycleOnly?: boolean } = {}): Promise<DrainSummary> {
   const batch = Math.min(50, Math.max(1, opts.batch ?? 20));
   const db = getDb();
-  const summary: DrainSummary = { sent: 0, failed: 0, retried: 0, fellBack: 0, quotaHit: [], budgetLeft: { email: 0, sms: 0, whatsapp: 0 } };
+  const summary: DrainSummary = { sent: 0, failed: 0, unknown: 0, retried: 0, fellBack: 0, quotaHit: [], budgetLeft: { email: 0, sms: 0, whatsapp: 0 } };
 
-  // Rows stuck in 'sending' (crashed worker) go back to the queue.
-  await db.execute(sql`UPDATE message_outbox SET status = 'queued' WHERE status = 'sending' AND scheduled_for < now() - interval '5 minutes'`);
+  // A worker may have crashed after the provider accepted the request. Treat stale
+  // claims as ambiguous; never automatically resend them and risk duplicate email.
+  const stale = await db.execute(sql`UPDATE message_outbox SET status = 'unknown', last_error = 'worker_interrupted_delivery_unknown'
+    WHERE status = 'sending' AND scheduled_for < now() - interval '5 minutes' RETURNING id`);
+  summary.unknown += rowsOf<{ id: string }>(stale).length;
 
   for (const channel of ['email', 'sms', 'whatsapp'] as Channel[]) {
     const { sent } = await sentToday(channel);
@@ -282,6 +286,11 @@ async function deliverOne(row: OutboxRow, summary: DrainSummary): Promise<'ok' |
   if (action === 'wait_quota') {
     await db.update(messageOutbox).set({ status: 'queued', attempts: Math.max(0, row.attempts - 1), lastError: res.reason.slice(0, 40) }).where(eq(messageOutbox.id, row.id));
     return 'quota';
+  }
+  if (action === 'unknown') {
+    await db.update(messageOutbox).set({ status: 'unknown', lastError: res.reason.slice(0, 80), channelsTried: tried }).where(eq(messageOutbox.id, row.id));
+    summary.unknown++;
+    return 'ok';
   }
   if (action === 'retry') {
     await db.update(messageOutbox).set({ status: 'queued', lastError: res.reason.slice(0, 40), scheduledFor: new Date(Date.now() + retryDelayMs(row.attempts)) }).where(eq(messageOutbox.id, row.id));
