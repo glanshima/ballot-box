@@ -112,12 +112,15 @@ export type FailureAction = 'retry' | 'fallback' | 'wait_quota' | 'failed';
  *  - otherwise: next eligible channel, else failed.
  */
 export function onFailure(
-  r: { retryable: boolean; quotaExceeded?: boolean },
+  r: { retryable: boolean; quotaExceeded?: boolean; safeToFallback?: boolean },
   attemptsAfter: number,
   hasNextChannel: boolean,
 ): FailureAction {
   if (r.quotaExceeded) return 'wait_quota';
   if (r.retryable && attemptsAfter < MAX_ATTEMPTS) return 'retry';
+  // Ambiguous outcomes (network, timeout, 5xx, idempotency conflict) must
+  // never spill into another channel: the original provider may have accepted.
+  if (r.safeToFallback === false) return 'failed';
   return hasNextChannel ? 'fallback' : 'failed';
 }
 
