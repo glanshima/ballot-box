@@ -376,7 +376,17 @@ export async function setAdminActive(adminId: string, active: boolean, _p: Actio
     if (!active && (await isLastActiveSuperAdmin(adminId))) {
       throw new AppError('You cannot deactivate the last active super admin.');
     }
-    await getDb().update(admins).set({ isActive: active, accountStatus: active ? 'active' : 'deactivated', sessionVersion: sql`${admins.sessionVersion} + 1` }).where(eq(admins.id, adminId));
+    const changed = await getDb().update(admins)
+      .set({ isActive: active, accountStatus: active ? 'active' : 'deactivated', sessionVersion: sql`${admins.sessionVersion} + 1` })
+      .where(sql`${admins.id}=${adminId}::uuid AND (
+        ${active}=true OR NOT EXISTS (
+          SELECT 1 FROM admin_organisation_assignments aoa
+          INNER JOIN organisation_applications a ON a.provisioned_organisation_id=aoa.organisation_id
+          INNER JOIN organisation_application_invitation_deliveries d ON d.application_id=a.id
+          WHERE aoa.admin_id=${admins.id} AND a.designated_admin_email=${admins.email} AND d.status='sending'
+        )
+      )`).returning({ id: admins.id });
+    if (!changed.length) throw new AppError('This administrator has an invitation delivery in progress. Wait for delivery to finish or reconcile its outcome before deactivating the account.');
     await logAudit({ actor: user.email, action: active ? 'admin.activate' : 'admin.deactivate', meta: { adminId } });
     revalidatePath('/admin/admins');
     return active ? 'Admin re-activated.' : 'Admin deactivated (signed out immediately).';
