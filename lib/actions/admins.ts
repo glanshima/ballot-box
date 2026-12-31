@@ -543,7 +543,16 @@ export async function updatePendingAdminEmail(adminId: string, _p: ActionState, 
     if (duplicate) throw new AppError('Another administrator already uses that email address.');
 
     const [updated] = await db.update(admins).set({ email: parsed.email }).where(and(
-      eq(admins.id, adminId), eq(admins.accountStatus, 'invitation_pending'),
+      eq(admins.id, adminId),
+      eq(admins.accountStatus, 'invitation_pending'),
+      sql`NOT EXISTS (
+        SELECT 1
+        FROM organisation_applications application
+        INNER JOIN organisation_application_invitation_deliveries delivery
+          ON delivery.application_id=application.id
+        WHERE lower(application.designated_admin_email)=lower(${admins.email})
+          AND delivery.status IN ('sending','unknown')
+      )`,
     )).returning({ id: admins.id });
     if (!updated) throw new AppError('The invitation is no longer pending. Refresh and try again.');
 
