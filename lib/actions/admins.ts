@@ -383,10 +383,10 @@ export async function setAdminActive(adminId: string, active: boolean, _p: Actio
           SELECT 1 FROM admin_organisation_assignments aoa
           INNER JOIN organisation_applications a ON a.provisioned_organisation_id=aoa.organisation_id
           INNER JOIN organisation_application_invitation_deliveries d ON d.application_id=a.id
-          WHERE aoa.admin_id=${admins.id} AND a.designated_admin_email=${admins.email} AND d.status='sending'
+          WHERE aoa.admin_id=${admins.id} AND lower(a.designated_admin_email)=lower(${admins.email}) AND d.status IN ('sending','unknown')
         )
       )`).returning({ id: admins.id });
-    if (!changed.length) throw new AppError('This administrator has an invitation delivery in progress. Wait for delivery to finish or reconcile its outcome before deactivating the account.');
+    if (!changed.length) throw new AppError('This administrator has an invitation delivery in progress or an unresolved delivery outcome. Reconcile it before deactivating the account.');
     await logAudit({ actor: user.email, action: active ? 'admin.activate' : 'admin.deactivate', meta: { adminId } });
     revalidatePath('/admin/admins');
     return active ? 'Admin re-activated.' : 'Admin deactivated (signed out immediately).';
