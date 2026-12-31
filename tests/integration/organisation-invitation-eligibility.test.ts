@@ -57,7 +57,12 @@ enabled('organisation setup invitation eligibility (integration)', () => {
     if (adminId && organisationId) {
       await db.execute(sql`DELETE FROM admin_organisation_assignments WHERE admin_id=${adminId}::uuid AND organisation_id=${organisationId}::uuid`);
     }
-    if (organisationId) await db.execute(sql`DELETE FROM organisations WHERE id=${organisationId}::uuid`);
+    if (organisationId) {
+      // The organisation-insert trigger may create a default entitlement.
+      // Remove only this disposable fixture's entitlement before its parent row.
+      await db.execute(sql`DELETE FROM election_entitlements WHERE organisation_id=${organisationId}::uuid`);
+      await db.execute(sql`DELETE FROM organisations WHERE id=${organisationId}::uuid`);
+    }
     if (adminId) await db.execute(sql`DELETE FROM admins WHERE id=${adminId}::uuid`);
   });
 
