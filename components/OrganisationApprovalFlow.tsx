@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useState } from 'react';
 import { confirmOrganisationInvitationNotSent, runOrganisationApprovalStage } from '@/lib/actions/organisation-approval';
 
@@ -117,6 +118,8 @@ export function OrganisationApprovalFlow({ applicationId, reference, organisatio
 
   const progress = finished ? 360 : Math.min(359, Math.max(completed.length * 45, running ? current * 45 - 1 : 0));
   const activeLabel = finished ? 'Approval completed' : labels[Math.max(0, current - 1)] ?? 'Preparing approval';
+  const duplicateAdminEmail = error.match(/Existing administrator:.*\\(([^)]+)\\)/i)?.[1] ?? null;
+
   const invitationActionLabel = currentDeliveryStatus === 'failed'
     ? 'Retry setup invitation'
     : currentDeliveryStatus === 'unknown' || currentDeliveryStatus === 'sending'
@@ -178,7 +181,13 @@ export function OrganisationApprovalFlow({ applicationId, reference, organisatio
                 {error && <div role="alert" className={`mt-4 rounded-lg border p-3 text-sm ${duplicateBlocked ? 'border-amber-300 bg-amber-50 text-amber-950' : 'border-red-200 bg-red-50 text-red-800'}`}>
                   <p className="font-semibold">{duplicateBlocked ? 'Approval paused: duplicate review required' : 'Approval could not continue'}</p>
                   <p className="mt-1">{error}</p>
-                  {duplicateBlocked && <p className="mt-2 text-sm">Do not resume approval yet. Compare the matching record(s) above with this application and resolve the duplicate through the appropriate organisation or administrator record before running the approval again.</p>}
+                  {duplicateBlocked && <>
+                    <p className="mt-2 text-sm">Do not resume approval yet. Compare the matching record(s) with this application and resolve the duplicate before running approval again.</p>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {duplicateAdminEmail && <Link href={`/admin/admins?email=${encodeURIComponent(duplicateAdminEmail)}`} className="btn btn-primary btn-sm">Review matching administrator</Link>}
+                      <Link href="/admin/organisations" className="btn btn-secondary btn-sm">Review organisations</Link>
+                    </div>
+                  </>}
                 </div>}
                 {reconciliationPanel}
                 {message && !error && <p className="mt-3 text-sm text-slate-600">{message}</p>}
