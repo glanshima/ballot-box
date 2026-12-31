@@ -1,4 +1,8 @@
+import { loadEnvConfig } from '@next/env';
 import { parseEmailSender } from '../lib/messaging/email-sender';
+
+// Load .env.local so `vercel env pull` can be followed by this check locally.
+loadEnvConfig(process.cwd());
 
 async function main() {
   const apiKey = process.env.BREVO_API_KEY?.trim();
