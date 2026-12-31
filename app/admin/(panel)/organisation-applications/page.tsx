@@ -80,7 +80,7 @@ export default async function OrganisationApplicationsPage() {
                       invitationEmail={application.designatedAdminEmail}
                       invitationRetryOnly
                       deliveryStatus={invitationDelivery?.status ?? null}
-                      deliveryStartedAt={invitationDelivery?.startedAt.getTime() ?? null}
+                      deliveryIsStale={invitationDelivery?.status === 'sending' && Date.now() - invitationDelivery.startedAt.getTime() >= 10 * 60 * 1000}
                     />
                   </div>
                 )}
