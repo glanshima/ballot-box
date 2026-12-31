@@ -176,7 +176,17 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
                         regexp_replace(split_part(regexp_replace(lower(coalesce(a.website, '')), '^https?://', ''), '/', 1), '^www\\.', '')
                   )
               )
-              AND NOT EXISTS (SELECT 1 FROM admins u WHERE lower(u.email)=lower(a.designated_admin_email))
+              AND (
+                NOT EXISTS (SELECT 1 FROM admins u WHERE lower(u.email)=lower(a.designated_admin_email))
+                OR EXISTS (
+                  SELECT 1 FROM organisation_application_events e
+                  JOIN admins u ON u.id=(e.details->>'adminId')::uuid
+                  WHERE e.application_id=a.id AND e.event_type='duplicate_review_resolved'
+                    AND e.details->>'decision'='reuse_existing_system_admin'
+                    AND lower(u.email)=lower(a.designated_admin_email)
+                    AND u.role='system_admin' AND u.is_active=true
+                )
+              )
             RETURNING id
           ), reused_admin AS (
             SELECT u.id FROM target a JOIN admins u ON lower(u.email)=lower(a.designated_admin_email)
