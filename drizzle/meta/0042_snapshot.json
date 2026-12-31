@@ -8064,23 +8064,7 @@
           "default": "now()"
         }
       },
-      "indexes": {
-        "organisation_application_invitation_deliveries_attempt_id_uq": {
-          "name": "organisation_application_invitation_deliveries_attempt_id_uq",
-          "columns": [
-            {
-              "expression": "attempt_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
+      "indexes": {},
       "foreignKeys": {
         "organisation_application_invitation_deliveries_application_id_organisation_applications_id_fk": {
           "name": "organisation_application_invitation_deliveries_application_id_organisation_applications_id_fk",
@@ -8097,7 +8081,15 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "organisation_application_invitation_deliveries_attempt_id_uq": {
+          "name": "organisation_application_invitation_deliveries_attempt_id_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "attempt_id"
+          ]
+        }
+      },
       "checkConstraints": {
         "organisation_application_invitation_deliveries_status_check": {
           "name": "organisation_application_invitation_deliveries_status_check",
