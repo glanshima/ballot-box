@@ -8,7 +8,9 @@ on:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Preserve queued verification runs; a later push must not cancel an
+  # earlier run before its checks or isolated database tests have started.
+  cancel-in-progress: false
 
 jobs:
   verify:
