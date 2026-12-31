@@ -1,4 +1,4 @@
-import { asc, eq } from 'drizzle-orm';
+import { asc, eq, ilike } from 'drizzle-orm';
 import { ActionForm } from '@/components/ActionForm';
 import { StatusBadge } from '@/components/StatusBadge';
 import { HelpTip } from '@/components/HelpTip';
@@ -9,11 +9,13 @@ import { adminOrganisationAssignments, admins, organisations } from '@/lib/db/sc
 
 export const metadata = { title: 'Admins' };
 
-export default async function AdminsPage() {
+export default async function AdminsPage({ searchParams }: { searchParams: Promise<{ email?: string }> }) {
   await requireSuperPage();
+  const params = await searchParams;
+  const reviewEmail = params.email?.trim() ?? ''; 
   const db = getDb();
   const [list, availableOrganisations, organisationRows] = await Promise.all([
-    db.select().from(admins).where(eq(admins.role, 'system_admin')).orderBy(asc(admins.name)),
+    db.select().from(admins).where(reviewEmail ? ilike(admins.email, reviewEmail) : eq(admins.role, 'system_admin')).orderBy(asc(admins.name)),
     db.select({ id: organisations.id, name: organisations.name }).from(organisations).orderBy(asc(organisations.name)),
     db.select({ adminId: adminOrganisationAssignments.adminId, name: organisations.name })
       .from(adminOrganisationAssignments)
@@ -32,6 +34,11 @@ export default async function AdminsPage() {
         <p className="mt-1 text-sm text-slate-600">
           Create and manage System Admin accounts. System Admins create Election Manager and Assistant Election Manager accounts for their organisations.
         </p>
+        {reviewEmail && <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+          <p className="font-semibold">Duplicate review: {reviewEmail}</p>
+          <p className="mt-1">Compare this existing account with the organisation application before deciding how to resolve the match.</p>
+          <a className="mt-2 inline-block font-semibold underline" href="/admin/admins">Show all System Admins</a>
+        </div>}
       </div>
 
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
