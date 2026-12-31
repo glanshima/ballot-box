@@ -54,7 +54,7 @@
     {
       "idx": 7,
       "version": "7",
-      "when": 1796318683894,
+      "when": 1796318683895,
       "tag": "0007_demonic_glorian",
       "breakpoints": true
     },
@@ -217,6 +217,97 @@
       "version": "7",
       "when": 1798146433879,
       "tag": "0030_simple_bloodstorm",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1798230000000,
+      "tag": "0031_billing_plans_and_manual_review",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1798233600000,
+      "tag": "0032_receipt_extraction_evidence",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798237200000,
+      "tag": "0033_billing_payment_views",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798310000000,
+      "tag": "0034_platform_staff_rbac",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1798310060000,
+      "tag": "0035_staged_manual_payment_review",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798310120000,
+      "tag": "0036_manual_payment_evidence_rounds",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1798310180000,
+      "tag": "0037_manual_payment_review_integrity",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1798450000000,
+      "tag": "0038_preserve_payment_review_actor_history",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1798460154566,
+      "tag": "0039_manual_payment_review_schema_baseline",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1798480000000,
+      "tag": "0040_organisation_application_foundation",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1798570000000,
+      "tag": "0041_organisation_application_email_correction",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1798720251171,
+      "tag": "0042_organisation_invitation_delivery",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1798730000000,
+      "tag": "0043_multiple_concurrent_real_elections",
       "breakpoints": true
     }
   ]

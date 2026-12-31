@@ -23,6 +23,8 @@ const schema = z.object({
   VENUE_PASS_SECRET: z.string().min(16).optional(),
   DEFAULT_COUNTRY_CALLING_CODE: z.string().optional(),
   EMAIL_PROVIDER: z.enum(['resend', 'brevo', 'console']).optional(),
+  EMAIL_BULK_PROVIDER: z.enum(['resend', 'brevo']).optional(),
+  EMAIL_FALLBACK_PROVIDER: z.enum(['resend', 'brevo']).optional(),
   BREVO_API_KEY: z.string().optional(),
   SMS_PROVIDER: z.string().optional(),
   SMS_API_KEY: z.string().optional(),

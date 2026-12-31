@@ -1,7 +1,8 @@
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { HelpTip } from '@/components/HelpTip';
 import { MonitoringDashboard } from '@/components/MonitoringDashboard';
-import { requireAdminPage, isSuper } from '@/lib/authz';
+import { hasPlatformPermission, requireAdminPage, isSuper } from '@/lib/authz';
 import { getMonitoringSnapshot, type MonitoringFilters } from '@/lib/monitoring';
 
 export const metadata = { title: 'Election monitoring' };
@@ -13,6 +14,12 @@ const num = (value: string) => value && Number.isFinite(Number(value)) ? Number(
 export default async function Dashboard({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
   const user = await requireAdminPage();
+  if (user.role === 'platform_staff') {
+    const canViewElections = await hasPlatformPermission(user, 'platform.elections.view');
+    const canViewBilling = await hasPlatformPermission(user, 'platform.billing.view') || await hasPlatformPermission(user, 'platform.billing.finance_review') || await hasPlatformPermission(user, 'platform.billing.final_decision');
+    if (!canViewElections && canViewBilling) redirect('/admin/billing');
+    if (!canViewElections) redirect('/admin/access-denied?reason=permission');
+  }
   const filters: MonitoringFilters = {
     status: one(params, 'status') || 'all',
     type: one(params, 'type') === 'candidate' || one(params, 'type') === 'poll' ? one(params, 'type') as 'candidate' | 'poll' : undefined,
@@ -36,7 +43,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         </div>
         {(isSuper(user) || user.role === 'system_admin' || user.role === 'election_manager') && <Link href="/admin/elections/new" className="btn btn-primary">+ New election</Link>}
       </div>
-      <MonitoringDashboard initialData={data} />
+      <MonitoringDashboard initialData={data} readOnlyPlatformStaff={user.role === 'platform_staff'} />
     </div>
   );
 }

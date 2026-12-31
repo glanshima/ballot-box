@@ -3,9 +3,10 @@ import { ActionForm } from '@/components/ActionForm';
 import { HelpTip } from '@/components/HelpTip';
 import { SendingPanel } from '@/components/SendingPanel';
 import { StatusBadge } from '@/components/StatusBadge';
-import { resendInvitation, sendInvitations } from '@/lib/actions/invitations';
+import { confirmUnknownDeliveryNotSent, resendInvitation, retryReconciledDelivery, sendInvitations } from '@/lib/actions/invitations';
+import { getAdminUser, hasElectionPermission } from '@/lib/authz';
 import { getDb, rowsOf } from '@/lib/db/client';
-import { voters, type Election } from '@/lib/db/schema';
+import { messageOutbox, voters, type Election } from '@/lib/db/schema';
 import { outboxStats } from '@/lib/messaging/outbox';
 
 export async function InvitationsSection({
@@ -20,6 +21,8 @@ export async function InvitationsSection({
   stepParam?: string;
 }) {
   const id = election.id;
+  const currentAdmin = await getAdminUser();
+  const canRetryReconciled = !!currentAdmin && await hasElectionPermission(currentAdmin, election, 'election.notifications.manage');
   const conditions = [eq(voters.electionId, id)];
   if (q.trim()) {
     conditions.push(
@@ -42,8 +45,19 @@ export async function InvitationsSection({
   const count = (s: string) => summary.filter((v) => v.inviteStatus === s && !v.hasVoted).length;
   const waiting = count('pending') + count('failed');
 
+  const unknownRows = await getDb()
+    .select({ id: messageOutbox.id, type: messageOutbox.type, channel: messageOutbox.channel, toAddress: messageOutbox.toAddress, createdAt: messageOutbox.createdAt })
+    .from(messageOutbox)
+    .where(and(eq(messageOutbox.electionId, id), eq(messageOutbox.status, 'unknown'), sql`${messageOutbox.type} <> 'otp'`))
+    .orderBy(asc(messageOutbox.createdAt));
+  const reconciledRows = await getDb()
+    .select({ id: messageOutbox.id, type: messageOutbox.type, channel: messageOutbox.channel, toAddress: messageOutbox.toAddress, createdAt: messageOutbox.createdAt })
+    .from(messageOutbox)
+     .where(and(eq(messageOutbox.electionId, id), eq(messageOutbox.status, 'failed'), eq(messageOutbox.lastError, 'administrator_confirmed_no_provider_delivery'), sql`${messageOutbox.type} <> 'otp'`))
+    .orderBy(asc(messageOutbox.createdAt));
   const stats = await outboxStats(id);
   const queued = stats.filter((r) => r.status === 'queued').reduce((n, r) => n + r.n, 0);
+  const unknownDelivery = stats.filter((r) => r.status === 'unknown').reduce((n, r) => n + r.n, 0);
   const queuedLifecycleEmails = stats
     .filter(
       (r) =>
@@ -55,6 +69,61 @@ export async function InvitationsSection({
 
   return (
     <section id="invitations" className="space-y-6 scroll-mt-24">
+      {unknownDelivery > 0 && (
+        <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+          <p className="font-semibold">Delivery outcome needs verification</p>
+          <p className="mt-1">{unknownDelivery} message(s) have an unknown delivery outcome. BallotBox has quarantined these messages and will not retry them automatically. A Super Admin can unlock an individual message only after checking the provider logs and confirming that it was not accepted. This action does not send the message.</p>
+          {unknownRows.length > 0 && (
+            <ul className="mt-3 space-y-2">
+              {unknownRows.map((row) => (
+                <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-white/70 p-3">
+                  <div className="min-w-0">
+                    <p className="font-semibold">{row.type.replaceAll('_', ' ')} · {row.channel}</p>
+                    <p className="break-all text-xs">{row.toAddress}</p>
+                    <p className="text-xs text-amber-800">Queued {row.createdAt.toLocaleString()}</p>
+                  </div>
+                  {currentAdmin?.role === 'super_admin' ? (
+                    <ActionForm
+                      action={confirmUnknownDeliveryNotSent.bind(null, id, row.id)}
+                      submitLabel="Confirm not sent"
+                      submitClass="btn btn-secondary btn-sm"
+                      confirm="Only continue after checking the provider logs and confirming this message was not accepted. This records the reconciliation but does not send the message. Continue?"
+                    />
+                  ) : (
+                    <span className="text-xs font-medium text-amber-900">Super Admin reconciliation required</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+      {reconciledRows.length > 0 && (
+        <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-800">
+          <p className="font-semibold">Verified undelivered messages</p>
+          <p className="mt-1">These messages were individually confirmed as not accepted by the provider. Retry only the messages you intend to send.</p>
+          <ul className="mt-3 space-y-2">
+            {reconciledRows.map((row) => (
+              <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white p-3">
+                <div className="min-w-0">
+                  <p className="font-semibold">{row.type.replaceAll('_', ' ')} · {row.channel}</p>
+                  <p className="break-all text-xs">{row.toAddress}</p>
+                </div>
+                {canRetryReconciled ? (
+                  <ActionForm
+                    action={retryReconciledDelivery.bind(null, id, row.id)}
+                    submitLabel="Queue this message"
+                    submitClass="btn btn-secondary btn-sm"
+                    confirm="Queue only this message for retry? It will not be sent until the outbox processes it."
+                  />
+                ) : (
+                  <span className="text-xs text-slate-500">Notification permission required to retry</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {can && <SendingPanel electionId={id} queued={queued} />}
       {!can && queuedLifecycleEmails > 0 && <SendingPanel electionId={id} queued={queuedLifecycleEmails} lifecycleOnly />}
 

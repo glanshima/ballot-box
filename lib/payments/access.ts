@@ -4,7 +4,7 @@ import { AppError } from '@/lib/action-utils';
 export type BillingSurface = 'platform' | 'organisation' | 'denied';
 
 export function billingSurfaceForRole(role: AdminRole): BillingSurface {
-  if (role === 'super_admin') return 'platform';
+  if (role === 'super_admin' || role === 'platform_staff') return 'platform';
   if (role === 'system_admin') return 'organisation';
   return 'denied';
 }

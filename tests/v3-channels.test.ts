@@ -57,6 +57,9 @@ describe('failure handling and budgets', () => {
     expect(onFailure({ retryable: true }, 1, true)).toBe('retry');
     expect(onFailure({ retryable: true }, 4, true)).toBe('fallback');
     expect(onFailure({ retryable: false }, 1, true)).toBe('fallback');
+    expect(onFailure({ retryable: false, safeToFallback: false }, 1, true)).toBe('unknown');
+    expect(onFailure({ retryable: true, safeToFallback: false }, 1, true)).toBe('unknown');
+    expect(onFailure({ retryable: true, safeToFallback: false }, 4, true)).toBe('unknown');
     expect(onFailure({ retryable: false }, 1, false)).toBe('failed');
   });
   it('backoff 5m, 30m, 2h', () => {

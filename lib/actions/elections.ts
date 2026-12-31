@@ -163,12 +163,6 @@ export async function createElection(_p: ActionState, fd: FormData) {
           AND credit.source <> 'demo'
           AND credit.status = 'available'
           AND (credit.expires_at IS NULL OR credit.expires_at > now())
-          AND NOT EXISTS (
-            SELECT 1 FROM elections active
-            WHERE active.organisation_id = ${organisationId}::uuid
-              AND active.election_kind = 'real'
-              AND active.status IN ('draft', 'open', 'closed')
-          )
         ORDER BY credit.issued_at, credit.id
         FOR UPDATE SKIP LOCKED
         LIMIT 1
@@ -210,7 +204,7 @@ export async function createElection(_p: ActionState, fd: FormData) {
       SELECT inserted.id FROM inserted JOIN assigned ON assigned.election_id = inserted.id
     `);
     const row = rowsOf<{ id: string }>(result)[0];
-    if (!row) throw new AppError('No paid election entitlement is available, or this organisation already has an active real election. Purchase an entitlement or finish the current election first.', { code: 'ELC_ENTITLEMENT_REQUIRED' });
+    if (!row) throw new AppError('No available paid election entitlement was found. Purchase another entitlement or check the organisation’s billing account.', { code: 'ELC_ENTITLEMENT_REQUIRED' });
 
     if (user.role === 'election_manager') {
       await db.insert(electionAdmins).values({ electionId: row.id, adminId: user.id, assignedRole: 'election_manager', assignedBy: user.id });
@@ -601,11 +595,6 @@ export async function cloneElectionTemplate(electionId: string, _p: ActionState,
         JOIN source ON source.organisation_id = credit.organisation_id
         WHERE credit.source <> 'demo' AND credit.status = 'available'
           AND (credit.expires_at IS NULL OR credit.expires_at > now())
-          AND NOT EXISTS (
-            SELECT 1 FROM elections active
-            WHERE active.organisation_id = source.organisation_id
-              AND active.election_kind = 'real' AND active.status IN ('draft','open','closed')
-          )
         ORDER BY credit.issued_at, credit.id
         FOR UPDATE OF credit SKIP LOCKED LIMIT 1
       ), claimed AS (
@@ -708,7 +697,7 @@ export async function cloneElectionTemplate(electionId: string, _p: ActionState,
       SELECT copied.id FROM copied CROSS JOIN recorded JOIN assigned ON assigned.election_id = copied.id
     `);
     const created = rowsOf<{ id: string }>(result)[0];
-    if (!created) throw new AppError('No paid election entitlement is available, or this organisation already has an active real election. The source must also be an organisation-owned real election.', { code: 'ELC_ENTITLEMENT_REQUIRED' });
+    if (!created) throw new AppError('No available paid election entitlement was found. The source must also be an organisation-owned real election.', { code: 'ELC_ENTITLEMENT_REQUIRED' });
     revalidatePath('/admin');
     redirect(`/admin/elections/${created.id}`);
   });

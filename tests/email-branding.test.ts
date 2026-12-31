@@ -80,6 +80,25 @@ describe('election email branding', () => {
     expect(renderEmailButton('Continue', 'javascript:alert(1)')).toBe('');
   });
 
+  it('uses centered BallotBox platform branding by default', () => {
+    const html = renderElectionEmailShell('<p>Platform message</p>');
+    expect(html).toContain('aria-label="BallotBox logo"');
+    expect(html).toContain('Ballot<span style="color:#1B4DD8;">Box</span>');
+    expect(html).toContain('border-top:2px solid #4338ca');
+    expect(html.indexOf('BallotBox logo')).toBeLessThan(html.indexOf('Platform message'));
+  });
+
+  it('does not replace an explicitly selected organisation branding mode with platform branding', () => {
+    const html = renderElectionEmailShell('<p>Organisation message</p>', {
+      brandingMode: 'letterhead',
+      brandingLeftLogoUrl: 'https://example.com/org.png',
+      brandingOrgName: 'Example Association',
+    });
+    expect(html).toContain('org.png');
+    expect(html).toContain('Example Association');
+    expect(html).not.toContain('BallotBox logo');
+  });
+
   it('wraps the email in a consistent responsive table layout', () => {
     const html = renderElectionEmailShell('<p>Message body</p>');
     expect(html).toContain('max-width:600px');

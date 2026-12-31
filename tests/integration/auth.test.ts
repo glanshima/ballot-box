@@ -65,7 +65,13 @@ d('admin auth (integration)', () => {
   });
 
   afterAll(async () => {
-    if (createdAdmins.length) await db.delete(s.admins).where(inArray(s.admins.id, createdAdmins));
+    // Admin identities referenced by immutable billing history must remain intact.
+    // Deactivate test accounts instead of deleting their audit principals.
+    if (createdAdmins.length) {
+      await db.update(s.admins)
+        .set({ isActive: false, accountStatus: 'deactivated' })
+        .where(inArray(s.admins.id, createdAdmins));
+    }
     if (parkedSupers.length) {
       await db.update(s.admins).set({ isActive: true }).where(inArray(s.admins.id, parkedSupers));
     }

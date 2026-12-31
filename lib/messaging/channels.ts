@@ -4,9 +4,18 @@ import { ALL_CHANNELS, type Channel } from './types';
 export function availableChannels(env: Record<string, string | undefined> = process.env): Channel[] {
   const out: Channel[] = [];
   const ep = env.EMAIL_PROVIDER;
-  if ((ep === 'resend' && env.RESEND_API_KEY && env.EMAIL_FROM) || (ep === 'brevo' && env.BREVO_API_KEY && env.EMAIL_FROM)) out.push('email');
-  // Back-compat: existing deployments set only RESEND_API_KEY + EMAIL_FROM.
-  else if (!ep && env.RESEND_API_KEY && env.EMAIL_FROM) out.push('email');
+  const primaryReady = ep === 'brevo'
+    ? !!(env.BREVO_API_KEY && env.EMAIL_FROM)
+    : ep === 'console'
+      ? env.NODE_ENV !== 'production'
+      : !!(env.RESEND_API_KEY && env.EMAIL_FROM);
+  const bulkReady = env.EMAIL_BULK_PROVIDER === 'brevo'
+    ? !!(env.BREVO_API_KEY && env.EMAIL_FROM)
+    : env.EMAIL_BULK_PROVIDER === 'resend'
+      ? !!(env.RESEND_API_KEY && env.EMAIL_FROM)
+      : false;
+  // Back-compat: an unset EMAIL_PROVIDER means Resend.
+  if (primaryReady || bulkReady) out.push('email');
   if (env.SMS_PROVIDER && env.SMS_API_KEY) out.push('sms');
   if (env.WHATSAPP_PROVIDER && env.WHATSAPP_API_KEY) out.push('whatsapp');
   return out;
@@ -94,20 +103,24 @@ export const RETRY_DELAYS_MS = [5 * 60_000, 30 * 60_000, 2 * 3_600_000];
 export const MAX_ATTEMPTS = 4;
 export const retryDelayMs = (attemptsSoFar: number) => RETRY_DELAYS_MS[Math.min(attemptsSoFar - 1, RETRY_DELAYS_MS.length - 1)] ?? RETRY_DELAYS_MS[2]!;
 
-export type FailureAction = 'retry' | 'fallback' | 'wait_quota' | 'failed';
+export type FailureAction = 'retry' | 'fallback' | 'wait_quota' | 'failed' | 'unknown';
 
 /**
  * Decide what happens after a send attempt failed.
  *  - quotaExceeded: NEVER fall back (a quota hit must not spill onto a paid channel); leave queued.
  *  - retryable with attempts left: retry on the same channel.
+ *  - safeToFallback=false: never switch channels after an ambiguous outcome.
  *  - otherwise: next eligible channel, else failed.
  */
 export function onFailure(
-  r: { retryable: boolean; quotaExceeded?: boolean },
+  r: { retryable: boolean; quotaExceeded?: boolean; safeToFallback?: boolean },
   attemptsAfter: number,
   hasNextChannel: boolean,
 ): FailureAction {
   if (r.quotaExceeded) return 'wait_quota';
+  // An ambiguous provider outcome must not be automatically retried or moved
+  // to another channel. A human must reconcile it against provider logs.
+  if (r.safeToFallback === false) return 'unknown';
   if (r.retryable && attemptsAfter < MAX_ATTEMPTS) return 'retry';
   return hasNextChannel ? 'fallback' : 'failed';
 }

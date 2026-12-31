@@ -1,6 +1,7 @@
-import { asc, eq } from 'drizzle-orm';
+import { asc, eq, ilike } from 'drizzle-orm';
 import { ActionForm } from '@/components/ActionForm';
 import { StatusBadge } from '@/components/StatusBadge';
+import { HelpTip } from '@/components/HelpTip';
 import { createAdmin, issueAdminResetLink, resendAdminInvite, setAdminActive, updatePendingAdminEmail } from '@/lib/actions/admins';
 import { requireSuperPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
@@ -8,11 +9,13 @@ import { adminOrganisationAssignments, admins, organisations } from '@/lib/db/sc
 
 export const metadata = { title: 'Admins' };
 
-export default async function AdminsPage() {
+export default async function AdminsPage({ searchParams }: { searchParams: Promise<{ email?: string }> }) {
   await requireSuperPage();
+  const params = await searchParams;
+  const reviewEmail = params.email?.trim() ?? ''; 
   const db = getDb();
   const [list, availableOrganisations, organisationRows] = await Promise.all([
-    db.select().from(admins).where(eq(admins.role, 'system_admin')).orderBy(asc(admins.name)),
+    db.select().from(admins).where(reviewEmail ? ilike(admins.email, reviewEmail) : eq(admins.role, 'system_admin')).orderBy(asc(admins.name)),
     db.select({ id: organisations.id, name: organisations.name }).from(organisations).orderBy(asc(organisations.name)),
     db.select({ adminId: adminOrganisationAssignments.adminId, name: organisations.name })
       .from(adminOrganisationAssignments)
@@ -31,11 +34,16 @@ export default async function AdminsPage() {
         <p className="mt-1 text-sm text-slate-600">
           Create and manage System Admin accounts. System Admins create Election Manager and Assistant Election Manager accounts for their organisations.
         </p>
+        {reviewEmail && <div className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+          <p className="font-semibold">Duplicate review: {reviewEmail}</p>
+          <p className="mt-1">Compare this existing account with the organisation application before deciding how to resolve the match.</p>
+          <a className="mt-2 inline-block font-semibold underline" href="/admin/admins">Show all System Admins</a>
+        </div>}
       </div>
 
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
         <section className="card lg:col-span-5">
-          <h2 className="mb-3 font-bold text-slate-900">Create a System Admin</h2>
+          <div className="mb-3 flex items-center gap-2"><h2 className="font-bold text-slate-900">Create a System Admin</h2><HelpTip label="Create a System Admin">This creates a platform-level account and sends a one-time setup link. Assign only the organisation the person is authorised to administer. The recipient must complete setup before signing in.</HelpTip></div>
           <ActionForm
             action={createAdmin}
             className="space-y-3.5"
@@ -52,7 +60,7 @@ export default async function AdminsPage() {
               <input id="admin-email" name="email" type="email" className="input" required autoComplete="off" />
             </div>
             <div>
-              <label htmlFor="admin-organisation" className="label">Initial organisation *</label>
+              <div className="mb-1 flex items-center gap-2"><label htmlFor="admin-organisation" className="label">Initial organisation *</label><HelpTip label="Initial organisation">The System Admin starts with access to this organisation. Additional organisation access is controlled separately; choose the correct organisation before sending the invitation.</HelpTip></div>
               {soleOrganisation ? (
                 <>
                   <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-medium text-slate-800">{soleOrganisation.name}</p>
@@ -77,7 +85,7 @@ export default async function AdminsPage() {
         </section>
 
         <section className="card lg:col-span-7">
-          <h2 className="mb-3 font-bold text-slate-900">System Admins ({list.length})</h2>
+          <div className="mb-3 flex items-center gap-2"><h2 className="font-bold text-slate-900">System Admins ({list.length})</h2><HelpTip label="System Admin account list">Review each account&apos;s status and assigned organisations before changing access. Deactivation blocks sign-in; it does not delete the account or its audit history.</HelpTip></div>
           {list.length === 0 ? (
             <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 p-6 text-center text-sm text-slate-600">
               No System Admin accounts yet. Create one using the form.
@@ -95,17 +103,17 @@ export default async function AdminsPage() {
                       <p className="mt-1 text-xs text-slate-500">Organisations: {organisationNames.get(a.id)?.join(', ') || 'None assigned'}</p>
                     </div>
 
-                    <ActionForm
+                    <div className="flex items-center gap-2"><HelpTip label="Activate or deactivate account">Deactivation prevents this account from signing in. Reactivation restores access subject to its organisation assignments. Confirm the account and assignments before changing status.</HelpTip><ActionForm
                       action={setAdminActive.bind(null, a.id, a.accountStatus !== 'active')}
                       submitLabel={a.accountStatus === 'active' ? 'Deactivate' : 'Activate'}
                       submitClass="btn btn-secondary btn-sm"
-                    />
+                    /></div>
                   </div>
 
                   {a.accountStatus === 'invitation_pending' && (
                     <div className="mt-3 space-y-3">
                       <details className="rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2">
-                        <summary className="cursor-pointer text-xs font-semibold text-indigo-700">Correct invitation email</summary>
+                        <summary className="cursor-pointer text-xs font-semibold text-indigo-700">Correct invitation email</summary><p className="mt-2 text-xs text-slate-600">Changing the address invalidates earlier unused setup links and sends a new link to the corrected address.</p>
                         <ActionForm action={updatePendingAdminEmail.bind(null, a.id)} className="mt-2 flex flex-wrap items-end gap-2"
                           submitLabel="Update email & send new link" submitClass="btn btn-primary btn-sm"
                           shareLink={{ title: 'Ballot Box administrator setup', message: 'Use this new one-time link to complete your Ballot Box administrator account setup. Any earlier unused setup link has been invalidated.', emailField: 'email' }}>
@@ -123,7 +131,7 @@ export default async function AdminsPage() {
                     <details className="group rounded-lg border border-slate-200/80 bg-slate-50/70 px-3 py-2">
                       <summary className="cursor-pointer text-xs font-semibold text-indigo-700 hover:text-indigo-900">
                         Reset password
-                      </summary>
+                      </summary><p className="mt-2 text-xs text-slate-600">Create a one-time reset link for this account. Share it only with the account owner; it expires after 30 minutes.</p>
                       <ActionForm
                         action={issueAdminResetLink.bind(null, a.id, 'reset')}
                         className="mt-2"

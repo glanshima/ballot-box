@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { getDb, rowsOf } from '@/lib/db/client';
-import type { AdminUser } from '@/lib/authz';
+import { hasPlatformPermission, type AdminUser } from '@/lib/authz';
+import { AppError } from '@/lib/action-utils';
 import { CLOSING_SOON_MINUTES, MONITORING_PAGE_SIZE } from '@/lib/monitoring-config';
 
 export type MonitoringStatus = 'scheduled' | 'live' | 'draft' | 'closed' | 'published';
@@ -91,7 +92,7 @@ function predicates(user: AdminUser, filters: MonitoringFilters, includeStatus =
       AND scope_ea.assigned_role = ${user.role} AND scope_ea.status = 'active'
       AND scope_ea.effective_at <= now() AND (scope_ea.expires_at IS NULL OR scope_ea.expires_at > now())
   )`;
-  const list = [user.role === 'super_admin' ? sql`true` : user.role === 'system_admin' ? organisationScope : electionScope];
+  const list = [user.role === 'super_admin' || user.role === 'platform_staff' ? sql`true` : user.role === 'system_admin' ? organisationScope : electionScope];
   if (filters.type) list.push(sql`e.type = ${filters.type}`);
   if (filters.q?.trim()) {
     const term = `%${filters.q.trim().slice(0, 100)}%`;
@@ -119,6 +120,9 @@ function predicates(user: AdminUser, filters: MonitoringFilters, includeStatus =
 }
 
 export async function getMonitoringSnapshot(user: AdminUser, filters: MonitoringFilters = {}): Promise<MonitoringSnapshot> {
+  if (user.role === 'platform_staff' && !(await hasPlatformPermission(user, 'platform.elections.view'))) {
+    throw new AppError('You do not have permission to view platform elections.');
+  }
   const db = getDb();
   const pageSize = MONITORING_PAGE_SIZE;
   const page = Math.max(1, Math.min(10_000, Math.floor(filters.page ?? 1)));

@@ -4,7 +4,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { AppError, run, type ActionState } from '@/lib/action-utils';
 import { logAudit } from '@/lib/audit';
-import { requireElectionAction } from '@/lib/authz';
+import { requireElectionAction, requireSuperAction } from '@/lib/authz';
 import { getDb, rowsOf } from '@/lib/db/client';
 import { isUuid } from '@/lib/db/queries';
 import { voters, type Election } from '@/lib/db/schema';
@@ -112,5 +112,74 @@ export async function retryFailedMessages(electionId: string, _p: ActionState, _
     await logAudit({ actor: user.email, action: 'outbox.retry_failed', electionId });
     refresh(electionId);
     return 'Failed messages re-queued.';
+  });
+}
+
+
+/**
+ * Quarantine reconciliation is platform-controlled. A Super Admin may unlock
+ * one unknown message only after checking the provider logs and confirming
+ * that the provider did not accept it. This does not send or retry anything.
+ */
+export async function confirmUnknownDeliveryNotSent(electionId: string, outboxId: string, _p: ActionState, _fd: FormData) {
+  return run(async () => {
+    const user = await requireSuperAction();
+    if (!isUuid(electionId) || !isUuid(outboxId)) throw new AppError('Invalid message reference.');
+    // Update and audit in one statement: a successful reconciliation can never
+    // be recorded without its immutable audit event (or vice versa).
+    const changed = rowsOf<{ id: string }>(await getDb().execute(sql`
+      WITH changed AS (
+        UPDATE message_outbox
+        SET status = 'failed', last_error = 'administrator_confirmed_no_provider_delivery'
+        WHERE id = ${outboxId}::uuid
+          AND election_id = ${electionId}::uuid
+          AND status = 'unknown'
+          AND type <> 'otp'
+        RETURNING id, type, channel
+      )
+      INSERT INTO audit_log (actor, actor_id, action, election_id, target_type, target_id, meta)
+      SELECT ${user.email}, ${user.id}::uuid, 'outbox.reconcile_unknown_not_sent',
+        ${electionId}::uuid, 'message_outbox', changed.id::text,
+        jsonb_build_object(
+          'confirmation', 'provider_logs_checked_no_delivery',
+          'type', changed.type,
+          'channel', changed.channel
+        )
+      FROM changed
+      RETURNING target_id AS id
+    `));
+    if (!changed[0]) throw new AppError('This message is no longer eligible for reconciliation. Refresh the page and check its current status.');
+    refresh(electionId);
+    return 'No delivery was confirmed and the message is now eligible for a deliberate retry. BallotBox has not sent it.';
+  });
+}
+
+/** Retry exactly one message that a Super Admin previously reconciled as not sent. */
+export async function retryReconciledDelivery(electionId: string, outboxId: string, _p: ActionState, _fd: FormData) {
+  return run(async () => {
+    const { user } = await requireElectionAction(electionId, 'election.notifications.manage');
+    if (!isUuid(electionId) || !isUuid(outboxId)) throw new AppError('Invalid message reference.');
+    const changed = rowsOf<{ id: string }>(await getDb().execute(sql`
+      WITH changed AS (
+        UPDATE message_outbox
+        SET status = 'queued', attempts = 0, scheduled_for = now(),
+            last_error = 'administrator_reconciled_not_sent_retry_queued'
+        WHERE id = ${outboxId}::uuid
+          AND election_id = ${electionId}::uuid
+          AND status = 'failed'
+          AND last_error = 'administrator_confirmed_no_provider_delivery'
+          AND type <> 'otp'
+        RETURNING id, type, channel
+      )
+      INSERT INTO audit_log (actor, actor_id, action, election_id, target_type, target_id, meta)
+      SELECT ${user.email}, ${user.id}::uuid, 'outbox.retry_reconciled_delivery',
+        ${electionId}::uuid, 'message_outbox', changed.id::text,
+        jsonb_build_object('confirmation', 'previously_reconciled_not_sent', 'type', changed.type, 'channel', changed.channel)
+      FROM changed
+      RETURNING target_id AS id
+    `));
+    if (!changed[0]) throw new AppError('This message is not eligible for an individual retry. Refresh and verify its status.');
+    refresh(electionId);
+    return 'This message alone has been queued for retry. It has not necessarily been sent yet.';
   });
 }

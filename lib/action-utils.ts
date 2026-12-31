@@ -8,7 +8,7 @@ export { AppError };
 
 export type ActionState = {
   ok: boolean; error?: string; message?: string; link?: string;
-  code?: ErrorCode; errorCode?: ErrorCode; title?: string; nextStep?: string;
+  code?: ErrorCode; errorCode?: ErrorCode; title?: string; nextStep?: string; whereToGo?: string; contact?: string;
   severity?: ErrorSeverity; retryable?: boolean; referenceId?: string;
   operationMayHaveChanged?: boolean;
 } | null;
@@ -26,6 +26,7 @@ export async function run(fn: () => Promise<string | { message: string; link?: s
       ok: false, error: e.message,
       ...(e.code ? { code: e.code, errorCode: e.code } : {}),
       ...(e.title ? { title: e.title } : {}), ...(e.nextStep ? { nextStep: e.nextStep } : {}),
+      ...(e.whereToGo ? { whereToGo: e.whereToGo } : {}), ...(e.contact ? { contact: e.contact } : {}),
       ...(e.severity ? { severity: e.severity } : {}), ...(e.retryable !== undefined ? { retryable: e.retryable } : {}),
       ...(e.operationMayHaveChanged ? { operationMayHaveChanged: true } : {}),
     };

@@ -88,6 +88,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ e
           </p>
 
           <p className="mt-9 text-[0.7rem] font-bold uppercase tracking-[0.22em] text-brand-royal sm:mt-10">Get started today</p>
+          <Link href="/apply" className="mt-3 inline-flex min-h-11 items-center rounded-full bg-brand-royal px-6 py-3 text-sm font-bold text-white shadow-lg transition hover:bg-brand-navy focus-visible:outline-brand-navy">Apply for an organisation account <ChevronRightIcon className="ml-2 h-4 w-4" /></Link>
 
           <div className="mt-4 flex flex-wrap gap-3 xl:max-w-[48rem]">
             {CONTACTS.map(({ label, value, href, Icon, external }) => (

@@ -1,8 +1,19 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 /** 32 random bytes, URL-safe base64 (43 chars, no padding). */
 export function generateToken(): string {
   return randomBytes(32).toString('base64url');
+}
+
+/**
+ * Derive a stable voter link token for one logical outbox message. The HMAC key
+ * stays server-side; the outbox idempotency key scopes retries to the same token.
+ * Domain separation prevents this value being reused for another HMAC purpose.
+ */
+export function deriveMessageToken(scope: string): string {
+  const secret = process.env.AUTH_SECRET;
+  if (!secret || secret.length < 16) throw new Error('AUTH_SECRET is not set (min 16 characters).');
+  return createHmac('sha256', secret).update(`ballotbox:voter-message-token:v1:${scope}`, 'utf8').digest('base64url');
 }
 
 /** SHA-256 hex. Only this hash is stored; the raw token lives only in the email / CSV export. */

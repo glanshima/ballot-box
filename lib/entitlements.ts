@@ -5,29 +5,42 @@ import { getDb, rowsOf } from '@/lib/db/client';
 type ClaimedEntitlement = { id: string };
 
 export async function reserveRealElectionEntitlement(organisationId: string): Promise<string> {
-  const result = await getDb().execute(sql`
-    WITH candidate AS (
-      SELECT id
-      FROM election_entitlements
-      WHERE organisation_id = ${organisationId}::uuid
-        AND source <> 'demo'
-        AND status = 'available'
-        AND (expires_at IS NULL OR expires_at > now())
-      ORDER BY issued_at, id
-      FOR UPDATE SKIP LOCKED
-      LIMIT 1
-    )
-    UPDATE election_entitlements e
-    SET status = 'reserved', updated_at = now()
-    FROM candidate c
-    WHERE e.id = c.id
-    RETURNING e.id
-  `);
-  const claimed = rowsOf<ClaimedEntitlement>(result)[0];
-  if (!claimed) {
-    throw new AppError('No paid election entitlement is available. Purchase an election entitlement before creating a real election.', { code: 'ELC_ENTITLEMENT_REQUIRED' });
+  // A waiting statement can retain a snapshot from before the previous lock
+  // holder commits. Retry an empty result in a fresh statement so that a
+  // transient stale snapshot is not mistaken for a genuinely exhausted pool.
+  const maxAttempts = 6;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const result = await getDb().execute(sql`
+      WITH organisation_lock AS MATERIALIZED (
+        SELECT pg_advisory_xact_lock(
+          hashtextextended('election-entitlement:' || ${organisationId}::text, 0)
+        )
+      ), candidate AS (
+        SELECT e.id
+        FROM election_entitlements e
+        CROSS JOIN organisation_lock
+        WHERE e.organisation_id = ${organisationId}::uuid
+          AND e.source <> 'demo'
+          AND e.status = 'available'
+          AND (e.expires_at IS NULL OR e.expires_at > now())
+        ORDER BY e.issued_at, e.id
+        FOR UPDATE OF e
+        LIMIT 1
+      )
+      UPDATE election_entitlements e
+      SET status = 'reserved', updated_at = now()
+      FROM candidate c
+      WHERE e.id = c.id
+      RETURNING e.id
+    `);
+    const claimed = rowsOf<ClaimedEntitlement>(result)[0];
+    if (claimed) return claimed.id;
+    if (attempt < maxAttempts - 1) {
+      await new Promise((resolve) => setTimeout(resolve, 20 * (attempt + 1)));
+    }
   }
-  return claimed.id;
+
+  throw new AppError('No paid election entitlement is available. Purchase an election entitlement before creating a real election.', { code: 'ELC_ENTITLEMENT_REQUIRED' });
 }
 
 export async function assignReservedEntitlement(input: {
@@ -37,8 +50,8 @@ export async function assignReservedEntitlement(input: {
 }) {
   const result = await getDb().execute(sql`
     INSERT INTO election_entitlement_assignments
-      (entitlement_id, organisation_id, election_id, status)
-    SELECT e.id, e.organisation_id, ${input.electionId}::uuid, 'reserved'
+      (entitlement_id, organisation_id, election_id, election_id_snapshot, election_title_snapshot, status)
+    SELECT e.id, e.organisation_id, election.id, election.id, election.title, 'reserved'
     FROM election_entitlements e
     JOIN elections election ON election.id = ${input.electionId}::uuid
     WHERE e.id = ${input.entitlementId}::uuid

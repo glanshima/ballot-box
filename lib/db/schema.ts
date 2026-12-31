@@ -6,6 +6,7 @@ import {
   date,
   doublePrecision,
   index,
+  foreignKey,
   integer,
   jsonb,
   pgTable,
@@ -19,7 +20,7 @@ import {
 
 // All primary keys are random v4 UUIDs (gen_random_uuid()).
 
-export const ADMIN_ROLES = ['super_admin', 'system_admin', 'election_manager', 'assistant_election_manager'] as const;
+export const ADMIN_ROLES = ['super_admin', 'platform_staff', 'system_admin', 'election_manager', 'assistant_election_manager'] as const;
 export type AdminRole = (typeof ADMIN_ROLES)[number];
 export const ADMIN_ACCOUNT_STATUSES = ['invitation_pending', 'active', 'suspended', 'deactivated'] as const;
 export type AdminAccountStatus = (typeof ADMIN_ACCOUNT_STATUSES)[number];
@@ -40,7 +41,7 @@ export const admins = pgTable('admins', {
   isActive: boolean('is_active').notNull().default(true),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
-  check('admins_role_check', sql`${t.role} IN ('super_admin','system_admin','election_manager','assistant_election_manager')`),
+  check('admins_role_check', sql`${t.role} IN ('super_admin','platform_staff','system_admin','election_manager','assistant_election_manager')`),
   check('admins_account_status_check', sql`${t.accountStatus} IN ('invitation_pending','active','suspended','deactivated')`),
 ]);
 
@@ -452,11 +453,36 @@ export const auditLog = pgTable('audit_log', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
+
+/** Named platform prices; each plan still grants exactly one real-election entitlement. */
+export const billingPlans = pgTable('billing_plans', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: text('name').notNull(),
+  description: text('description'),
+  amountMinor: integer('amount_minor').notNull(),
+  currency: text('currency').notNull(),
+  status: text('status', { enum: ['draft', 'active', 'archived'] }).notNull().default('draft'),
+  sortOrder: integer('sort_order').notNull().default(0),
+  createdByAdminId: uuid('created_by_admin_id').references(() => admins.id, { onDelete: 'set null' }),
+  updatedByAdminId: uuid('updated_by_admin_id').references(() => admins.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  check('billing_plans_name_check', sql`length(trim(${t.name})) BETWEEN 2 AND 100`),
+  check('billing_plans_amount_check', sql`${t.amountMinor} > 0`),
+  check('billing_plans_currency_check', sql`${t.currency} ~ '^[A-Z]{3}$'`),
+  check('billing_plans_status_check', sql`${t.status} IN ('draft', 'active', 'archived')`),
+  index('billing_plans_status_sort_idx').on(t.status, t.sortOrder, t.createdAt),
+]);
+
 /** One immutable purchase request for one real-election entitlement. */
 export const electionOrders = pgTable('election_orders', {
   id: uuid('id').primaryKey().defaultRandom(),
   organisationId: uuid('organisation_id').notNull().references(() => organisations.id, { onDelete: 'restrict' }),
   productDescription: text('product_description').notNull().default('One real-election entitlement'),
+  planId: uuid('plan_id').references(() => billingPlans.id, { onDelete: 'set null' }),
+  planNameSnapshot: text('plan_name_snapshot'),
+  planDescriptionSnapshot: text('plan_description_snapshot'),
   amountMinor: integer('amount_minor').notNull(),
   currency: text('currency').notNull(),
   paymentMethod: text('payment_method', { enum: ['paystack', 'bank_transfer', 'cash'] }).notNull(),
@@ -822,7 +848,7 @@ export const electionPersonnelEvents = pgTable('election_personnel_events', {
   subjectEmail: text('subject_email').notNull(),
   subjectName: text('subject_name'),
   assignedRole: text('assigned_role'),
-  actorAdminId: uuid('actor_admin_id').references(() => admins.id, { onDelete: 'set null' }),
+  actorAdminId: uuid('actor_admin_id').references(() => admins.id, { onDelete: 'restrict' }),
   actorEmail: text('actor_email').notNull(),
   eventType: text('event_type').notNull(),
   details: jsonb('details').notNull().default({}),
@@ -892,7 +918,7 @@ export const voteClaimOtps = pgTable(
 );
 
 export const OUTBOX_TYPES = ['invitation', 'reminder', 'otp', 'access_code_notice', 'blind_code', 'schedule_update', 'election_launched', 'voting_closed', 'results_published'] as const;
-export const OUTBOX_STATUSES = ['queued', 'sending', 'sent', 'failed', 'paused', 'expired'] as const;
+export const OUTBOX_STATUSES = ['queued', 'sending', 'sent', 'failed', 'unknown', 'paused', 'expired'] as const;
 
 /** Raw tokens, OTPs and access codes are generated at send time and never persisted here. */
 export const messageOutbox = pgTable(
@@ -976,16 +1002,218 @@ export type OutboxRow = typeof messageOutbox.$inferSelect;
 export type VoteClaimOtp = typeof voteClaimOtps.$inferSelect;
 
 /** Private receipt images submitted for manual billing review. */
+
+/** Independent reviewer decisions for manual payments; one reviewer may approve only once per payment. */
+export const billingManualPaymentApprovals = pgTable('billing_manual_payment_approvals', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  paymentId: uuid('payment_id').notNull().references(() => paymentTransactions.id, { onDelete: 'restrict' }),
+  reviewerAdminId: uuid('reviewer_admin_id').notNull().references(() => admins.id, { onDelete: 'restrict' }),
+  verifiedAmountMinor: integer('verified_amount_minor').notNull(),
+  note: text('note').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  unique('billing_manual_payment_approvals_reviewer_uq').on(t.paymentId, t.reviewerAdminId),
+  index('billing_manual_payment_approvals_payment_idx').on(t.paymentId, t.createdAt),
+  check('billing_manual_payment_approvals_amount_check', sql`${t.verifiedAmountMinor} > 0`),
+]);
+
+/** Per-Super-Admin first-view record for incoming manual payment requests. */
+export const billingManualPaymentViews = pgTable('billing_manual_payment_views', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  paymentId: uuid('payment_id').notNull().references(() => paymentTransactions.id, { onDelete: 'restrict' }),
+  adminId: uuid('admin_id').notNull().references(() => admins.id, { onDelete: 'restrict' }),
+  firstViewedAt: timestamp('first_viewed_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  unique('billing_manual_payment_views_payment_admin_uq').on(t.paymentId, t.adminId),
+  index('billing_manual_payment_views_payment_idx').on(t.paymentId, t.firstViewedAt),
+]);
+
+/** Append-only evidence of mismatch, approval and rejection review actions. */
+export const billingManualPaymentReviewEvents = pgTable('billing_manual_payment_review_events', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  paymentId: uuid('payment_id').notNull().references(() => paymentTransactions.id, { onDelete: 'restrict' }),
+  actorAdminId: uuid('actor_admin_id').references(() => admins.id, { onDelete: 'restrict' }),
+  eventType: text('event_type').notNull(),
+  expectedAmountMinor: integer('expected_amount_minor').notNull(),
+  submittedAmountMinor: integer('submitted_amount_minor').notNull(),
+  verifiedAmountMinor: integer('verified_amount_minor'),
+  note: text('note').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index('billing_manual_payment_review_events_payment_idx').on(t.paymentId, t.createdAt),
+  check('billing_manual_payment_review_events_type_check', sql`${t.eventType} IN ('amount_mismatch','approval_recorded','rejected','evidence_resubmitted')`),
+]);
+
 export const billingReceipts = pgTable('billing_receipts', {
   id: uuid('id').primaryKey().defaultRandom(),
   organisationId: uuid('organisation_id').notNull().references(() => organisations.id, { onDelete: 'restrict' }),
   uploadedByAdminId: uuid('uploaded_by_admin_id').notNull().references(() => admins.id, { onDelete: 'restrict' }),
   orderId: uuid('order_id').references(() => electionOrders.id, { onDelete: 'restrict' }),
   reference: text('reference').notNull(),
+  extractedReference: text('extracted_reference'),
+  extractedAmount: text('extracted_amount'),
+  extractedAmountLabel: text('extracted_amount_label'),
+  extractedAmountRaw: text('extracted_amount_raw'),
+  extractedAmountEvidence: text('extracted_amount_evidence'),
+  ocrText: text('ocr_text'),
+  extractionStatus: text('extraction_status').notNull().default('pending'),
+  referenceSource: text('reference_source'),
+  amountSource: text('amount_source'),
   contentType: text('content_type').notNull(),
   contentBase64: text('content_base64').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
-  uniqueIndex('billing_receipts_order_uq').on(t.orderId),
+  index('billing_receipts_order_created_idx').on(t.orderId, t.createdAt),
   index('billing_receipts_org_created_idx').on(t.organisationId, t.createdAt),
+]);
+
+/** Platform staff roles are separate from organisation/election assignments. */
+export const platformRoles = pgTable('platform_roles', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  roleKey: text('role_key').notNull().unique(),
+  name: text('name').notNull(),
+  isSystem: boolean('is_system').notNull().default(false),
+  isActive: boolean('is_active').notNull().default(true),
+  createdByAdminId: uuid('created_by_admin_id').references(() => admins.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [check('platform_roles_key_check', sql`${t.roleKey} ~ '^[a-z][a-z0-9_]{1,48}$'`)]);
+
+export const platformRolePermissions = pgTable('platform_role_permissions', {
+  roleId: uuid('role_id').notNull().references(() => platformRoles.id, { onDelete: 'cascade' }),
+  permission: text('permission').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.roleId, t.permission] }), index('platform_role_permissions_permission_idx').on(t.permission)]);
+
+export const platformAdminRoleAssignments = pgTable('platform_admin_role_assignments', {
+  adminId: uuid('admin_id').notNull().references(() => admins.id, { onDelete: 'cascade' }),
+  roleId: uuid('role_id').notNull().references(() => platformRoles.id, { onDelete: 'restrict' }),
+  assignedByAdminId: uuid('assigned_by_admin_id').references(() => admins.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.adminId, t.roleId] }), index('platform_admin_role_assignments_role_idx').on(t.roleId)]);
+
+/** Immutable Finance recommendation for a manual payment. */
+export const billingManualPaymentRecommendations = pgTable('billing_manual_payment_recommendations', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  paymentId: uuid('payment_id').notNull().references(() => paymentTransactions.id, { onDelete: 'restrict' }),
+  reviewerAdminId: uuid('reviewer_admin_id').notNull().references(() => admins.id, { onDelete: 'restrict' }),
+  reviewRound: integer('review_round').notNull().default(1),
+  evidenceReceiptId: uuid('evidence_receipt_id').notNull().references(() => billingReceipts.id, { onDelete: 'restrict' }),
+  recommendation: text('recommendation', { enum: ['verified', 'rejected', 'more_information'] }).notNull(),
+  verifiedAmountMinor: integer('verified_amount_minor'),
+  note: text('note').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  unique('billing_manual_payment_recommendations_payment_round_uq').on(t.paymentId, t.reviewRound),
+  index('billing_manual_payment_recommendations_reviewer_idx').on(t.reviewerAdminId, t.createdAt),
+  index('billing_manual_payment_recommendations_evidence_idx').on(t.evidenceReceiptId),
+  unique('billing_manual_payment_recommendations_id_payment_evidence_uq').on(t.id, t.paymentId, t.evidenceReceiptId),
+  check('billing_manual_payment_recommendations_review_round_positive', sql`${t.reviewRound} > 0`),
+]);
+
+/** Administrator's final, immutable decision after Finance recommendation. */
+export const billingManualPaymentFinalDecisions = pgTable('billing_manual_payment_final_decisions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  paymentId: uuid('payment_id').notNull().references(() => paymentTransactions.id, { onDelete: 'restrict' }),
+  administratorId: uuid('administrator_id').notNull().references(() => admins.id, { onDelete: 'restrict' }),
+  recommendationId: uuid('recommendation_id').notNull().references(() => billingManualPaymentRecommendations.id, { onDelete: 'restrict' }),
+  evidenceReceiptId: uuid('evidence_receipt_id').notNull().references(() => billingReceipts.id, { onDelete: 'restrict' }),
+  decision: text('decision', { enum: ['verified', 'rejected'] }).notNull(),
+  verifiedAmountMinor: integer('verified_amount_minor'),
+  note: text('note').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  unique('billing_manual_payment_final_decisions_payment_uq').on(t.paymentId),
+  index('billing_manual_payment_final_decisions_admin_idx').on(t.administratorId, t.createdAt),
+  index('billing_manual_payment_final_decisions_recommendation_idx').on(t.recommendationId),
+  foreignKey({
+    name: 'billing_manual_payment_final_decisions_review_match_fk',
+    columns: [t.recommendationId, t.paymentId, t.evidenceReceiptId],
+    foreignColumns: [
+      billingManualPaymentRecommendations.id,
+      billingManualPaymentRecommendations.paymentId,
+      billingManualPaymentRecommendations.evidenceReceiptId,
+    ],
+  }).onDelete('restrict'),
+]);
+
+
+/** Public organisation applications. Submission never provisions an organisation or admin account. */
+export const ORGANISATION_APPLICATION_STATUSES = ['pending_review', 'clarification_requested', 'approved', 'rejected'] as const;
+export const organisationApplications = pgTable('organisation_applications', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  reference: text('reference').notNull().unique(),
+  organisationName: text('organisation_name').notNull(),
+  organisationType: text('organisation_type').notNull(),
+  country: text('country').notNull(),
+  state: text('state').notNull(),
+  address: text('address').notNull(),
+  officialEmail: text('official_email').notNull(),
+  officialPhone: text('official_phone').notNull(),
+  website: text('website'),
+  applicantName: text('applicant_name').notNull(),
+  applicantTitle: text('applicant_title').notNull(),
+  applicantEmail: text('applicant_email').notNull(),
+  applicantPhone: text('applicant_phone').notNull(),
+  designatedAdminName: text('designated_admin_name').notNull(),
+  designatedAdminEmail: text('designated_admin_email').notNull(),
+  intendedUse: text('intended_use').notNull(),
+  authorityConfirmed: boolean('authority_confirmed').notNull(),
+  status: text('status', { enum: ORGANISATION_APPLICATION_STATUSES }).notNull().default('pending_review'),
+  emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
+  verificationTokenHash: text('verification_token_hash').unique(),
+  verificationExpiresAt: timestamp('verification_expires_at', { withTimezone: true }),
+  pendingOfficialEmail: text('pending_official_email'),
+  emailCorrectionTokenHash: text('email_correction_token_hash').unique(),
+  emailCorrectionExpiresAt: timestamp('email_correction_expires_at', { withTimezone: true }),
+  applicantAccessTokenHash: text('applicant_access_token_hash').unique(),
+  applicantAccessExpiresAt: timestamp('applicant_access_expires_at', { withTimezone: true }),
+  applicantAccessRevokedAt: timestamp('applicant_access_revoked_at', { withTimezone: true }),
+  potentialDuplicate: boolean('potential_duplicate').notNull().default(false),
+  duplicateMatchSummary: jsonb('duplicate_match_summary').$type<string[]>().notNull().default([]),
+  reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+  reviewedByAdminId: uuid('reviewed_by_admin_id').references(() => admins.id, { onDelete: 'restrict' }),
+  decisionReason: text('decision_reason'),
+  provisionedOrganisationId: uuid('provisioned_organisation_id').references(() => organisations.id, { onDelete: 'restrict' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index('organisation_applications_status_created_idx').on(t.status, t.createdAt),
+  index('organisation_applications_official_email_idx').on(t.officialEmail),
+  index('organisation_applications_applicant_email_idx').on(t.applicantEmail),
+  index('organisation_applications_org_name_idx').on(t.organisationName),
+  check('organisation_applications_status_check', sql`${t.status} IN ('pending_review','clarification_requested','approved','rejected')`),
+  check('organisation_applications_authority_check', sql`${t.authorityConfirmed} = true`),
+  check('organisation_applications_email_correction_state_check', sql`(${t.pendingOfficialEmail} IS NULL AND ${t.emailCorrectionTokenHash} IS NULL AND ${t.emailCorrectionExpiresAt} IS NULL) OR (${t.pendingOfficialEmail} IS NOT NULL AND ${t.emailCorrectionTokenHash} IS NOT NULL AND ${t.emailCorrectionExpiresAt} IS NOT NULL)`),
+]);
+
+/** Append-only history for organisation applications; database trigger rejects UPDATE and DELETE. */
+export const organisationApplicationEvents = pgTable('organisation_application_events', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  applicationId: uuid('application_id').notNull().references(() => organisationApplications.id, { onDelete: 'restrict' }),
+  eventType: text('event_type').notNull(),
+  actorType: text('actor_type').notNull(),
+  actorEmail: text('actor_email'),
+  details: jsonb('details').$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index('organisation_application_events_application_created_idx').on(t.applicationId, t.createdAt),
+  check('organisation_application_events_actor_type_check', sql`${t.actorType} IN ('applicant','system','administrator')`),
+]);
+
+/** Durable guard for organisation setup invitation delivery. Ambiguous sends are never retried automatically. */
+export const ORGANISATION_INVITATION_DELIVERY_STATUSES = ['sending', 'sent', 'failed', 'unknown'] as const;
+export const organisationApplicationInvitationDeliveries = pgTable('organisation_application_invitation_deliveries', {
+  applicationId: uuid('application_id').primaryKey().references(() => organisationApplications.id, { onDelete: 'restrict' }),
+  status: text('status', { enum: ORGANISATION_INVITATION_DELIVERY_STATUSES }).notNull(),
+  attemptId: uuid('attempt_id').notNull(),
+  recipientEmail: text('recipient_email').notNull(),
+  provider: text('provider'),
+  providerMessageId: text('provider_message_id'),
+  lastError: text('last_error'),
+  startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+  sentAt: timestamp('sent_at', { withTimezone: true }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  unique('organisation_application_invitation_deliveries_attempt_id_uq').on(t.attemptId),
+  check('organisation_application_invitation_deliveries_status_check', sql`${t.status} IN ('sending','sent','failed','unknown')`),
 ]);
