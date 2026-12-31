@@ -71,20 +71,25 @@ enabled('organisation setup invitation eligibility (integration)', () => {
     const claim = async () => {
       const attemptId = crypto.randomUUID();
       const rows = rowsOf<{ application_id: string; attempt_id: string }>(await db.execute(sql`
+        WITH eligible AS MATERIALIZED (
+          SELECT a.id, u.email
+          FROM organisation_applications a
+          INNER JOIN admins u ON lower(u.email)=lower(a.designated_admin_email)
+          INNER JOIN admin_organisation_assignments aoa
+            ON aoa.admin_id=u.id AND aoa.organisation_id=a.provisioned_organisation_id
+          INNER JOIN organisations o ON o.id=a.provisioned_organisation_id
+          WHERE a.id=${applicationId}::uuid AND a.status='approved'
+            AND a.provisioned_organisation_id IS NOT NULL
+            AND u.role='system_admin' AND u.account_status='invitation_pending' AND u.is_active=true
+            AND aoa.status='active' AND o.status='active'
+            AND o.settings->'onboarding'->>'stage'='pre_payment'
+            AND o.settings->'onboarding'->>'fullAccessEnabled'='false'
+          FOR UPDATE OF a,u,aoa,o
+        )
         INSERT INTO organisation_application_invitation_deliveries
           (application_id,status,attempt_id,recipient_email,started_at,updated_at)
-        SELECT a.id,'sending',${attemptId}::uuid,u.email,now(),now()
-        FROM organisation_applications a
-        INNER JOIN admins u ON lower(u.email)=lower(a.designated_admin_email)
-        INNER JOIN admin_organisation_assignments aoa
-          ON aoa.admin_id=u.id AND aoa.organisation_id=a.provisioned_organisation_id
-        INNER JOIN organisations o ON o.id=a.provisioned_organisation_id
-        WHERE a.id=${applicationId}::uuid AND a.status='approved'
-          AND a.provisioned_organisation_id IS NOT NULL
-          AND u.role='system_admin' AND u.account_status='invitation_pending' AND u.is_active=true
-          AND aoa.status='active' AND o.status='active'
-          AND o.settings->'onboarding'->>'stage'='pre_payment'
-          AND o.settings->'onboarding'->>'fullAccessEnabled'='false'
+        SELECT eligible.id,'sending',${attemptId}::uuid,eligible.email,now(),now()
+        FROM eligible
         ON CONFLICT (application_id) DO UPDATE SET
           status='sending',attempt_id=EXCLUDED.attempt_id,recipient_email=EXCLUDED.recipient_email,
           provider=NULL,provider_message_id=NULL,last_error=NULL,started_at=now(),sent_at=NULL,updated_at=now()
