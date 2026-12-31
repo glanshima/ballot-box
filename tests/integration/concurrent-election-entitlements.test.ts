@@ -9,9 +9,10 @@ const url = process.env.TEST_DATABASE_URL;
 const d = url ? describe : describe.skip;
 let db: ReturnType<typeof import('@/lib/db/client').getDb>;
 let s: typeof import('@/lib/db/schema');
-let reserve: typeof import('@/lib/entitlements').reserveRealElectionEntitlement;
+let entitlements: typeof import('@/lib/entitlements');
 const organisationIds: string[] = [];
 const adminIds: string[] = [];
+const electionIds: string[] = [];
 
 async function fixture(credits: number) {
   const [org] = await db.insert(s.organisations).values({
@@ -54,11 +55,13 @@ d('concurrent election entitlement reservations (integration)', () => {
     process.env.DATABASE_URL = url!;
     db = (await import('@/lib/db/client')).getDb();
     s = await import('@/lib/db/schema');
-    reserve = (await import('@/lib/entitlements')).reserveRealElectionEntitlement;
+    entitlements = await import('@/lib/entitlements');
   });
 
   afterAll(async () => {
     if (organisationIds.length) {
+      if (electionIds.length) await db.delete(s.electionEntitlementAssignments).where(inArray(s.electionEntitlementAssignments.electionIdSnapshot, electionIds));
+      if (electionIds.length) await db.delete(s.elections).where(inArray(s.elections.id, electionIds));
       await db.delete(s.electionEntitlements).where(inArray(s.electionEntitlements.organisationId, organisationIds));
       await db.delete(s.electionOrders).where(inArray(s.electionOrders.organisationId, organisationIds));
       await db.delete(s.organisations).where(inArray(s.organisations.id, organisationIds));
@@ -68,7 +71,7 @@ d('concurrent election entitlement reservations (integration)', () => {
 
   it('allows five concurrent independent reservations when five entitlements are available', async () => {
     const organisationId = await fixture(5);
-    const results = await Promise.allSettled(Array.from({ length: 5 }, () => reserve(organisationId)));
+    const results = await Promise.allSettled(Array.from({ length: 5 }, () => entitlements.reserveRealElectionEntitlement(organisationId)));
     const claimed = results.filter((r): r is PromiseFulfilledResult<string> => r.status === 'fulfilled').map((r) => r.value);
     expect(claimed).toHaveLength(5);
     expect(new Set(claimed).size).toBe(5);
