@@ -1199,3 +1199,21 @@ export const organisationApplicationEvents = pgTable('organisation_application_e
   index('organisation_application_events_application_created_idx').on(t.applicationId, t.createdAt),
   check('organisation_application_events_actor_type_check', sql`${t.actorType} IN ('applicant','system','administrator')`),
 ]);
+
+/** Durable guard for organisation setup invitation delivery. Ambiguous sends are never retried automatically. */
+export const ORGANISATION_INVITATION_DELIVERY_STATUSES = ['sending', 'sent', 'failed', 'unknown'] as const;
+export const organisationApplicationInvitationDeliveries = pgTable('organisation_application_invitation_deliveries', {
+  applicationId: uuid('application_id').primaryKey().references(() => organisationApplications.id, { onDelete: 'restrict' }),
+  status: text('status', { enum: ORGANISATION_INVITATION_DELIVERY_STATUSES }).notNull(),
+  attemptId: uuid('attempt_id').notNull(),
+  recipientEmail: text('recipient_email').notNull(),
+  provider: text('provider'),
+  providerMessageId: text('provider_message_id'),
+  lastError: text('last_error'),
+  startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow(),
+  sentAt: timestamp('sent_at', { withTimezone: true }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  unique('organisation_application_invitation_deliveries_attempt_id_uq').on(t.attemptId),
+  check('organisation_application_invitation_deliveries_status_check', sql`${t.status} IN ('sending','sent','failed','unknown')`),
+]);
