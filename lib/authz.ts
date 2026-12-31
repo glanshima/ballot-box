@@ -92,7 +92,7 @@ export async function electionFor(user: AdminUser, electionId: string): Promise<
   if (isSuper(user)) return election;
   if (!election.organisationId) return null;
   const now = new Date();
-  const orgAssignment = await getDb().select({ adminId: adminOrganisationAssignments.adminId })
+  const orgAssignment = await getDb().select({ adminId: adminOrganisationAssignments.adminId, settings: organisations.settings })
     .from(adminOrganisationAssignments)
     .innerJoin(organisations, eq(organisations.id, adminOrganisationAssignments.organisationId))
     .where(and(
@@ -104,6 +104,8 @@ export async function electionFor(user: AdminUser, electionId: string): Promise<
       or(isNull(adminOrganisationAssignments.expiresAt), gt(adminOrganisationAssignments.expiresAt, now)),
     )).limit(1);
   if (orgAssignment.length === 0) return null;
+  const onboarding = (orgAssignment[0].settings as Record<string, unknown> | undefined)?.onboarding as Record<string, unknown> | undefined;
+  if (onboarding?.stage === 'pre_payment' && onboarding.fullAccessEnabled === false) return null;
   if (user.role === 'system_admin') return election;
   if (user.role !== 'election_manager' && user.role !== 'assistant_election_manager') return null;
   const [link] = await getDb()
@@ -223,7 +225,7 @@ export async function hasOrganisationPermission(user: AdminUser, organisationId:
   if (isSuper(user)) return true;
   if (user.role !== 'system_admin' && !(user.role === 'election_manager' && permission === 'organisation.elections.create')) return false;
   const now = new Date();
-  const [assignment] = await getDb().select({ adminId: adminOrganisationAssignments.adminId })
+  const [assignment] = await getDb().select({ adminId: adminOrganisationAssignments.adminId, settings: organisations.settings })
     .from(adminOrganisationAssignments)
     .innerJoin(organisations, eq(organisations.id, adminOrganisationAssignments.organisationId))
     .where(and(
@@ -235,6 +237,10 @@ export async function hasOrganisationPermission(user: AdminUser, organisationId:
       or(isNull(adminOrganisationAssignments.expiresAt), gt(adminOrganisationAssignments.expiresAt, now)),
     )).limit(1);
   if (!assignment) return false;
+  const onboarding = (assignment.settings as Record<string, unknown> | undefined)?.onboarding as Record<string, unknown> | undefined;
+  if (onboarding?.stage === 'pre_payment' && onboarding.fullAccessEnabled === false) {
+    return permission === 'organisation.view' || permission === 'organisation.payments.manage';
+  }
   return user.role === 'system_admin' || permission === 'organisation.elections.create';
 }
 
