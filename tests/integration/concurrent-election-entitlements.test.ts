@@ -81,7 +81,7 @@ d('concurrent election entitlement reservations (integration)', () => {
 
   it('allows exactly four of five concurrent reservations when four entitlements are available', async () => {
     const organisationId = await fixture(4);
-    const results = await Promise.allSettled(Array.from({ length: 5 }, () => reserve(organisationId)));
+    const results = await Promise.allSettled(Array.from({ length: 5 }, () => entitlements.reserveRealElectionEntitlement(organisationId)));
     const claimed = results.filter((r): r is PromiseFulfilledResult<string> => r.status === 'fulfilled').map((r) => r.value);
     const rejected = results.filter((r) => r.status === 'rejected');
     expect(claimed).toHaveLength(4);
@@ -94,9 +94,70 @@ d('concurrent election entitlement reservations (integration)', () => {
 
   it('never reserves the same entitlement twice, even under concurrent requests', async () => {
     const organisationId = await fixture(1);
-    const results = await Promise.allSettled(Array.from({ length: 10 }, () => reserve(organisationId)));
+    const results = await Promise.allSettled(Array.from({ length: 10 }, () => entitlements.reserveRealElectionEntitlement(organisationId)));
     const claimed = results.filter((r): r is PromiseFulfilledResult<string> => r.status === 'fulfilled').map((r) => r.value);
     expect(claimed).toHaveLength(1);
     expect(new Set(claimed).size).toBe(1);
   });
+
+  it('assigns one reserved paid entitlement to each independent real election', async () => {
+    const organisationId = await fixture(2);
+    const claimed = await Promise.all([
+      entitlements.reserveRealElectionEntitlement(organisationId),
+      entitlements.reserveRealElectionEntitlement(organisationId),
+    ]);
+    const ids: string[] = [];
+    for (const [index, credit] of claimed.entries()) {
+      const [election] = await db.insert(s.elections).values({
+        organisationId,
+        title: `Concurrent real election ${index + 1}`,
+        type: 'candidate',
+        electionKind: 'real',
+        status: 'draft',
+        opensAt: new Date(Date.now() + 60_000),
+        closesAt: new Date(Date.now() + 3_600_000),
+      }).returning();
+      ids.push(election!.id);
+      electionIds.push(election!.id);
+      await entitlements.assignReservedEntitlement({ entitlementId: credit, organisationId, electionId: election!.id });
+    }
+    const assignments = await db.select().from(s.electionEntitlementAssignments)
+      .where(inArray(s.electionEntitlementAssignments.electionId, ids));
+    expect(assignments).toHaveLength(2);
+    expect(new Set(assignments.map((row) => row.entitlementId)).size).toBe(2);
+    expect(new Set(assignments.map((row) => row.electionId)).size).toBe(2);
+  });
+
+  it('consumes only the selected election entitlement when that election is published', async () => {
+    const organisationId = await fixture(2);
+    const credits = await Promise.all([
+      entitlements.reserveRealElectionEntitlement(organisationId),
+      entitlements.reserveRealElectionEntitlement(organisationId),
+    ]);
+    const ids: string[] = [];
+    for (const [index, credit] of credits.entries()) {
+      const [election] = await db.insert(s.elections).values({
+        organisationId,
+        title: `Publish isolation election ${index + 1}`,
+        type: 'candidate',
+        electionKind: 'real',
+        status: 'closed',
+        opensAt: new Date(Date.now() - 3_600_000),
+        closesAt: new Date(Date.now() - 60_000),
+      }).returning();
+      ids.push(election!.id);
+      electionIds.push(election!.id);
+      await entitlements.assignReservedEntitlement({ entitlementId: credit, organisationId, electionId: election!.id });
+    }
+    expect(await entitlements.publishElectionWithEntitlement(ids[0]!, false)).toBe(true);
+    const assignments = await db.select().from(s.electionEntitlementAssignments)
+      .where(inArray(s.electionEntitlementAssignments.electionId, ids));
+    expect(assignments.find((row) => row.electionId === ids[0])?.status).toBe('consumed');
+    expect(assignments.find((row) => row.electionId === ids[1])?.status).toBe('reserved');
+    const rows = await db.select().from(s.electionEntitlements)
+      .where(inArray(s.electionEntitlements.id, credits));
+    expect(rows.filter((row) => row.status === 'consumed')).toHaveLength(1);
+    expect(rows.filter((row) => row.status === 'reserved')).toHaveLength(1);
+  });
+
 });
