@@ -142,7 +142,7 @@ export function OrganisationApprovalFlow({ applicationId, reference, organisatio
 
   const progress = finished ? 360 : Math.min(359, Math.max(completed.length * 45, running ? current * 45 - 1 : 0));
   const activeLabel = finished ? 'Approval completed' : labels[Math.max(0, current - 1)] ?? 'Preparing approval';
-  const duplicateAdminEmail = error.match(/Existing administrator:.*\\(([^)]+)\\)/i)?.[1] ?? null;
+  const duplicateAdminEmail = error.match(/Existing administrator:.*\(([^)]+)\)/i)?.[1] ?? null;
 
   const invitationActionLabel = currentDeliveryStatus === 'failed'
     ? 'Retry setup invitation'
