@@ -125,26 +125,30 @@ export async function confirmUnknownDeliveryNotSent(electionId: string, outboxId
   return run(async () => {
     const user = await requireSuperAction();
     if (!isUuid(electionId) || !isUuid(outboxId)) throw new AppError('Invalid message reference.');
-    const changed = rowsOf<{ id: string; type: string; channel: string }>(await getDb().execute(sql`
-      UPDATE message_outbox
-      SET status = 'failed', last_error = 'administrator_confirmed_no_provider_delivery'
-      WHERE id = ${outboxId}::uuid
-        AND election_id = ${electionId}::uuid
-        AND status = 'unknown'
-        AND type <> 'otp'
-      RETURNING id, type, channel
+    // Update and audit in one statement: a successful reconciliation can never
+    // be recorded without its immutable audit event (or vice versa).
+    const changed = rowsOf<{ id: string }>(await getDb().execute(sql`
+      WITH changed AS (
+        UPDATE message_outbox
+        SET status = 'failed', last_error = 'administrator_confirmed_no_provider_delivery'
+        WHERE id = ${outboxId}::uuid
+          AND election_id = ${electionId}::uuid
+          AND status = 'unknown'
+          AND type <> 'otp'
+        RETURNING id, type, channel
+      )
+      INSERT INTO audit_log (actor, actor_id, action, election_id, target_type, target_id, meta)
+      SELECT ${user.email}, ${user.id}::uuid, 'outbox.reconcile_unknown_not_sent',
+        ${electionId}::uuid, 'message_outbox', changed.id::text,
+        jsonb_build_object(
+          'confirmation', 'provider_logs_checked_no_delivery',
+          'type', changed.type,
+          'channel', changed.channel
+        )
+      FROM changed
+      RETURNING target_id AS id
     `));
-    const row = changed[0];
-    if (!row) throw new AppError('This message is no longer eligible for reconciliation. Refresh the page and check its current status.');
-    await logAudit({
-      actor: user.email,
-      actorId: user.id,
-      action: 'outbox.reconcile_unknown_not_sent',
-      electionId,
-      targetType: 'message_outbox',
-      targetId: row.id,
-      meta: { confirmation: 'provider_logs_checked_no_delivery', type: row.type, channel: row.channel },
-    });
+    if (!changed[0]) throw new AppError('This message is no longer eligible for reconciliation. Refresh the page and check its current status.');
     refresh(electionId);
     return 'No delivery was confirmed and the message is now eligible for a deliberate retry. BallotBox has not sent it.';
   });
