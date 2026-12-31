@@ -11,6 +11,7 @@ let db: ReturnType<typeof import('@/lib/db/client').getDb>;
 let s: typeof import('@/lib/db/schema');
 let reserve: typeof import('@/lib/entitlements').reserveRealElectionEntitlement;
 const organisationIds: string[] = [];
+const adminIds: string[] = [];
 
 async function fixture(credits: number) {
   const [org] = await db.insert(s.organisations).values({
@@ -27,6 +28,7 @@ async function fixture(credits: number) {
     accountStatus: 'active',
     isActive: true,
   }).returning();
+  adminIds.push(admin!.id);
   for (let i = 0; i < credits; i++) {
     const [order] = await db.insert(s.electionOrders).values({
       organisationId: org!.id,
@@ -57,8 +59,11 @@ d('concurrent election entitlement reservations (integration)', () => {
 
   afterAll(async () => {
     if (organisationIds.length) {
+      await db.delete(s.electionEntitlements).where(inArray(s.electionEntitlements.organisationId, organisationIds));
+      await db.delete(s.electionOrders).where(inArray(s.electionOrders.organisationId, organisationIds));
       await db.delete(s.organisations).where(inArray(s.organisations.id, organisationIds));
     }
+    if (adminIds.length) await db.delete(s.admins).where(inArray(s.admins.id, adminIds));
   });
 
   it('allows five concurrent independent reservations when five entitlements are available', async () => {
