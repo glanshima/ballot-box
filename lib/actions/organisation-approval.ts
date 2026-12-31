@@ -82,18 +82,26 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
     } else if (stage === 3) {
       if (application.potentialDuplicate) return { ok: false, completedStages: [...completed], error: 'A potential duplicate has been flagged. Resolve it before approval.' };
       if (!application.provisionedOrganisationId) {
+        const phoneDigits = application.officialPhone.replace(/\\D/g, '');
+        const websiteDomain = application.website
+          ? new URL(application.website).hostname.replace(/^www\\./, '').toLowerCase()
+          : null;
         const matches = await db.select({
           name: organisations.name,
           contactEmail: organisations.contactEmail,
+          contactPhone: organisations.contactPhone,
+          website: organisations.brandingWebsite,
         }).from(organisations).where(or(
           sql`lower(trim(${organisations.name})) = lower(trim(${application.organisationName}))`,
           sql`lower(trim(coalesce(${organisations.contactEmail}, ''))) = lower(trim(${application.officialEmail}))`,
+          sql`regexp_replace(coalesce(${organisations.contactPhone}, ''), '[^0-9]', '', 'g') = ${phoneDigits}`,
+          ...(websiteDomain ? [sql`regexp_replace(split_part(regexp_replace(lower(coalesce(${organisations.brandingWebsite}, '')), '^https?://', ''), '/', 1), '^www\\\\.', '') = ${websiteDomain}`] : []),
         )).limit(3);
         const adminsWithEmail = await db.select({ name: admins.name, email: admins.email }).from(admins)
           .where(sql`lower(${admins.email}) = lower(${application.designatedAdminEmail})`).limit(3);
         if (matches.length || adminsWithEmail.length) {
           const matchDetails = [
-            ...matches.map((match) => `Existing organisation: ${match.name}${match.contactEmail ? ` (official email: ${match.contactEmail})` : ''}`),
+            ...matches.map((match) => `Existing organisation: ${match.name}${match.contactEmail ? ` (official email: ${match.contactEmail})` : ''}${match.contactPhone ? ` (phone: ${match.contactPhone})` : ''}${match.website ? ` (website: ${match.website})` : ''}`),
             ...adminsWithEmail.map((match) => `Existing administrator: ${match.name} (${match.email})`),
           ];
           return {
@@ -113,13 +121,29 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
         const slug = `${slugBase}-${application.id.slice(0, 8)}`;
         const passwordHash = await bcrypt.hash(generateToken(), 12);
         const now = new Date();
-        const result = await db.execute(sql`
+        const websiteDomain = application.website
+          ? new URL(application.website).hostname.replace(/^www\\./, '').toLowerCase()
+          : null;
+        const [, result] = await db.batch([
+          db.execute(sql`
+            SELECT
+              pg_advisory_xact_lock(hashtext('org-name:' || lower(trim(a.organisation_name)))),
+              pg_advisory_xact_lock(hashtext('org-email:' || lower(trim(a.official_email)))),
+              pg_advisory_xact_lock(hashtext('org-phone:' || regexp_replace(coalesce(a.official_phone, ''), '[^0-9]', '', 'g'))),
+              pg_advisory_xact_lock(hashtext('org-website:' || regexp_replace(split_part(regexp_replace(lower(coalesce(a.website, '')), '^https?://', ''), '/', 1), '^www\\\\.', ''))),
+              pg_advisory_xact_lock(hashtext('admin-email:' || lower(trim(a.designated_admin_email))))
+            FROM organisation_applications a
+            WHERE a.id = ${applicationId}::uuid
+          `),
+          db.execute(sql`
           WITH target AS MATERIALIZED (
             SELECT * FROM organisation_applications WHERE id = ${applicationId}::uuid FOR UPDATE
           ), duplicate_locks AS MATERIALIZED (
             SELECT
               pg_advisory_xact_lock(hashtext('org-name:' || lower(trim(a.organisation_name)))),
               pg_advisory_xact_lock(hashtext('org-email:' || lower(trim(a.official_email)))),
+              pg_advisory_xact_lock(hashtext('org-phone:' || regexp_replace(coalesce(a.official_phone, ''), '[^0-9]', '', 'g'))),
+              pg_advisory_xact_lock(hashtext('org-website:' || regexp_replace(split_part(regexp_replace(lower(coalesce(a.website, '')), '^https?://', ''), '/', 1), '^www\\\\.', ''))),
               pg_advisory_xact_lock(hashtext('admin-email:' || lower(trim(a.designated_admin_email))))
             FROM target a
           ), new_org AS (
@@ -134,7 +158,18 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
             WHERE a.status IN ('pending_review','clarification_requested')
               AND a.email_verified_at IS NOT NULL AND a.authority_confirmed = true
               AND a.potential_duplicate = false AND a.provisioned_organisation_id IS NULL
-              AND NOT EXISTS (SELECT 1 FROM organisations o WHERE lower(trim(o.name))=lower(trim(a.organisation_name)) OR lower(trim(coalesce(o.contact_email,'')))=lower(trim(a.official_email)))
+              AND NOT EXISTS (
+                SELECT 1 FROM organisations o
+                WHERE lower(trim(o.name))=lower(trim(a.organisation_name))
+                  OR lower(trim(coalesce(o.contact_email,'')))=lower(trim(a.official_email))
+                  OR regexp_replace(coalesce(o.contact_phone, ''), '[^0-9]', '', 'g') =
+                     regexp_replace(coalesce(a.official_phone, ''), '[^0-9]', '', 'g')
+                  OR (
+                    nullif(regexp_replace(split_part(regexp_replace(lower(coalesce(a.website, '')), '^https?://', ''), '/', 1), '^www\\\\.', ''), '') IS NOT NULL
+                    AND regexp_replace(split_part(regexp_replace(lower(coalesce(o.branding_website, '')), '^https?://', ''), '/', 1), '^www\\\\.', '') =
+                        regexp_replace(split_part(regexp_replace(lower(coalesce(a.website, '')), '^https?://', ''), '/', 1), '^www\\\\.', '')
+                  )
+              )
               AND NOT EXISTS (SELECT 1 FROM admins u WHERE lower(u.email)=lower(a.designated_admin_email))
             RETURNING id
           ), new_admin AS (
@@ -161,7 +196,8 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
           )
           SELECT a.organisation_id,a.admin_id FROM approved a
           WHERE (SELECT count(*) FROM history)=1
-        `);
+          `)
+        ]);
         const [created] = rowsOf<{ organisation_id: string; admin_id: string }>(result);
         if (!created) {
           const [latest] = await db.select({ id: organisationApplications.provisionedOrganisationId })
