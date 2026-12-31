@@ -113,7 +113,7 @@ export function OrganisationApprovalFlow({ applicationId, reference, organisatio
     </div>
   ) : null;
 
-  const progress = finished ? 360 : Math.min(360, Math.max(completed.length * 45, running ? current * 45 : 0));
+  const progress = finished ? 360 : Math.min(359, Math.max(completed.length * 45, running ? current * 45 - 1 : 0));
   const activeLabel = finished ? 'Approval completed' : labels[Math.max(0, current - 1)] ?? 'Preparing approval';
   const invitationActionLabel = currentDeliveryStatus === 'failed'
     ? 'Retry setup invitation'
