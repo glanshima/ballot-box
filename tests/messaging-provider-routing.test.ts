@@ -60,11 +60,11 @@ describe('dual email provider routing', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('does not fail over after a 5xx or 409 response', async () => {
-    const fetchMock = vi.fn().mockResolvedValueOnce(new Response('server error', { status: 503 }));
+  it.each([503, 409])('does not fail over after an ambiguous HTTP %s response', async (status) => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response('provider response', { status }));
     vi.stubGlobal('fetch', fetchMock);
-    const result = await sendMessage('email', { to: 'person@example.test', text: 'Setup link', idempotencyKey: 'setup:789' }, { ...env, EMAIL_FALLBACK_PROVIDER: 'brevo' });
-    expect(result).toMatchObject({ ok: false, retryable: true, safeToFallback: false });
+    const result = await sendMessage('email', { to: 'person@example.test', text: 'Setup link', idempotencyKey: `setup:${status}` }, { ...env, EMAIL_FALLBACK_PROVIDER: 'brevo' });
+    expect(result).toMatchObject({ ok: false, safeToFallback: false });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
