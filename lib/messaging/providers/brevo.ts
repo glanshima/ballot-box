@@ -19,7 +19,7 @@ export const brevoProvider = (env: Record<string, string | undefined> = process.
       'https://api.brevo.com/v3/smtp/email',
       { 'api-key': env.BREVO_API_KEY ?? '' },
       { sender, to: [{ email: msg.to }], subject: msg.subject ?? '', textContent: msg.text, htmlContent: msg.html,
-        ...(msg.idempotencyKey ? { headers: { IdempotencyKey: brevoIdempotencyKey(msg.idempotencyKey) } } : {}) },
+        ...(msg.idempotencyKey ? { headers: { idempotencyKey: brevoIdempotencyKey(msg.idempotencyKey) } } : {}) },
     );
     if (!res) return NETWORK_FAILURE;
     if (!res.ok) return mapHttpFailure(res.status);
