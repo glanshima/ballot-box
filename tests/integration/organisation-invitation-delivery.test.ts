@@ -6,7 +6,7 @@
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { getDb, rowsOf } from '@/lib/db/client';
-import { organisationApplications } from '@/lib/db/schema';
+import { organisationApplications, organisationApplicationEvents } from '@/lib/db/schema';
 
 const enabled = process.env.TEST_DATABASE_URL ? describe : describe.skip;
 let applicationId: string;
@@ -39,6 +39,7 @@ enabled('organisation invitation delivery claims (integration)', () => {
 
   afterAll(async () => {
     if (applicationId) {
+      await db.execute(sql`DELETE FROM organisation_application_events WHERE application_id = ${applicationId}::uuid`);
       await db.execute(sql`DELETE FROM organisation_application_invitation_deliveries WHERE application_id = ${applicationId}::uuid`);
       await db.delete(organisationApplications).where(sql`id = ${applicationId}::uuid`);
     }
@@ -80,4 +81,58 @@ enabled('organisation invitation delivery claims (integration)', () => {
     `);
     expect(rowsOf(await claim(crypto.randomUUID())).length).toBe(0);
   });
+  it('reconciles only unknown or stale sending attempts and records the audit event atomically', async () => {
+    const attemptId = crypto.randomUUID();
+    await db.execute(sql`
+      INSERT INTO organisation_application_invitation_deliveries
+        (application_id,status,attempt_id,recipient_email,started_at,updated_at)
+      VALUES (${applicationId}::uuid,'sending',${attemptId}::uuid,'admin@example.test',now(),now())
+      ON CONFLICT (application_id) DO UPDATE SET
+        status='sending', attempt_id=EXCLUDED.attempt_id, started_at=now(), updated_at=now()
+    `);
+
+    const tooRecent = await db.execute(sql`
+      WITH changed AS (
+        UPDATE organisation_application_invitation_deliveries
+        SET status='failed', last_error='administrator_confirmed_no_delivery', updated_at=now()
+        WHERE application_id=${applicationId}::uuid
+          AND (status='unknown' OR (status='sending' AND started_at < now() - interval '10 minutes'))
+        RETURNING attempt_id, recipient_email
+      ), recorded AS (
+        INSERT INTO organisation_application_events (application_id,event_type,actor_type,actor_email,details)
+        SELECT ${applicationId}::uuid,'approval_invitation_reconciled_not_sent','administrator','super@example.test',
+          jsonb_build_object('attemptId',changed.attempt_id,'recipient',changed.recipient_email,'confirmation','provider_logs_checked_no_delivery')
+        FROM changed RETURNING application_id
+      )
+      SELECT changed.attempt_id FROM changed JOIN recorded ON recorded.application_id=${applicationId}::uuid
+    `);
+    expect(rowsOf(tooRecent)).toHaveLength(0);
+
+    await db.execute(sql`
+      UPDATE organisation_application_invitation_deliveries
+      SET status='sending', started_at=now() - interval '11 minutes'
+      WHERE application_id=${applicationId}::uuid
+    `);
+    const stale = await db.execute(sql`
+      WITH changed AS (
+        UPDATE organisation_application_invitation_deliveries
+        SET status='failed', last_error='administrator_confirmed_no_delivery', updated_at=now()
+        WHERE application_id=${applicationId}::uuid
+          AND (status='unknown' OR (status='sending' AND started_at < now() - interval '10 minutes'))
+        RETURNING attempt_id, recipient_email
+      ), recorded AS (
+        INSERT INTO organisation_application_events (application_id,event_type,actor_type,actor_email,details)
+        SELECT ${applicationId}::uuid,'approval_invitation_reconciled_not_sent','administrator','super@example.test',
+          jsonb_build_object('attemptId',changed.attempt_id,'recipient',changed.recipient_email,'confirmation','provider_logs_checked_no_delivery')
+        FROM changed RETURNING application_id
+      )
+      SELECT changed.attempt_id FROM changed JOIN recorded ON recorded.application_id=${applicationId}::uuid
+    `);
+    expect(rowsOf(stale)).toHaveLength(1);
+
+    const [event] = await db.select({ eventType: organisationApplicationEvents.eventType })
+      .from(organisationApplicationEvents).where(sql`application_id=${applicationId}::uuid AND event_type='approval_invitation_reconciled_not_sent'`);
+    expect(event?.eventType).toBe('approval_invitation_reconciled_not_sent');
+  });
+
 });
