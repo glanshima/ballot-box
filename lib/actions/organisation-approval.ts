@@ -471,7 +471,7 @@ export async function correctOrganisationDesignatedAdminEmail(applicationId: str
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(applicationId)) {
       return { ok: false, error: 'Invalid application reference.' };
     }
-    if (email.length > 254 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+    if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return { ok: false, error: 'Enter a valid email address for the newly designated System Admin.' };
     }
     const result = await getDb().execute(sql`
