@@ -51,7 +51,7 @@ async function sendEmail(msg: SendInput, env: Record<string, string | undefined>
     if (first.ok) return { ...first, provider: selected.name };
     // Never fail over after a timeout, network error, 5xx, or in-progress 409:
     // the original provider may already have accepted the message.
-    if (!first.safeToFallback || first.quotaExceeded) return { ...first, provider: selected.name };
+    if (!first.safeToFallback || (msg.purpose === 'bulk' && first.quotaExceeded)) return { ...first, provider: selected.name };
 
     // Bulk normally falls back to the primary Resend provider. Transactional
     // messages use the explicitly configured fallback (if any).
