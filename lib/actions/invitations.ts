@@ -3,6 +3,7 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { AppError, run, type ActionState } from '@/lib/action-utils';
+import { logAudit } from '@/lib/audit';
 import { requireElectionAction, requireSuperAction } from '@/lib/authz';
 import { getDb, rowsOf } from '@/lib/db/client';
 import { isUuid } from '@/lib/db/queries';
