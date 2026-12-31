@@ -22,7 +22,16 @@ export const brevoProvider = (env: Record<string, string | undefined> = process.
         ...(msg.idempotencyKey ? { headers: { idempotencyKey: brevoIdempotencyKey(msg.idempotencyKey) } } : {}) },
     );
     if (!res) return NETWORK_FAILURE;
-    if (!res.ok) return mapHttpFailure(res.status);
+    if (!res.ok) {
+      const failure = await res.json().catch(() => ({})) as { code?: string };
+      // Brevo returns 400 duplicate_parameter when this idempotency key was
+      // already processed. That means the original message may be delivered;
+      // never send it again through another channel/provider.
+      if (failure.code === 'duplicate_parameter') {
+        return { ok: false, retryable: false, safeToFallback: false, reason: 'idempotency_duplicate' };
+      }
+      return mapHttpFailure(res.status);
+    }
     const j = (await res.json().catch(() => ({}))) as { messageId?: string };
     return { ok: true, providerId: j.messageId, provider: 'brevo' };
   },
