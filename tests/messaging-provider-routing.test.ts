@@ -40,6 +40,19 @@ describe('dual email provider routing', () => {
     expect(firstBody.headers).not.toHaveProperty('IdempotencyKey');
   });
 
+  it('does not fail over when Brevo confirms an idempotency key was already processed', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(
+      JSON.stringify({ code: 'duplicate_parameter', message: 'Email for the idempotency key has already been processed' }),
+      { status: 400 },
+    ));
+    vi.stubGlobal('fetch', fetchMock);
+    const result = await sendMessage('email', {
+      to: 'person@example.test', text: 'Reminder', purpose: 'bulk', idempotencyKey: 'election:voter:reminder:duplicate',
+    }, { ...env, EMAIL_BULK_PROVIDER: 'brevo' });
+    expect(result).toMatchObject({ ok: false, provider: 'brevo', retryable: false, safeToFallback: false, reason: 'idempotency_duplicate' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('fails over from Resend to Brevo only after an explicit HTTP rejection', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response('rate limited', { status: 429 }))
