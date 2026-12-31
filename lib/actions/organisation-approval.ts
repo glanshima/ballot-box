@@ -127,9 +127,6 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
         const slug = `${slugBase}-${application.id.slice(0, 8)}`;
         const passwordHash = await bcrypt.hash(generateToken(), 12);
         const now = new Date();
-        const websiteDomain = application.website
-          ? new URL(application.website).hostname.replace(/^www\./, '').toLowerCase()
-          : null;
         const [, result] = await db.batch([
           db.execute(sql`
             SELECT
