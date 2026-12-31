@@ -82,13 +82,26 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
     } else if (stage === 3) {
       if (application.potentialDuplicate) return { ok: false, completedStages: [...completed], error: 'A potential duplicate has been flagged. Resolve it before approval.' };
       if (!application.provisionedOrganisationId) {
-        const matches = await db.select({ id: organisations.id }).from(organisations).where(or(
+        const matches = await db.select({
+          name: organisations.name,
+          contactEmail: organisations.contactEmail,
+        }).from(organisations).where(or(
           sql`lower(trim(${organisations.name})) = lower(trim(${application.organisationName}))`,
           sql`lower(trim(coalesce(${organisations.contactEmail}, ''))) = lower(trim(${application.officialEmail}))`,
-        )).limit(1);
-        const adminsWithEmail = await db.select({ id: admins.id }).from(admins)
-          .where(sql`lower(${admins.email}) = lower(${application.designatedAdminEmail})`).limit(1);
-        if (matches.length || adminsWithEmail.length) return { ok: false, completedStages: [...completed], error: 'A matching organisation or administrator account already exists. Resolve the possible duplicate before approval.' };
+        )).limit(3);
+        const adminsWithEmail = await db.select({ name: admins.name, email: admins.email }).from(admins)
+          .where(sql`lower(${admins.email}) = lower(${application.designatedAdminEmail})`).limit(3);
+        if (matches.length || adminsWithEmail.length) {
+          const matchDetails = [
+            ...matches.map((match) => `Existing organisation: ${match.name}${match.contactEmail ? ` (official email: ${match.contactEmail})` : ''}`),
+            ...adminsWithEmail.map((match) => `Existing administrator: ${match.name} (${match.email})`),
+          ];
+          return {
+            ok: false,
+            completedStages: [...completed],
+            error: `A possible duplicate was found. ${matchDetails.join('; ')}. Compare these records with the application and resolve the duplicate before continuing.`,
+          };
+        }
       }
       await record(3, { duplicateChecks: 'passed' });
     } else if (stage === 4) {
