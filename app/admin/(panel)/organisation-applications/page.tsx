@@ -59,24 +59,34 @@ export default async function OrganisationApplicationsPage() {
                   </div>
                   <StatusBadge value={application.status} />
                 </div>
-                <dl className="mt-3 grid gap-x-5 gap-y-2 text-sm sm:grid-cols-2">
-                  <div><dt className="text-xs text-slate-500">Official email</dt><dd className="break-all">{application.officialEmail}</dd></div>
-                  <div><dt className="text-xs text-slate-500">Official phone</dt><dd>{application.officialPhone}</dd></div>
+                <dl className="mt-3 grid gap-x-4 gap-y-2 text-sm sm:grid-cols-2">
+                  <div><dt className="text-xs text-slate-500">Official email</dt><dd className="break-all font-medium">{application.officialEmail}</dd></div>
                   <div><dt className="text-xs text-slate-500">Applicant</dt><dd>{application.applicantName} · {application.applicantTitle}</dd></div>
-                  <div><dt className="text-xs text-slate-500">Applicant contact</dt><dd className="break-all">{application.applicantEmail} · {application.applicantPhone}</dd></div>
-                  <div><dt className="text-xs text-slate-500">Designated System Admin</dt><dd>{application.designatedAdminName} · <span className="break-all">{application.designatedAdminEmail}</span></dd></div>
-                  <div><dt className="text-xs text-slate-500">Location</dt><dd>{application.address}, {application.state}, {application.country}</dd></div>
-                  <div><dt className="text-xs text-slate-500">Website</dt><dd>{application.website ? <a className="text-blue-700 underline" href={application.website} target="_blank" rel="noreferrer">{application.website}</a> : 'Not provided'}</dd></div>
-                  <div><dt className="text-xs text-slate-500">Official email verification</dt><dd>{application.emailVerifiedAt ? `Verified · ${application.emailVerifiedAt.toLocaleString()}` : 'Not verified'}</dd></div>
-                  <div><dt className="text-xs text-slate-500">Submitted</dt><dd>{application.createdAt.toLocaleString()}</dd></div>
-                  <div><dt className="text-xs text-slate-500">Potential duplicate</dt><dd>{application.potentialDuplicate ? `Yes — ${application.duplicateMatchSummary.join(', ') || 'review required'}` : 'No match flagged'}</dd></div>
+                  <div><dt className="text-xs text-slate-500">Designated System Admin</dt><dd>{application.designatedAdminName}</dd></div>
+                  <div><dt className="text-xs text-slate-500">Email verification</dt><dd>{application.emailVerifiedAt ? 'Verified' : 'Not verified'}</dd></div>
                 </dl>
-                <div className="mt-3 border-t border-slate-100 pt-3">
-                  <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Intended use</h4>
-                  <p className="mt-1 whitespace-pre-wrap text-sm text-slate-700">{application.intendedUse}</p>
-                </div>
+                <details className="group mt-3 rounded-lg bg-slate-50 px-3 py-2">
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-sm font-semibold text-slate-700">
+                    <span>View full application details</span>
+                    <span className="transition-transform group-open:rotate-180" aria-hidden="true">⌄</span>
+                  </summary>
+                  <dl className="mt-3 grid gap-x-4 gap-y-3 border-t border-slate-200 pt-3 text-sm sm:grid-cols-2">
+                    <div><dt className="text-xs text-slate-500">Official phone</dt><dd>{application.officialPhone}</dd></div>
+                    <div><dt className="text-xs text-slate-500">Applicant contact</dt><dd className="break-all">{application.applicantEmail} · {application.applicantPhone}</dd></div>
+                    <div><dt className="text-xs text-slate-500">Administrator email</dt><dd className="break-all">{application.designatedAdminEmail}</dd></div>
+                    <div><dt className="text-xs text-slate-500">Location</dt><dd>{application.address}, {application.state}, {application.country}</dd></div>
+                    <div><dt className="text-xs text-slate-500">Website</dt><dd>{application.website ? <a className="text-blue-700 underline" href={application.website} target="_blank" rel="noreferrer">{application.website}</a> : "Not provided"}</dd></div>
+                    <div><dt className="text-xs text-slate-500">Verification date</dt><dd>{application.emailVerifiedAt ? application.emailVerifiedAt.toLocaleString() : "Not verified"}</dd></div>
+                    <div><dt className="text-xs text-slate-500">Submitted</dt><dd>{application.createdAt.toLocaleString()}</dd></div>
+                    <div><dt className="text-xs text-slate-500">Potential duplicate</dt><dd>{application.potentialDuplicate ? `Yes — ${application.duplicateMatchSummary.join(", ") || "review required"}` : "No match flagged"}</dd></div>
+                  </dl>
+                  <div className="mt-3 border-t border-slate-200 pt-3">
+                    <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Intended use</h4>
+                    <p className="mt-1 whitespace-pre-wrap text-sm text-slate-700">{application.intendedUse}</p>
+                  </div>
+                </details>
                 {application.decisionReason && <p className="mt-3 rounded-lg bg-slate-50 p-3 text-sm"><strong>Review note:</strong> {application.decisionReason}</p>}
-                {application.provisionedOrganisationId && <p className="mt-2 text-xs text-slate-500">Provisioned organisation ID: {application.provisionedOrganisationId}</p>}
+                {application.provisionedOrganisationId && <p className="mt-2 text-xs text-slate-500">Organisation workspace created · restricted access until payment approval</p>}
                 {application.status === 'approved' && application.provisionedOrganisationId && !invitationSent && (
                   <div className="mt-4">
                     <OrganisationApprovalFlow
