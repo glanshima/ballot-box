@@ -312,9 +312,11 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
         });
         return {
           ok: false, completedStages: [...completed],
-          error: safeToRetry
-            ? 'The invitation was not accepted by the email provider. You can safely retry this stage after correcting the email configuration.'
-            : 'The email provider outcome could not be confirmed. Check the provider logs before retrying; this prevents duplicate setup invitations.',
+          error: providerAccepted
+            ? 'The email provider accepted the invitation, but BallotBox could not finish recording the result. Refresh the page and do not resend this invitation.'
+            : safeToRetry
+              ? 'The invitation was not accepted by the email provider. You can safely retry this stage after correcting the email configuration.'
+              : 'The email provider outcome could not be confirmed. Check the provider logs before retrying; this prevents duplicate setup invitations.',
         };
       }
     }
@@ -322,5 +324,61 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
   } catch (error) {
     console.error('[organisation-application] approval stage failed', error);
     return { ok: false, completedStages: [...completed].sort((a,b)=>a-b), error: 'This stage could not be completed. Refresh and review its event history before retrying. Do not resend an invitation while its delivery outcome is uncertain.' };
+  }
+}
+
+/**
+ * A Super Admin may unlock a new invitation attempt only after checking the
+ * provider logs and explicitly confirming that no message was accepted.
+ * A stuck "sending" claim must be at least 10 minutes old.
+ */
+export async function confirmOrganisationInvitationNotSent(applicationId: string): Promise<
+  { ok: true; message: string } | { ok: false; error: string }
+> {
+  try {
+    const actor = await requireSuperAction();
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(applicationId)) {
+      return { ok: false, error: 'Invalid organisation application reference.' };
+    }
+    const result = await getDb().execute(sql`
+      WITH changed AS (
+        UPDATE organisation_application_invitation_deliveries
+        SET status='failed', last_error='administrator_confirmed_no_delivery', updated_at=now()
+        WHERE application_id=${applicationId}::uuid
+          AND (
+            status='unknown'
+            OR (status='sending' AND started_at < now() - interval '10 minutes')
+          )
+        RETURNING attempt_id, recipient_email
+      ), recorded AS (
+        INSERT INTO organisation_application_events (application_id,event_type,actor_type,actor_email,details)
+        SELECT ${applicationId}::uuid,'approval_invitation_reconciled_not_sent','administrator',${actor.email},
+          jsonb_build_object(
+            'attemptId', changed.attempt_id,
+            'recipient', changed.recipient_email,
+            'confirmation', 'provider_logs_checked_no_delivery'
+          )
+        FROM changed
+        RETURNING application_id
+      )
+      SELECT changed.attempt_id
+      FROM changed
+      JOIN recorded ON recorded.application_id=${applicationId}::uuid
+    `);
+    const [row] = rowsOf<{ attempt_id: string }>(result);
+    if (!row) {
+      return {
+        ok: false,
+        error: 'No invitation attempt is eligible for reconciliation. If it is still sending, wait 10 minutes and refresh. If it was accepted, do not unlock another send.',
+      };
+    }
+    revalidatePath('/admin/organisation-applications');
+    return {
+      ok: true,
+      message: 'The attempt is recorded as not sent. You can now retry the setup invitation; the organisation and administrator will not be recreated.',
+    };
+  } catch (error) {
+    console.error('[organisation-application] invitation reconciliation failed', error);
+    return { ok: false, error: 'We could not record the reconciliation. Refresh the page and check the invitation status before trying again.' };
   }
 }
