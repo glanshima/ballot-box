@@ -62,7 +62,7 @@ enabled('organisation application duplicate checks (integration)', () => {
       expect(winners).toHaveLength(1);
     } finally {
       if (createdIds.length) {
-        await db.execute(sql`DELETE FROM organisations WHERE id = ANY(${createdIds}::uuid[])`);
+        await db.execute(sql`DELETE FROM organisations WHERE id = ${createdIds[0]}::uuid`);
       }
     }
   });
