@@ -22,4 +22,4 @@ export async function postJson(url: string, headers: Record<string, string>, bod
   }
 }
 
-export const NETWORK_FAILURE: SendResult = { ok: false, retryable: true, reason: 'network' };
+export const NETWORK_FAILURE: SendResult = { ok: false, retryable: true, safeToFallback: false, reason: 'network' };
