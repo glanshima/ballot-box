@@ -195,6 +195,8 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
       const [latest] = await tx.select({
         organisationId: organisationApplications.provisionedOrganisationId,
         adminId: admins.id, adminName: admins.name, adminEmail: admins.email,
+        adminRole: admins.role, adminAccountStatus: admins.accountStatus,
+        orgSettings: organisations.settings,
         orgName: organisations.name, orgAddress: organisations.address, orgPhone: organisations.contactPhone,
         orgEmail: organisations.contactEmail, orgWebsite: organisations.brandingWebsite,
         logoUrl: organisations.logoUrl, secondaryLogoUrl: organisations.secondaryLogoUrl,
@@ -205,7 +207,13 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
         .innerJoin(admins, eq(admins.id, adminOrganisationAssignments.adminId))
         .innerJoin(organisations, eq(organisations.id, organisationApplications.provisionedOrganisationId!))
         .where(sql`${organisationApplications.id}=${applicationId}::uuid AND lower(${admins.email})=lower(${organisationApplications.designatedAdminEmail})`).limit(1);
-      if (!latest?.organisationId || !latest.adminId) return { ok: false, completedStages: [...completed], error: 'The organisation and designated administrator must be provisioned before sending an invitation.' };
+      const onboarding = (latest?.orgSettings as Record<string, unknown> | undefined)?.onboarding as Record<string, unknown> | undefined;
+      if (!latest?.organisationId || !latest.adminId || latest.adminRole !== 'system_admin' || latest.adminAccountStatus !== 'invitation_pending') {
+        return { ok: false, completedStages: [...completed], error: 'The designated System Admin is not in the required invitation-pending state. Reconcile the account before sending an invitation.' };
+      }
+      if (onboarding?.stage !== 'pre_payment' || onboarding.fullAccessEnabled !== false) {
+        return { ok: false, completedStages: [...completed], error: 'The organisation is not confirmed as restricted pending payment approval. Restore the pre-payment restriction before sending an invitation.' };
+      }
       const [sent] = await tx.select({ id: organisationApplicationEvents.id }).from(organisationApplicationEvents)
         .where(sql`${organisationApplicationEvents.applicationId}=${applicationId}::uuid AND ${organisationApplicationEvents.eventType}='approval_invitation_sent'`).limit(1);
       if (sent) {
