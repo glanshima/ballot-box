@@ -23,15 +23,21 @@ describe('dual email provider routing', () => {
   });
 
   it('routes designated bulk email through Brevo with a deterministic UUID idempotency key', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ messageId: 'brevo-1' }), { status: 201 }));
+    const fetchMock = vi.fn()
+      .mockResolvedValue(new Response(JSON.stringify({ messageId: 'brevo-1' }), { status: 201 }));
     vi.stubGlobal('fetch', fetchMock);
     const msg = { to: 'person@example.test', text: 'Reminder', purpose: 'bulk' as const, idempotencyKey: 'election:voter:reminder:1' };
     const result = await sendMessage('email', msg, { ...env, EMAIL_BULK_PROVIDER: 'brevo' });
+    const retry = await sendMessage('email', msg, { ...env, EMAIL_BULK_PROVIDER: 'brevo' });
     expect(result).toMatchObject({ ok: true, provider: 'brevo', providerId: 'brevo-1' });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(retry).toMatchObject({ ok: true, provider: 'brevo', providerId: 'brevo-1' });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls[0]?.[0]).toBe('https://api.brevo.com/v3/smtp/email');
-    const body = JSON.parse(String((fetchMock.mock.calls[0]?.[1] as RequestInit).body));
-    expect(body.headers.IdempotencyKey).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-a[0-9a-f]{3}-[0-9a-f]{12}$/);
+    const firstBody = JSON.parse(String((fetchMock.mock.calls[0]?.[1] as RequestInit).body));
+    const retryBody = JSON.parse(String((fetchMock.mock.calls[1]?.[1] as RequestInit).body));
+    expect(firstBody.headers.idempotencyKey).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-a[0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(retryBody.headers.idempotencyKey).toBe(firstBody.headers.idempotencyKey);
+    expect(firstBody.headers).not.toHaveProperty('IdempotencyKey');
   });
 
   it('fails over from Resend to Brevo only after an explicit HTTP rejection', async () => {
