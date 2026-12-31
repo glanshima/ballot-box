@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { ActionForm } from '@/components/ActionForm';
 import { resendOrganisationApplicationVerification, reviewOrganisationApplication } from '@/lib/actions/organisation-application-review';
-import { desc, inArray } from 'drizzle-orm';
+import { desc, inArray, sql } from 'drizzle-orm';
 import { requireSuperPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
 import { organisationApplications, organisationApplicationEvents, organisationApplicationInvitationDeliveries } from '@/lib/db/schema';
@@ -18,7 +18,13 @@ export default async function OrganisationApplicationsPage() {
     ? await db.select().from(organisationApplicationEvents).where(inArray(organisationApplicationEvents.applicationId, applications.map((application) => application.id))).orderBy(desc(organisationApplicationEvents.createdAt))
     : [];
   const invitationDeliveries = applications.length
-    ? await db.select().from(organisationApplicationInvitationDeliveries).where(inArray(organisationApplicationInvitationDeliveries.applicationId, applications.map((application) => application.id)))
+    ? await db.select({
+        applicationId: organisationApplicationInvitationDeliveries.applicationId,
+        status: organisationApplicationInvitationDeliveries.status,
+        startedAt: organisationApplicationInvitationDeliveries.startedAt,
+        isStale: sql<boolean>`${organisationApplicationInvitationDeliveries.startedAt} < now() - interval '10 minutes'`,
+      }).from(organisationApplicationInvitationDeliveries)
+        .where(inArray(organisationApplicationInvitationDeliveries.applicationId, applications.map((application) => application.id)))
     : [];
   const eventsByApplication = new Map<string, typeof events>();
   for (const event of events) eventsByApplication.set(event.applicationId, [...(eventsByApplication.get(event.applicationId) ?? []), event]);
@@ -80,7 +86,7 @@ export default async function OrganisationApplicationsPage() {
                       invitationEmail={application.designatedAdminEmail}
                       invitationRetryOnly
                       deliveryStatus={invitationDelivery?.status ?? null}
-                      deliveryIsStale={invitationDelivery?.status === 'sending' && Date.now() - invitationDelivery.startedAt.getTime() >= 10 * 60 * 1000}
+                      deliveryIsStale={invitationDelivery?.status === 'sending' && invitationDelivery.isStale}
                     />
                   </div>
                 )}
