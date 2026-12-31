@@ -67,27 +67,31 @@ enabled('organisation setup invitation eligibility (integration)', () => {
   });
 
   it('permits a valid pre-payment setup and rejects every invalid eligibility dimension', async () => {
-    const claim = async () => rowsOf(await db.execute(sql`
-      INSERT INTO organisation_application_invitation_deliveries
-        (application_id,status,attempt_id,recipient_email,started_at,updated_at)
-      SELECT a.id,'sending',${crypto.randomUUID()}::uuid,u.email,now(),now()
-      FROM organisation_applications a
-      INNER JOIN admins u ON lower(u.email)=lower(a.designated_admin_email)
-      INNER JOIN admin_organisation_assignments aoa
-        ON aoa.admin_id=u.id AND aoa.organisation_id=a.provisioned_organisation_id
-      INNER JOIN organisations o ON o.id=a.provisioned_organisation_id
-      WHERE a.id=${applicationId}::uuid AND a.status='approved'
-        AND a.provisioned_organisation_id IS NOT NULL
-        AND u.role='system_admin' AND u.account_status='invitation_pending' AND u.is_active=true
-        AND aoa.status='active' AND o.status='active'
-        AND o.settings->'onboarding'->>'stage'='pre_payment'
-        AND o.settings->'onboarding'->>'fullAccessEnabled'='false'
-      ON CONFLICT (application_id) DO UPDATE SET
-        status='sending',attempt_id=EXCLUDED.attempt_id,recipient_email=EXCLUDED.recipient_email,
-        provider=NULL,provider_message_id=NULL,last_error=NULL,started_at=now(),sent_at=NULL,updated_at=now()
-      WHERE organisation_application_invitation_deliveries.status='failed'
-      RETURNING application_id
-    `));
+    const claim = async () => {
+      const attemptId = crypto.randomUUID();
+      const rows = rowsOf<{ application_id: string; attempt_id: string }>(await db.execute(sql`
+        INSERT INTO organisation_application_invitation_deliveries
+          (application_id,status,attempt_id,recipient_email,started_at,updated_at)
+        SELECT a.id,'sending',${attemptId}::uuid,u.email,now(),now()
+        FROM organisation_applications a
+        INNER JOIN admins u ON lower(u.email)=lower(a.designated_admin_email)
+        INNER JOIN admin_organisation_assignments aoa
+          ON aoa.admin_id=u.id AND aoa.organisation_id=a.provisioned_organisation_id
+        INNER JOIN organisations o ON o.id=a.provisioned_organisation_id
+        WHERE a.id=${applicationId}::uuid AND a.status='approved'
+          AND a.provisioned_organisation_id IS NOT NULL
+          AND u.role='system_admin' AND u.account_status='invitation_pending' AND u.is_active=true
+          AND aoa.status='active' AND o.status='active'
+          AND o.settings->'onboarding'->>'stage'='pre_payment'
+          AND o.settings->'onboarding'->>'fullAccessEnabled'='false'
+        ON CONFLICT (application_id) DO UPDATE SET
+          status='sending',attempt_id=EXCLUDED.attempt_id,recipient_email=EXCLUDED.recipient_email,
+          provider=NULL,provider_message_id=NULL,last_error=NULL,started_at=now(),sent_at=NULL,updated_at=now()
+        WHERE organisation_application_invitation_deliveries.status='failed'
+        RETURNING application_id,attempt_id
+      `));
+      return { attemptId, rows };
+    };
     const makeRetryable = () => db.execute(sql`
       UPDATE organisation_application_invitation_deliveries SET status='failed'
       WHERE application_id=${applicationId}::uuid
@@ -97,21 +101,49 @@ enabled('organisation setup invitation eligibility (integration)', () => {
       expect(await claim()).toHaveLength(0);
     };
 
-    expect(await claim()).toHaveLength(1);
+    const firstClaim = await claim();
+    expect(firstClaim.rows).toHaveLength(1);
+    expect(firstClaim.rows[0]!.attempt_id).toBe(firstClaim.attemptId);
 
     // Two workers racing to claim the same application must produce exactly
     // one winner. The unique application key and conditional upsert provide
     // the cross-worker serialization boundary.
     await makeRetryable();
     const concurrentClaims = await Promise.all([claim(), claim()]);
-    expect(concurrentClaims.reduce((total, rows) => total + rows.length, 0)).toBe(1);
+    expect(concurrentClaims.reduce((total, result) => total + result.rows.length, 0)).toBe(1);
+    const winningClaim = concurrentClaims.find((result) => result.rows.length === 1)!;
+    expect(winningClaim.rows[0]!.attempt_id).toBe(winningClaim.attemptId);
+
+    // Finalisation is fenced by the current attempt ID: a delayed worker from
+    // an earlier attempt cannot overwrite the state of a newer claim.
+    const staleFinalisation = rowsOf(await db.execute(sql`
+      UPDATE organisation_application_invitation_deliveries
+      SET status='sent',sent_at=now(),updated_at=now()
+      WHERE application_id=${applicationId}::uuid
+        AND attempt_id=${firstClaim.attemptId}::uuid AND status='sending'
+      RETURNING application_id
+    `));
+    expect(staleFinalisation).toHaveLength(0);
+    const acceptedFinalisation = rowsOf(await db.execute(sql`
+      UPDATE organisation_application_invitation_deliveries
+      SET status='sent',sent_at=now(),updated_at=now()
+      WHERE application_id=${applicationId}::uuid
+        AND attempt_id=${winningClaim.attemptId}::uuid AND status='sending'
+      RETURNING application_id
+    `));
+    expect(acceptedFinalisation).toHaveLength(1);
+    expect((await claim()).rows).toHaveLength(0);
+    await makeRetryable();
+    const retryClaim = await claim();
+    expect(retryClaim.rows).toHaveLength(1);
+    expect(retryClaim.attemptId).not.toBe(winningClaim.attemptId);
 
     // An ambiguous or still-running attempt must never be reclaimed by a
     // second worker. Only a confirmed-safe failed attempt is retryable.
     await db.execute(sql`UPDATE organisation_application_invitation_deliveries SET status='unknown' WHERE application_id=${applicationId}::uuid`);
-    expect(await claim()).toHaveLength(0);
+    expect((await claim()).rows).toHaveLength(0);
     await db.execute(sql`UPDATE organisation_application_invitation_deliveries SET status='sending' WHERE application_id=${applicationId}::uuid`);
-    expect(await claim()).toHaveLength(0);
+    expect((await claim()).rows).toHaveLength(0);
     await makeRetryable();
 
     await db.execute(sql`UPDATE organisation_applications SET status='pending_review' WHERE id=${applicationId}::uuid`);
