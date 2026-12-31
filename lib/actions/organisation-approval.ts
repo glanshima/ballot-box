@@ -224,6 +224,13 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
       if (onboarding?.stage !== 'pre_payment' || onboarding.fullAccessEnabled !== false) {
         return { ok: false, completedStages: [...completed], error: 'The organisation is not confirmed as restricted pending payment approval. Restore the pre-payment restriction before sending an invitation.' };
       }
+      const [deliveryState] = rowsOf<{ status: string }>(await db.execute(sql`
+        SELECT status FROM organisation_application_invitation_deliveries WHERE application_id = ${applicationId}::uuid
+      `));
+      if (deliveryState?.status === 'sent') {
+        completed.add(8);
+        return { ok: true, completedStages: [...completed].sort((a,b)=>a-b), message: 'The setup invitation was already sent.' };
+      }
       const [sent] = await db.select({ id: organisationApplicationEvents.id }).from(organisationApplicationEvents)
         .where(sql`${organisationApplicationEvents.applicationId}=${applicationId}::uuid AND ${organisationApplicationEvents.eventType}='approval_invitation_sent'`).limit(1);
       if (sent) {
@@ -231,42 +238,33 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
         return { ok: true, completedStages: [...completed].sort((a,b)=>a-b), message: 'The setup invitation was already sent.' };
       }
 
-      // Claim the invitation attempt atomically, then perform token issuance and
-      // provider I/O outside any database transaction. A claimed/unknown attempt
-      // is never resent automatically because the provider may already have accepted it.
+      // The primary-key upsert is the concurrency guard. Only a first attempt or
+      // a previously confirmed-safe failure can claim the application. Sending
+      // and unknown states are deliberately not reclaimable.
       const attemptId = crypto.randomUUID();
-      const claim = rowsOf<{ id: string }>(await db.execute(sql`
-        WITH invitation_lock AS MATERIALIZED (
-          SELECT pg_advisory_xact_lock(hashtext(${applicationId + ':approval-invitation'})) AS locked
-        ), latest AS MATERIALIZED (
-          SELECT event_type FROM organisation_application_events, invitation_lock
-          WHERE application_id = ${applicationId}::uuid
-            AND event_type IN ('approval_invitation_claimed','approval_invitation_failed','approval_invitation_unknown','approval_invitation_sent')
-          ORDER BY created_at DESC, id DESC LIMIT 1
-        ), claimed AS (
-          INSERT INTO organisation_application_events (application_id,event_type,actor_type,details)
-          SELECT ${applicationId}::uuid,'approval_invitation_claimed','system',
-            ${JSON.stringify({ attemptId, recipient: latest.adminEmail })}::jsonb
-          FROM invitation_lock
-          WHERE NOT EXISTS (SELECT 1 FROM latest WHERE event_type IN ('approval_invitation_claimed','approval_invitation_unknown','approval_invitation_sent'))
-            AND (NOT EXISTS (SELECT 1 FROM latest) OR (SELECT event_type FROM latest LIMIT 1)='approval_invitation_failed')
-          RETURNING id
-        )
-        SELECT id FROM claimed
+      const claim = rowsOf<{ application_id: string }>(await db.execute(sql`
+        INSERT INTO organisation_application_invitation_deliveries
+          (application_id,status,attempt_id,recipient_email,started_at,updated_at)
+        VALUES (${applicationId}::uuid,'sending',${attemptId}::uuid,${latest.adminEmail},now(),now())
+        ON CONFLICT (application_id) DO UPDATE SET
+          status='sending', attempt_id=EXCLUDED.attempt_id, recipient_email=EXCLUDED.recipient_email,
+          provider=NULL, provider_message_id=NULL, last_error=NULL, started_at=now(), sent_at=NULL, updated_at=now()
+        WHERE organisation_application_invitation_deliveries.status='failed'
+        RETURNING application_id
       `));
       if (!claim.length) {
-        const [lastAttempt] = rowsOf<{ event_type: string }>(await db.execute(sql`
-          SELECT event_type FROM organisation_application_events
-          WHERE application_id = ${applicationId}::uuid
-            AND event_type IN ('approval_invitation_claimed','approval_invitation_failed','approval_invitation_unknown','approval_invitation_sent')
-          ORDER BY created_at DESC, id DESC LIMIT 1
+        const [current] = rowsOf<{ status: string }>(await db.execute(sql`
+          SELECT status FROM organisation_application_invitation_deliveries WHERE application_id = ${applicationId}::uuid
         `));
-        const message = lastAttempt?.event_type === 'approval_invitation_unknown'
+        const message = current?.status === 'unknown'
           ? 'The previous invitation delivery outcome is unknown. Check the email provider logs before attempting another send.'
-          : 'An invitation attempt is already in progress or has not been reconciled. Do not retry until its delivery status is checked.';
+          : 'An invitation attempt is already in progress or has already been sent. Check its delivery status before retrying.';
         return { ok: false, completedStages: [...completed], error: message };
       }
-
+      await db.insert(organisationApplicationEvents).values({
+        applicationId, eventType: 'approval_invitation_claimed', actorType: 'system',
+        details: { attemptId, recipient: latest.adminEmail },
+      });
       let providerAccepted = false;
       try {
         const raw = await issuePasswordToken(latest.adminId, 'invite');
@@ -284,6 +282,14 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
           },
         });
         providerAccepted = true;
+        const markedSent = rowsOf<{ application_id: string }>(await db.execute(sql`
+          UPDATE organisation_application_invitation_deliveries
+          SET status='sent', provider=${delivery.provider ?? null}, provider_message_id=${delivery.providerId ?? null},
+              sent_at=now(), updated_at=now(), last_error=NULL
+          WHERE application_id=${applicationId}::uuid AND attempt_id=${attemptId}::uuid AND status='sending'
+          RETURNING application_id
+        `));
+        if (!markedSent.length) throw new Error('Invitation was accepted but its delivery state could not be finalised.');
         await db.insert(organisationApplicationEvents).values({
           applicationId, eventType: 'approval_invitation_sent', actorType: 'system',
           details: { recipient: latest.adminEmail, expiresInMinutes: 30, attemptId, provider: delivery.provider, providerMessageId: delivery.providerId },
@@ -294,6 +300,12 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
       } catch (error) {
         console.error('[organisation-application] setup invitation failed', error);
         const safeToRetry = !providerAccepted && (!(error instanceof EmailDeliveryError) || error.safeToRetry);
+        await db.execute(sql`
+          UPDATE organisation_application_invitation_deliveries
+          SET status=${safeToRetry ? 'failed' : 'unknown'}, last_error=${error instanceof EmailDeliveryError ? error.reason : 'pre_send_or_unexpected_error'},
+              updated_at=now()
+          WHERE application_id=${applicationId}::uuid AND attempt_id=${attemptId}::uuid AND status='sending'
+        `);
         await db.insert(organisationApplicationEvents).values({
           applicationId, eventType: safeToRetry ? 'approval_invitation_failed' : 'approval_invitation_unknown', actorType: 'system',
           details: { recipient: latest.adminEmail, attemptId, reason: error instanceof EmailDeliveryError ? error.reason : 'pre_send_or_unexpected_error' },
