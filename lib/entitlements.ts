@@ -37,8 +37,8 @@ export async function assignReservedEntitlement(input: {
 }) {
   const result = await getDb().execute(sql`
     INSERT INTO election_entitlement_assignments
-      (entitlement_id, organisation_id, election_id, status)
-    SELECT e.id, e.organisation_id, ${input.electionId}::uuid, 'reserved'
+      (entitlement_id, organisation_id, election_id, election_id_snapshot, election_title_snapshot, status)
+    SELECT e.id, e.organisation_id, election.id, election.id, election.title, 'reserved'
     FROM election_entitlements e
     JOIN elections election ON election.id = ${input.electionId}::uuid
     WHERE e.id = ${input.entitlementId}::uuid
