@@ -1,0 +1,121 @@
+/**
+ * Exercises the exact Stage 8 eligibility predicate against disposable Neon.
+ * No email provider is called. All fixtures are created and removed in TEST_DATABASE_URL.
+ */
+import { sql } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { getDb, rowsOf } from '@/lib/db/client';
+
+const enabled = process.env.TEST_DATABASE_URL ? describe : describe.skip;
+let db: ReturnType<typeof getDb>;
+let applicationId = '';
+let adminId = '';
+let organisationId = '';
+
+enabled('organisation setup invitation eligibility (integration)', () => {
+  beforeAll(async () => {
+    process.env.DATABASE_URL = process.env.TEST_DATABASE_URL!;
+    db = getDb();
+    const email = `stage8-${crypto.randomUUID()}@example.test`;
+    const admin = rowsOf<{ id: string }>(await db.execute(sql`
+      INSERT INTO admins (email,name,password_hash,role,account_status,is_active)
+      VALUES (${email},'Stage 8 Test Admin','test-only-hash','system_admin','invitation_pending',true)
+      RETURNING id
+    `));
+    adminId = admin[0]!.id;
+    const org = rowsOf<{ id: string }>(await db.execute(sql`
+      INSERT INTO organisations (name,slug,status,settings)
+      VALUES ('Stage 8 integration fixture',${`stage8-${crypto.randomUUID()}`},'active',
+        '{"onboarding":{"stage":"pre_payment","fullAccessEnabled":false}}'::jsonb)
+      RETURNING id
+    `));
+    organisationId = org[0]!.id;
+    await db.execute(sql`
+      INSERT INTO admin_organisation_assignments (admin_id,organisation_id,status)
+      VALUES (${adminId}::uuid,${organisationId}::uuid,'active')
+    `);
+    const app = rowsOf<{ id: string }>(await db.execute(sql`
+      INSERT INTO organisation_applications (
+        reference,organisation_name,organisation_type,country,state,address,official_email,official_phone,
+        applicant_name,applicant_title,applicant_email,applicant_phone,designated_admin_name,
+        designated_admin_email,intended_use,authority_confirmed,status,provisioned_organisation_id
+      ) VALUES (
+        ${`TEST-STAGE8-${crypto.randomUUID()}`},'Stage 8 integration fixture','test','Nigeria','Kano',
+        'Test address',${email},'+2348000000000','Applicant','Secretary',${`applicant-${crypto.randomUUID()}@example.test`},
+        '+2348000000001','Stage 8 Test Admin',${email},'Integration only',true,'approved',${organisationId}::uuid
+      ) RETURNING id
+    `));
+    applicationId = app[0]!.id;
+  });
+
+  afterAll(async () => {
+    if (!db) return;
+    if (applicationId) {
+      await db.execute(sql`DELETE FROM organisation_application_invitation_deliveries WHERE application_id=${applicationId}::uuid`);
+      await db.execute(sql`DELETE FROM organisation_applications WHERE id=${applicationId}::uuid`);
+    }
+    if (adminId && organisationId) {
+      await db.execute(sql`DELETE FROM admin_organisation_assignments WHERE admin_id=${adminId}::uuid AND organisation_id=${organisationId}::uuid`);
+    }
+    if (organisationId) await db.execute(sql`DELETE FROM organisations WHERE id=${organisationId}::uuid`);
+    if (adminId) await db.execute(sql`DELETE FROM admins WHERE id=${adminId}::uuid`);
+  });
+
+  it('permits a valid pre-payment setup and rejects every invalid eligibility dimension', async () => {
+    const claim = async () => rowsOf(await db.execute(sql`
+      INSERT INTO organisation_application_invitation_deliveries
+        (application_id,status,attempt_id,recipient_email,started_at,updated_at)
+      SELECT a.id,'sending',${crypto.randomUUID()}::uuid,u.email,now(),now()
+      FROM organisation_applications a
+      INNER JOIN admins u ON lower(u.email)=lower(a.designated_admin_email)
+      INNER JOIN admin_organisation_assignments aoa
+        ON aoa.admin_id=u.id AND aoa.organisation_id=a.provisioned_organisation_id
+      INNER JOIN organisations o ON o.id=a.provisioned_organisation_id
+      WHERE a.id=${applicationId}::uuid AND a.status='approved'
+        AND a.provisioned_organisation_id IS NOT NULL
+        AND u.role='system_admin' AND u.account_status='invitation_pending' AND u.is_active=true
+        AND aoa.status='active' AND o.status='active'
+        AND o.settings->'onboarding'->>'stage'='pre_payment'
+        AND o.settings->'onboarding'->>'fullAccessEnabled'='false'
+      ON CONFLICT (application_id) DO UPDATE SET
+        status='sending',attempt_id=EXCLUDED.attempt_id,recipient_email=EXCLUDED.recipient_email,
+        provider=NULL,provider_message_id=NULL,last_error=NULL,started_at=now(),sent_at=NULL,updated_at=now()
+      WHERE organisation_application_invitation_deliveries.status='failed'
+      RETURNING application_id
+    `));
+    const makeRetryable = () => db.execute(sql`
+      UPDATE organisation_application_invitation_deliveries SET status='failed'
+      WHERE application_id=${applicationId}::uuid
+    `);
+    const expectBlocked = async () => {
+      await makeRetryable();
+      expect(await claim()).toHaveLength(0);
+    };
+
+    expect(await claim()).toHaveLength(1);
+
+    await makeRetryable();
+    await db.execute(sql`UPDATE organisation_applications SET status='pending_review' WHERE id=${applicationId}::uuid`);
+    await expectBlocked();
+    await db.execute(sql`UPDATE organisation_applications SET status='approved' WHERE id=${applicationId}::uuid`);
+
+    await db.execute(sql`UPDATE admins SET account_status='active' WHERE id=${adminId}::uuid`);
+    await expectBlocked();
+    await db.execute(sql`UPDATE admins SET account_status='invitation_pending' WHERE id=${adminId}::uuid`);
+
+    await db.execute(sql`UPDATE admins SET is_active=false WHERE id=${adminId}::uuid`);
+    await expectBlocked();
+    await db.execute(sql`UPDATE admins SET is_active=true WHERE id=${adminId}::uuid`);
+
+    await db.execute(sql`UPDATE admin_organisation_assignments SET status='suspended' WHERE admin_id=${adminId}::uuid AND organisation_id=${organisationId}::uuid`);
+    await expectBlocked();
+    await db.execute(sql`UPDATE admin_organisation_assignments SET status='active' WHERE admin_id=${adminId}::uuid AND organisation_id=${organisationId}::uuid`);
+
+    await db.execute(sql`UPDATE organisations SET status='suspended' WHERE id=${organisationId}::uuid`);
+    await expectBlocked();
+    await db.execute(sql`UPDATE organisations SET status='active' WHERE id=${organisationId}::uuid`);
+
+    await db.execute(sql`UPDATE organisations SET settings='{"onboarding":{"stage":"paid","fullAccessEnabled":true}}'::jsonb WHERE id=${organisationId}::uuid`);
+    await expectBlocked();
+  });
+});
