@@ -1,0 +1,64 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { sendMessage } from '@/lib/messaging';
+
+const env = {
+  NODE_ENV: 'test',
+  EMAIL_PROVIDER: 'resend',
+  RESEND_API_KEY: 're_test',
+  BREVO_API_KEY: 'brevo_test',
+  EMAIL_FROM: 'Ballot Box <no-reply@example.test>',
+};
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('dual email provider routing', () => {
+  it('uses Resend for transactional email by default and sends its stable idempotency key', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: 'resend-1' }), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const result = await sendMessage('email', { to: 'person@example.test', text: 'Hello', idempotencyKey: 'logical-message-1' }, env);
+    expect(result).toMatchObject({ ok: true, provider: 'resend', providerId: 'resend-1' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('https://api.resend.com/emails');
+    expect((fetchMock.mock.calls[0]?.[1] as RequestInit).headers).toMatchObject({ 'Idempotency-Key': 'logical-message-1' });
+  });
+
+  it('routes designated bulk email through Brevo with a deterministic UUID idempotency key', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ messageId: 'brevo-1' }), { status: 201 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const msg = { to: 'person@example.test', text: 'Reminder', purpose: 'bulk' as const, idempotencyKey: 'election:voter:reminder:1' };
+    const result = await sendMessage('email', msg, { ...env, EMAIL_BULK_PROVIDER: 'brevo' });
+    expect(result).toMatchObject({ ok: true, provider: 'brevo', providerId: 'brevo-1' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('https://api.brevo.com/v3/smtp/email');
+    const body = JSON.parse(String((fetchMock.mock.calls[0]?.[1] as RequestInit).body));
+    expect(body.headers.IdempotencyKey).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-a[0-9a-f]{3}-[0-9a-f]{12}$/);
+  });
+
+  it('fails over from Resend to Brevo only after an explicit HTTP rejection', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response('rate limited', { status: 429 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ messageId: 'brevo-fallback' }), { status: 201 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const result = await sendMessage('email', { to: 'person@example.test', text: 'Setup link', idempotencyKey: 'setup:123' }, { ...env, EMAIL_FALLBACK_PROVIDER: 'brevo' });
+    expect(result).toMatchObject({ ok: true, provider: 'brevo', providerId: 'brevo-fallback' });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('https://api.resend.com/emails');
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('https://api.brevo.com/v3/smtp/email');
+  });
+
+  it('does not fail over after a network timeout because delivery is ambiguous', async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new Error('timeout'));
+    vi.stubGlobal('fetch', fetchMock);
+    const result = await sendMessage('email', { to: 'person@example.test', text: 'Setup link', idempotencyKey: 'setup:456' }, { ...env, EMAIL_FALLBACK_PROVIDER: 'brevo' });
+    expect(result).toMatchObject({ ok: false, retryable: true, safeToFallback: false, reason: 'network' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not fail over after a 5xx or 409 response', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response('server error', { status: 503 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const result = await sendMessage('email', { to: 'person@example.test', text: 'Setup link', idempotencyKey: 'setup:789' }, { ...env, EMAIL_FALLBACK_PROVIDER: 'brevo' });
+    expect(result).toMatchObject({ ok: false, retryable: true, safeToFallback: false });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});

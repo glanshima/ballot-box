@@ -4,9 +4,18 @@ import { ALL_CHANNELS, type Channel } from './types';
 export function availableChannels(env: Record<string, string | undefined> = process.env): Channel[] {
   const out: Channel[] = [];
   const ep = env.EMAIL_PROVIDER;
-  if ((ep === 'resend' && env.RESEND_API_KEY && env.EMAIL_FROM) || (ep === 'brevo' && env.BREVO_API_KEY && env.EMAIL_FROM)) out.push('email');
-  // Back-compat: existing deployments set only RESEND_API_KEY + EMAIL_FROM.
-  else if (!ep && env.RESEND_API_KEY && env.EMAIL_FROM) out.push('email');
+  const primaryReady = ep === 'brevo'
+    ? !!(env.BREVO_API_KEY && env.EMAIL_FROM)
+    : ep === 'console'
+      ? env.NODE_ENV !== 'production'
+      : !!(env.RESEND_API_KEY && env.EMAIL_FROM);
+  const bulkReady = env.EMAIL_BULK_PROVIDER === 'brevo'
+    ? !!(env.BREVO_API_KEY && env.EMAIL_FROM)
+    : env.EMAIL_BULK_PROVIDER === 'resend'
+      ? !!(env.RESEND_API_KEY && env.EMAIL_FROM)
+      : false;
+  // Back-compat: an unset EMAIL_PROVIDER means Resend.
+  if (primaryReady || bulkReady) out.push('email');
   if (env.SMS_PROVIDER && env.SMS_API_KEY) out.push('sms');
   if (env.WHATSAPP_PROVIDER && env.WHATSAPP_API_KEY) out.push('whatsapp');
   return out;

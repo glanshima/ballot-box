@@ -258,6 +258,8 @@ async function deliverOne(row: OutboxRow, summary: DrainSummary): Promise<'ok' |
     templateKey: row.templateKey,
     vars: r.whatsappVars,
     tags: { type: row.type },
+    purpose: 'bulk',
+    idempotencyKey: row.idempotencyKey,
   });
 
   if (res.ok) {
