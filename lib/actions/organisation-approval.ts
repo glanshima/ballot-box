@@ -95,7 +95,7 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
           sql`lower(trim(${organisations.name})) = lower(trim(${application.organisationName}))`,
           sql`lower(trim(coalesce(${organisations.contactEmail}, ''))) = lower(trim(${application.officialEmail}))`,
           sql`regexp_replace(coalesce(${organisations.contactPhone}, ''), '[^0-9]', '', 'g') = ${phoneDigits}`,
-          ...(websiteDomain ? [sql`regexp_replace(split_part(regexp_replace(lower(coalesce(${organisations.brandingWebsite}, '')), '^https?://', ''), '/', 1), '^www\\\\.', '') = ${websiteDomain}`] : []),
+          ...(websiteDomain ? [sql`regexp_replace(split_part(regexp_replace(lower(coalesce(${organisations.brandingWebsite}, '')), '^https?://', ''), '/', 1), '^www\\.', '') = ${websiteDomain}`] : []),
         )).limit(3);
         const adminsWithEmail = await db.select({ name: admins.name, email: admins.email }).from(admins)
           .where(sql`lower(${admins.email}) = lower(${application.designatedAdminEmail})`).limit(3);
@@ -130,7 +130,7 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
               pg_advisory_xact_lock(hashtext('org-name:' || lower(trim(a.organisation_name)))),
               pg_advisory_xact_lock(hashtext('org-email:' || lower(trim(a.official_email)))),
               pg_advisory_xact_lock(hashtext('org-phone:' || regexp_replace(coalesce(a.official_phone, ''), '[^0-9]', '', 'g'))),
-              pg_advisory_xact_lock(hashtext('org-website:' || regexp_replace(split_part(regexp_replace(lower(coalesce(a.website, '')), '^https?://', ''), '/', 1), '^www\\\\.', ''))),
+              pg_advisory_xact_lock(hashtext('org-website:' || regexp_replace(split_part(regexp_replace(lower(coalesce(a.website, '')), '^https?://', ''), '/', 1), '^www\\.', ''))),
               pg_advisory_xact_lock(hashtext('admin-email:' || lower(trim(a.designated_admin_email))))
             FROM organisation_applications a
             WHERE a.id = ${applicationId}::uuid
@@ -143,7 +143,7 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
               pg_advisory_xact_lock(hashtext('org-name:' || lower(trim(a.organisation_name)))),
               pg_advisory_xact_lock(hashtext('org-email:' || lower(trim(a.official_email)))),
               pg_advisory_xact_lock(hashtext('org-phone:' || regexp_replace(coalesce(a.official_phone, ''), '[^0-9]', '', 'g'))),
-              pg_advisory_xact_lock(hashtext('org-website:' || regexp_replace(split_part(regexp_replace(lower(coalesce(a.website, '')), '^https?://', ''), '/', 1), '^www\\\\.', ''))),
+              pg_advisory_xact_lock(hashtext('org-website:' || regexp_replace(split_part(regexp_replace(lower(coalesce(a.website, '')), '^https?://', ''), '/', 1), '^www\\.', ''))),
               pg_advisory_xact_lock(hashtext('admin-email:' || lower(trim(a.designated_admin_email))))
             FROM target a
           ), new_org AS (
@@ -165,9 +165,9 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
                   OR regexp_replace(coalesce(o.contact_phone, ''), '[^0-9]', '', 'g') =
                      regexp_replace(coalesce(a.official_phone, ''), '[^0-9]', '', 'g')
                   OR (
-                    nullif(regexp_replace(split_part(regexp_replace(lower(coalesce(a.website, '')), '^https?://', ''), '/', 1), '^www\\\\.', ''), '') IS NOT NULL
-                    AND regexp_replace(split_part(regexp_replace(lower(coalesce(o.branding_website, '')), '^https?://', ''), '/', 1), '^www\\\\.', '') =
-                        regexp_replace(split_part(regexp_replace(lower(coalesce(a.website, '')), '^https?://', ''), '/', 1), '^www\\\\.', '')
+                    nullif(regexp_replace(split_part(regexp_replace(lower(coalesce(a.website, '')), '^https?://', ''), '/', 1), '^www\\.', ''), '') IS NOT NULL
+                    AND regexp_replace(split_part(regexp_replace(lower(coalesce(o.branding_website, '')), '^https?://', ''), '/', 1), '^www\\.', '') =
+                        regexp_replace(split_part(regexp_replace(lower(coalesce(a.website, '')), '^https?://', ''), '/', 1), '^www\\.', '')
                   )
               )
               AND NOT EXISTS (SELECT 1 FROM admins u WHERE lower(u.email)=lower(a.designated_admin_email))
