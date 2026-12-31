@@ -157,7 +157,7 @@ export async function confirmUnknownDeliveryNotSent(electionId: string, outboxId
 /** Retry exactly one message that a Super Admin previously reconciled as not sent. */
 export async function retryReconciledDelivery(electionId: string, outboxId: string, _p: ActionState, _fd: FormData) {
   return run(async () => {
-    const { user } = await requireElectionAction(electionId);
+    const { user } = await requireElectionAction(electionId, 'election.notifications.manage');
     if (!isUuid(electionId) || !isUuid(outboxId)) throw new AppError('Invalid message reference.');
     const changed = rowsOf<{ id: string }>(await getDb().execute(sql`
       WITH changed AS (
