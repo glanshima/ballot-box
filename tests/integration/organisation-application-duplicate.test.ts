@@ -2,7 +2,7 @@
  * PostgreSQL regression coverage for organisation application duplicate matching
  * and concurrent approval provisioning. Uses only TEST_DATABASE_URL.
  */
-import { afterAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { getDb, rowsOf } from '@/lib/db/client';
 
