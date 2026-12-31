@@ -5,6 +5,7 @@
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { getDb, rowsOf } from '@/lib/db/client';
+import { issuePasswordToken } from '@/lib/password-tokens';
 
 const enabled = process.env.TEST_DATABASE_URL ? describe : describe.skip;
 let db: ReturnType<typeof getDb>;
@@ -228,5 +229,25 @@ enabled('organisation setup invitation eligibility (integration)', () => {
         AND event_type='approval_invitation_reconciled_not_sent'
     `));
     expect(events[0]!.count).toBe(2);
+  });
+
+  it('blocks unrelated password-token issuance while a setup invitation is unresolved', async () => {
+    const attemptId = crypto.randomUUID();
+    await db.execute(sql`
+      UPDATE organisation_application_invitation_deliveries
+      SET status='sending',attempt_id=${attemptId}::uuid,started_at=now(),updated_at=now()
+      WHERE application_id=${applicationId}::uuid
+    `);
+
+    await expect(issuePasswordToken(adminId, 'invite')).rejects.toThrow(/invitation.*sending|unresolved/i);
+    const stageEightToken = await issuePasswordToken(adminId, 'invite', attemptId);
+    expect(stageEightToken).toMatch(/^[A-Za-z0-9_-]+$/);
+
+    await db.execute(sql`
+      UPDATE organisation_application_invitation_deliveries
+      SET status='unknown',updated_at=now()
+      WHERE application_id=${applicationId}::uuid
+    `);
+    await expect(issuePasswordToken(adminId, 'invite', attemptId)).rejects.toThrow(/invitation.*sending|unresolved/i);
   });
 });
