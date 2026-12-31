@@ -204,6 +204,7 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
       await record(7, { organisationId: latest.organisationId, decision: 'approved' });
     } else if (stage === 8) {
       const [latest] = await db.select({
+        applicationStatus: organisationApplications.status,
         organisationId: organisationApplications.provisionedOrganisationId,
         adminId: admins.id, adminName: admins.name, adminEmail: admins.email,
         adminRole: admins.role, adminAccountStatus: admins.accountStatus,
@@ -218,9 +219,13 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
         .innerJoin(adminOrganisationAssignments, eq(adminOrganisationAssignments.organisationId, organisationApplications.provisionedOrganisationId!))
         .innerJoin(admins, eq(admins.id, adminOrganisationAssignments.adminId))
         .innerJoin(organisations, eq(organisations.id, organisationApplications.provisionedOrganisationId!))
-        .where(sql`${organisationApplications.id}=${applicationId}::uuid AND lower(${admins.email})=lower(${organisationApplications.designatedAdminEmail})`).limit(1);
+        .where(sql`${organisationApplications.id}=${applicationId}::uuid
+          AND ${organisationApplications.status}='approved'
+          AND ${organisationApplications.provisionedOrganisationId} IS NOT NULL
+          AND ${adminOrganisationAssignments.organisationId}=${organisationApplications.provisionedOrganisationId}
+          AND lower(${admins.email})=lower(${organisationApplications.designatedAdminEmail})`).limit(1);
       const onboarding = (latest?.orgSettings as Record<string, unknown> | undefined)?.onboarding as Record<string, unknown> | undefined;
-      if (!latest?.organisationId || !latest.adminId || latest.adminRole !== 'system_admin' || latest.adminAccountStatus !== 'invitation_pending' || latest.assignmentStatus !== 'active') {
+      if (latest?.applicationStatus !== 'approved' || !latest.organisationId || !latest.adminId || latest.adminRole !== 'system_admin' || latest.adminAccountStatus !== 'invitation_pending' || latest.assignmentStatus !== 'active') {
         return { ok: false, completedStages: [...completed], error: 'The designated System Admin must be invitation-pending with an active organisation assignment. Reconcile the account before sending an invitation.' };
       }
       if (onboarding?.stage !== 'pre_payment' || onboarding.fullAccessEnabled !== false) {
