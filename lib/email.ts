@@ -1,19 +1,31 @@
 import { renderElectionEmailShell, renderEmailButton, type ElectionEmailBranding } from './email-branding';
 import { sendMessage } from './messaging';
-import type { SendInput } from './messaging/types';
+import type { SendInput, SendResult } from './messaging/types';
 
 const esc = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-async function deliverEmail(message: SendInput, unconfiguredMessage = 'Email is not configured.') {
+export class EmailDeliveryError extends Error {
+  constructor(
+    message: string,
+    readonly reason: string,
+    readonly safeToRetry: boolean,
+  ) {
+    super(message);
+    this.name = 'EmailDeliveryError';
+  }
+}
+
+async function deliverEmail(message: SendInput, unconfiguredMessage = 'Email is not configured.'): Promise<Extract<SendResult, { ok: true }>> {
   const result = await sendMessage('email', message);
-  if (result.ok) return;
-  if (result.reason === 'channel_not_configured') throw new Error(unconfiguredMessage);
-  throw new Error('Email provider rejected the message');
+  if (result.ok) return result;
+  const safeToRetry = result.reason === 'channel_not_configured' || result.safeToFallback === true;
+  const messageText = result.reason === 'channel_not_configured' ? unconfiguredMessage : 'Email provider rejected the message';
+  throw new EmailDeliveryError(messageText, result.reason, safeToRetry);
 }
 
 /** Sends a one-time administrator setup link directly to the newly created account. */
-export async function sendAdminSetupEmail(args: { to: string; name: string; roleLabel: string; link: string; branding?: ElectionEmailBranding }) {
+export async function sendAdminSetupEmail(args: { to: string; name: string; roleLabel: string; link: string; branding?: ElectionEmailBranding; idempotencyKey?: string }) {
   const greeting = `Hello ${esc(args.name)},`;
   const subject = 'Set up your Ballot Box administrator account';
   // Platform-created administrator accounts use Ballot Box identity. Only
@@ -38,7 +50,7 @@ export async function sendAdminSetupEmail(args: { to: string; name: string; role
   const brandedName = emailBranding?.brandingMode && emailBranding.brandingMode !== 'none' && emailBranding.brandingOrgName?.trim()
     ? `${emailBranding.brandingOrgName.trim().slice(0, 70)} via Ballot Box`
     : undefined;
-  await deliverEmail({ to: args.to, fromName: brandedName, subject, text, html, templateKey: 'admin_invitation' });
+  return deliverEmail({ to: args.to, fromName: brandedName, subject, text, html, templateKey: 'admin_invitation', idempotencyKey: args.idempotencyKey });
 }
 
 /** Throws on failure; callers record per-voter status ('sent' / 'failed'). */
