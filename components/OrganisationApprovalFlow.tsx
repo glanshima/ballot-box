@@ -28,6 +28,7 @@ export function OrganisationApprovalFlow({ applicationId, reference, organisatio
   const [completed, setCompleted] = useState<number[]>([]);
   const [current, setCurrent] = useState(0);
   const [error, setError] = useState('');
+  const [duplicateBlocked, setDuplicateBlocked] = useState(false);
   const [message, setMessage] = useState('');
   const [finished, setFinished] = useState(false);
   const [currentDeliveryStatus, setCurrentDeliveryStatus] = useState(deliveryStatus);
@@ -48,6 +49,7 @@ export function OrganisationApprovalFlow({ applicationId, reference, organisatio
         const result = await runOrganisationApprovalStage(applicationId, stage);
         setCompleted(result.completedStages);
         if (!result.ok) {
+          if (stage === 3 && /duplicate|matching organisation|administrator account/i.test(result.error)) setDuplicateBlocked(true);
           if (stage === 8) {
             if (result.error.includes('outcome is unknown') || result.error.includes('outcome could not be confirmed')) setCurrentDeliveryStatus('unknown');
             else if (result.error.includes('already in progress')) setCurrentDeliveryStatus('sending');
@@ -173,11 +175,15 @@ export function OrganisationApprovalFlow({ applicationId, reference, organisatio
                   })}
                 </ol>
 
-                {error && <div role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</div>}
+                {error && <div role="alert" className={`mt-4 rounded-lg border p-3 text-sm ${duplicateBlocked ? 'border-amber-300 bg-amber-50 text-amber-950' : 'border-red-200 bg-red-50 text-red-800'}`}>
+                  <p className="font-semibold">{duplicateBlocked ? 'Approval paused: duplicate review required' : 'Approval could not continue'}</p>
+                  <p className="mt-1">{error}</p>
+                  {duplicateBlocked && <p className="mt-2 text-sm">Do not resume approval yet. Compare the matching record(s) above with this application and resolve the duplicate through the appropriate organisation or administrator record before running the approval again.</p>}
+                </div>}
                 {reconciliationPanel}
                 {message && !error && <p className="mt-3 text-sm text-slate-600">{message}</p>}
                 {finished && <div className="mt-4 rounded-lg bg-teal-50 p-3 text-sm text-teal-900">{invitationRetryOnly ? 'The designated System Admin has been sent a fresh setup invitation.' : 'The organisation is approved. Its workspace remains restricted pending payment approval.'}</div>}
-                {!running && !finished && !needsReconciliation && !waitingForAttempt && currentDeliveryStatus !== 'sent' && (
+                {!running && !finished && !duplicateBlocked && !needsReconciliation && !waitingForAttempt && currentDeliveryStatus !== 'sent' && (
                   <button type="button" className="btn btn-primary mt-4 w-full" onClick={start}>{completed.length ? (invitationRetryOnly ? invitationActionLabel : 'Resume approval') : invitationRetryOnly ? invitationActionLabel : 'Retry approval'}</button>
                 )}
                 {finished && <button type="button" className="btn btn-primary mt-4 w-full" onClick={() => window.location.reload()}>Return to applications</button>}
