@@ -84,7 +84,7 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
       if (!application.provisionedOrganisationId) {
         const phoneDigits = application.officialPhone.replace(/\\D/g, '');
         const websiteDomain = application.website
-          ? new URL(application.website).hostname.replace(/^www\\./, '').toLowerCase()
+          ? new URL(application.website).hostname.replace(/^www\./, '').toLowerCase()
           : null;
         const matches = await db.select({
           name: organisations.name,
@@ -122,7 +122,7 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
         const passwordHash = await bcrypt.hash(generateToken(), 12);
         const now = new Date();
         const websiteDomain = application.website
-          ? new URL(application.website).hostname.replace(/^www\\./, '').toLowerCase()
+          ? new URL(application.website).hostname.replace(/^www\./, '').toLowerCase()
           : null;
         const [, result] = await db.batch([
           db.execute(sql`
