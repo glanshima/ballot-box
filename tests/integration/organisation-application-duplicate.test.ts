@@ -62,7 +62,25 @@ enabled('organisation application duplicate checks (integration)', () => {
       expect(winners).toHaveLength(1);
     } finally {
       if (createdIds.length) {
-        await db.execute(sql`DELETE FROM organisations WHERE id = ${createdIds[0]}::uuid`);
+        const organisationId = createdIds[0]!;
+        // Provisioning may issue an entitlement as part of creating the
+        // organisation. Remove dependent rows in FK-safe order; never weaken
+        // production constraints just to make this test fixture disposable.
+        await db.execute(sql`
+          DELETE FROM election_entitlement_assignments
+          WHERE organisation_id = ${organisationId}::uuid
+        `);
+        await db.execute(sql`
+          DELETE FROM election_entitlements
+          WHERE organisation_id = ${organisationId}::uuid
+        `);
+        await db.execute(sql`
+          DELETE FROM election_orders
+          WHERE organisation_id = ${organisationId}::uuid
+        `);
+        await db.execute(sql`
+          DELETE FROM organisations WHERE id = ${organisationId}::uuid
+        `);
       }
     }
   });
