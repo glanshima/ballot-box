@@ -532,9 +532,9 @@ Add unit, integration, and database constraint tests. At minimum:
 - A verified payment issues exactly the purchased quantity.
 - Duplicate webhook/provider callbacks do not issue duplicate entitlements.
 - One entitlement cannot be reserved by two elections.
-- Concurrent create requests cannot reserve two real elections for one organisation.
-- An organisation with an active `draft`, `open`, or `closed` real election cannot create another real election.
-- A published real election releases the active slot and consumes its entitlement.
+- Concurrent create requests may reserve multiple independent real elections for one organisation when enough distinct paid entitlements are available; no entitlement may be reserved twice.
+- An organisation can create another independent real election while other real elections are `draft`, `open`, or `closed`, provided another distinct paid entitlement is available.
+- Publishing consumes only the entitlement reserved for that election; it does not release or consume another election's entitlement.
 - A failed creation leaves no election or lost reservation.
 - A clone receives the source organisation ID and a new entitlement reservation.
 - A clone without available credit is rejected before insertion.
