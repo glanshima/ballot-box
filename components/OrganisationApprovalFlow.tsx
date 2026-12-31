@@ -115,18 +115,23 @@ export function OrganisationApprovalFlow({ applicationId, reference, organisatio
 
   const progress = finished ? 360 : Math.min(360, completed.length * 45);
   const activeLabel = finished ? 'Approval completed' : labels[Math.max(0, current - 1)] ?? 'Preparing approval';
+  const invitationActionLabel = currentDeliveryStatus === 'failed'
+    ? 'Retry setup invitation'
+    : currentDeliveryStatus === 'unknown' || currentDeliveryStatus === 'sending'
+      ? 'Resolve setup invitation'
+      : currentDeliveryStatus === 'sent' ? 'Invitation sent' : 'Send setup invitation';
 
   return (
     <>
       <button type="button" className="btn btn-primary btn-sm" onClick={() => setOpen(true)}>
-        {invitationRetryOnly ? (currentDeliveryStatus ? 'Resolve setup invitation' : 'Send setup invitation') : 'Approve application'}
+        {invitationRetryOnly ? invitationActionLabel : 'Approve application'}
       </button>
       {open && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="approval-flow-title">
           <div className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl sm:p-7">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h2 id="approval-flow-title" className="text-lg font-bold text-slate-900">{finished ? (invitationRetryOnly ? 'Invitation sent' : 'Approval completed') : (invitationRetryOnly ? 'Retry setup invitation' : 'Approve organisation')}</h2>
+                <h2 id="approval-flow-title" className="text-lg font-bold text-slate-900">{finished ? (invitationRetryOnly ? 'Invitation sent' : 'Approval completed') : (invitationRetryOnly ? invitationActionLabel : 'Approve organisation')}</h2>
                 <p className="mt-1 text-xs text-slate-500">{reference} · {organisationName}</p>
               </div>
               {!running && <button type="button" className="btn btn-secondary btn-sm" onClick={() => setOpen(false)}>{finished ? 'Close' : 'Cancel'}</button>}
@@ -139,7 +144,7 @@ export function OrganisationApprovalFlow({ applicationId, reference, organisatio
                     <p className="text-sm text-slate-700">{invitationRetryOnly ? 'The organisation is already approved. BallotBox will send a secure setup invitation to the designated System Admin without creating another organisation or administrator.' : 'BallotBox will validate this application, create the organisation and its designated System Admin, record the approval, and send the administrator a secure setup invitation.'}</p>
                     <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">The organisation will remain restricted until its payment is approved. Full election-management access will not be enabled by this approval.</div>
                     <p className="text-sm text-slate-600">The invitation will be sent to <strong>{invitationEmail}</strong> and will expire after 30 minutes.</p>
-                    <button type="button" className="btn btn-primary w-full" onClick={start}>{invitationRetryOnly ? (currentDeliveryStatus === 'failed' ? 'Retry setup invitation' : 'Send setup invitation') : 'Confirm and begin approval'}</button>
+                    <button type="button" className="btn btn-primary w-full" onClick={start}>{invitationRetryOnly ? invitationActionLabel : 'Confirm and begin approval'}</button>
                   </>
                 )}
               </div>
