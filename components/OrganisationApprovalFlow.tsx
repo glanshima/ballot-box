@@ -113,7 +113,7 @@ export function OrganisationApprovalFlow({ applicationId, reference, organisatio
     </div>
   ) : null;
 
-  const progress = finished ? 360 : Math.min(360, completed.length * 45);
+  const progress = finished ? 360 : Math.min(360, Math.max(completed.length * 45, running ? current * 45 : 0));
   const activeLabel = finished ? 'Approval completed' : labels[Math.max(0, current - 1)] ?? 'Preparing approval';
   const invitationActionLabel = currentDeliveryStatus === 'failed'
     ? 'Retry setup invitation'
@@ -151,7 +151,8 @@ export function OrganisationApprovalFlow({ applicationId, reference, organisatio
             ) : (
               <div className="mt-5">
                 <div className="flex flex-col items-center gap-4 py-3">
-                  <div className="relative grid h-56 w-56 place-items-center rounded-full" style={{ background: `conic-gradient(#0f766e ${progress}deg, #e2e8f0 ${progress}deg 360deg)` }}>
+                  <div className="relative h-56 w-56">
+                    <div className={`absolute inset-0 rounded-full ${running ? 'animate-spin' : ''}`} style={{ background: `conic-gradient(#0f766e ${progress}deg, #e2e8f0 ${progress}deg 360deg)` }} />
                     <div className="absolute inset-[9px] grid place-items-center rounded-full bg-white px-5 text-center">
                       <div className="text-3xl font-bold tabular-nums text-teal-700">{progress}°</div>
                       <div className="mt-2 text-sm font-semibold leading-snug text-slate-900">{activeLabel}</div>
