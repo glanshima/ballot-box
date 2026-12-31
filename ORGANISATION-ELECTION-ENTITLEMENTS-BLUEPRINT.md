@@ -82,7 +82,7 @@ The following findings were verified on `development` while preparing this bluep
 
 The current election status values are not to be replaced with a new generic `completed` status.
 
-For entitlement purposes, treat a real election as occupying the organisation's active-election slot while it is in `draft`, `open`, or `closed`. The election is completed for commercial purposes when it reaches `published`. This preserves the current close → publish lifecycle and prevents an organisation from starting another paid election while the previous election is still awaiting publication.
+For entitlement purposes, each real election holds its own entitlement reservation while it is in `draft`, `open`, or `closed`. When it reaches `published`, that specific entitlement is consumed. Other available entitlements remain available for independent elections.
 
 The existing `cloneElectionTemplate` SQL inserts a new election from a source election but does not currently include `organisation_id` in its insert column list. The implementation must correct this as part of entitlement enforcement: a clone must remain within the source organisation, must not become an unassigned legacy election, and must obtain a new paid entitlement before it is created. A clone must copy selected setup only, as the current action intends; it must not copy voters, ballots, tokens, OTPs, or results.
 
@@ -111,7 +111,7 @@ Keep payment state and entitlement state separate. A payment transaction being s
 - **Return to draft before opening:** keep the same reservation.
 - **Close without votes and reschedule:** keep the same reservation.
 - **Runoff:** keep the same reservation.
-- **Publish:** mark the reservation consumed and free the organisation's active-real-election slot.
+- **Publish:** mark that election's reservation consumed. This does not affect reservations held by other elections.
 - **Delete/cancel a draft or other real election:** apply the approved cancellation schedule in Section 6.7. Record any monetary refund separately from entitlement release, restoration, or replacement. Do not assume that a refund automatically restores an entitlement or that releasing an entitlement automatically refunds money.
 - **Rescheduling:** rescheduling is not cancellation and attracts no cancellation penalty. Keep the same entitlement reservation.
 - **Technical failure:** where a verified BallotBox technical failure prevents the organisation from conducting its election, the Super Admin may authorise a full refund or a replacement entitlement, with a recorded reason and audit trail. The two remedies are distinct and must not be automatically coupled.
@@ -172,7 +172,7 @@ Enforce these rules on the server:
 - Reject real email, SMS, WhatsApp, OTP, invitation, reminder, and lifecycle message delivery.
 - Do not enqueue demo messages for later delivery.
 - Do not allow a demo to be converted to a real election by changing a field.
-- Do not let a demo consume a paid entitlement or reserve the real-election slot.
+- Do not let a demo consume a paid entitlement or interfere with real-election entitlement reservations.
 - Do not allow demo records to be represented as official results.
 - Keep demo exports visibly watermarked/labeled as demonstrations. If an export format cannot carry a clear demo label, block that export rather than producing an ambiguous document.
 - Apply the same tenant-isolation and authorisation checks as real elections.
@@ -354,7 +354,7 @@ This is a critical part of the implementation.
 
 ### 7.1 No race conditions
 
-Two administrators may try to create an election at the same time. The backend and database must guarantee that only one paid entitlement is reserved and only one active real election exists for an organisation.
+Multiple administrators may create independent elections concurrently. The backend and database must atomically allocate a distinct available entitlement to each successful election; no entitlement may be reserved twice, and no election may receive more than one entitlement.
 
 Because the current application uses Neon HTTP and does not support interactive transactions through its normal client, implement the reservation and election creation using a supported atomic pattern:
 - preferably one SQL statement/CTE that validates the organisation, claims an available entitlement, inserts the election, and creates the assignment together; or
@@ -490,7 +490,7 @@ Suggested phases:
 ### Phase 4 — Admin experience
 - Add organisation entitlement summary and purchase entry point.
 - Add Super Admin package, order, entitlement, and demo provisioning management.
-- Add clear no-entitlement and active-election messages.
+- Add clear no-available-entitlement messages.
 - Keep existing navigation and permission model; avoid unrelated UI redesign.
 
 ### Phase 5 — Payments and finance operations
@@ -547,7 +547,7 @@ Add unit, integration, and database constraint tests. At minimum:
 - Re-running provisioning does not create duplicates.
 - Suspended/deactivated organisations do not receive new demos automatically.
 - Demo election records are marked as demo at database level.
-- Demo creation does not consume paid credits or block the real-election slot.
+- Demo creation does not consume paid credits or block independent real-election creation.
 - Demo import of real voter/member data is rejected server-side.
 - Demo cannot send email, SMS, WhatsApp, OTP, invitations, reminders, or lifecycle notifications.
 - No demo outbox row reaches a provider, including cron retries.
