@@ -13,6 +13,7 @@ let entitlements: typeof import('@/lib/entitlements');
 const organisationIds: string[] = [];
 const adminIds: string[] = [];
 const electionIds: string[] = [];
+const entitlementIdsByOrganisation = new Map<string, string[]>();
 
 async function fixture(credits: number) {
   const [org] = await db.insert(s.organisations).values({
@@ -30,6 +31,7 @@ async function fixture(credits: number) {
     isActive: true,
   }).returning();
   adminIds.push(admin!.id);
+  const entitlementIds: string[] = [];
   for (let i = 0; i < credits; i++) {
     const [order] = await db.insert(s.electionOrders).values({
       organisationId: org!.id,
@@ -39,14 +41,16 @@ async function fixture(credits: number) {
       status: 'paid',
       createdByAdminId: admin!.id,
     }).returning();
-    await db.insert(s.electionEntitlements).values({
+    const [entitlement] = await db.insert(s.electionEntitlements).values({
       organisationId: org!.id,
       source: 'purchase',
       orderId: order!.id,
       status: 'available',
       issuedByAdminId: admin!.id,
-    });
+    }).returning({ id: s.electionEntitlements.id });
+    entitlementIds.push(entitlement!.id);
   }
+  entitlementIdsByOrganisation.set(org!.id, entitlementIds);
   return org!.id;
 }
 
@@ -75,7 +79,7 @@ d('concurrent election entitlement reservations (integration)', () => {
     const claimed = results.filter((r): r is PromiseFulfilledResult<string> => r.status === 'fulfilled').map((r) => r.value);
     expect(claimed).toHaveLength(5);
     expect(new Set(claimed).size).toBe(5);
-    const rows = await db.select().from(s.electionEntitlements).where(eq(s.electionEntitlements.organisationId, organisationId));
+    const rows = await db.select().from(s.electionEntitlements).where(inArray(s.electionEntitlements.id, entitlementIdsByOrganisation.get(organisationId)!));
     expect(rows.filter((row) => row.status === 'reserved')).toHaveLength(5);
   });
 
