@@ -10,13 +10,12 @@ import { organisationApplications } from '@/lib/db/schema';
 
 const enabled = process.env.TEST_DATABASE_URL ? describe : describe.skip;
 let applicationId: string;
-const db = (() => {
-  if (process.env.TEST_DATABASE_URL) process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
-  return getDb();
-})();
+let db: ReturnType<typeof getDb>;
 
 enabled('organisation invitation delivery claims (integration)', () => {
   beforeAll(async () => {
+    process.env.DATABASE_URL = process.env.TEST_DATABASE_URL!;
+    db = getDb();
     const [application] = await db.insert(organisationApplications).values({
       reference: `TEST-INVITE-${crypto.randomUUID()}`,
       organisationName: 'Invitation delivery integration test',
