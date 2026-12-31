@@ -204,9 +204,9 @@ export async function setOrganisationStatus(_p: ActionState, fd: FormData) {
       .where(sql`${organisations.id}=${organisationId}::uuid AND NOT EXISTS (
         SELECT 1 FROM organisation_applications a
         INNER JOIN organisation_application_invitation_deliveries d ON d.application_id=a.id
-        WHERE a.provisioned_organisation_id=${organisations.id} AND d.status='sending'
+        WHERE a.provisioned_organisation_id=${organisations.id} AND d.status IN ('sending','unknown')
       )`).returning({ id: organisations.id });
-    if (!changed.length) throw new AppError('This organisation has an invitation delivery in progress. Wait for delivery to finish or reconcile its outcome before changing organisation status.');
+    if (!changed.length) throw new AppError('This organisation has an invitation delivery in progress or an unresolved delivery outcome. Reconcile it before changing organisation status.');
     await logAudit({
       actor: actor.email, actorId: actor.id,
       action: 'organisation.status.change', organisationId,
@@ -241,10 +241,10 @@ export async function setSystemAdminOrganisation(_p: ActionState, fd: FormData) 
         AND NOT EXISTS (
           SELECT 1 FROM organisation_applications a
           INNER JOIN organisation_application_invitation_deliveries d ON d.application_id=a.id
-          WHERE a.provisioned_organisation_id=${organisationId}::uuid AND d.status='sending'
-            AND a.designated_admin_email=(SELECT email FROM admins WHERE id=${adminId}::uuid)
+          WHERE a.provisioned_organisation_id=${organisationId}::uuid AND d.status IN ('sending','unknown')
+            AND lower(a.designated_admin_email)=lower((SELECT email FROM admins WHERE id=${adminId}::uuid))
         )`).returning({ adminId: adminOrganisationAssignments.adminId });
-      if (!revoked.length) throw new AppError('This administrator has an invitation delivery in progress. Wait for delivery to finish or reconcile its outcome before revoking the assignment.');
+      if (!revoked.length) throw new AppError('This administrator has an invitation delivery in progress or an unresolved delivery outcome. Reconcile it before revoking the assignment.');
     }
     await logAudit({ actor: actor.email, actorId: actor.id, action: assigned ? 'organisation.admin.assign' : 'organisation.admin.revoke', organisationId, targetType: 'admin', targetId: adminId });
     revalidatePath('/admin/organisations');
