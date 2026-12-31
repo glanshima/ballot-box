@@ -47,6 +47,21 @@ function invitationBranding(org: {
 
 const resetLink = (raw: string) => `${appUrl()}/admin/reset?token=${encodeURIComponent(raw)}`;
 
+/** Do not invalidate or replace a designated System Admin setup link while its delivery is unresolved. */
+async function assertNoUnresolvedOrganisationInvitation(adminId: string) {
+  const unresolved = rowsOf<{ application_id: string }>(await getDb().execute(sql`
+    SELECT a.id AS application_id
+    FROM organisation_applications a
+    INNER JOIN admins u ON lower(u.email)=lower(a.designated_admin_email)
+    INNER JOIN organisation_application_invitation_deliveries d ON d.application_id=a.id
+    WHERE u.id=${adminId}::uuid AND d.status IN ('sending','unknown')
+    LIMIT 1
+  `));
+  if (unresolved.length) {
+    throw new AppError('This administrator has an invitation delivery in progress or an unresolved delivery outcome. Reconcile it before issuing or changing setup links.');
+  }
+}
+
 /** Super Admin creates a System Admin; access starts only after the one-time invitation is redeemed. */
 export async function createAdmin(_p: ActionState, fd: FormData) {
   return run(async () => {
@@ -400,6 +415,7 @@ export async function issueAdminResetLink(adminId: string, purpose: PasswordToke
     const user = await requireAdminAction();
     const [target] = await getDb().select({ id: admins.id, role: admins.role }).from(admins).where(eq(admins.id, adminId)).limit(1);
     if (!target) throw new AppError('Account not found.');
+    if (target.role === 'system_admin') await assertNoUnresolvedOrganisationInvitation(adminId);
     if (user.role !== 'super_admin') {
       if (!['election_manager', 'assistant_election_manager'].includes(target.role)) throw new AppError('Only Super Admins can manage this account.');
       const orgs = await getDb().select({ organisationId: adminOrganisationAssignments.organisationId }).from(adminOrganisationAssignments)
@@ -423,6 +439,7 @@ export async function resendAdminInvite(adminId: string, _p: ActionState, _fd: F
     }).from(admins).where(eq(admins.id, adminId)).limit(1);
     if (!target || target.role === 'super_admin') throw new AppError('Administrator account not found.');
     if (target.accountStatus !== 'invitation_pending') throw new AppError('Only pending invitations can be resent.');
+    if (target.role === 'system_admin') await assertNoUnresolvedOrganisationInvitation(adminId);
     const assignments = await getDb().select({
       organisationId: adminOrganisationAssignments.organisationId,
       name: organisations.name, email: organisations.contactEmail, phone: organisations.contactPhone,
@@ -479,6 +496,7 @@ export async function updatePendingAdminEmail(adminId: string, _p: ActionState, 
     }).from(admins).where(eq(admins.id, adminId)).limit(1);
     if (!target || target.role === 'super_admin') throw new AppError('Administrator account not found.');
     if (target.accountStatus !== 'invitation_pending') throw new AppError('Email can only be corrected before the invitation is accepted.');
+    if (target.role === 'system_admin') await assertNoUnresolvedOrganisationInvitation(adminId);
 
     let branding: ReturnType<typeof invitationBranding> | undefined;
     let organisationId: string | undefined;
