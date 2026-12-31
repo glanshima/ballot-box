@@ -176,7 +176,7 @@ enabled('organisation setup invitation eligibility (integration)', () => {
     await db.execute(sql`UPDATE admin_organisation_assignments SET status='active' WHERE admin_id=${adminId}::uuid AND organisation_id=${organisationId}::uuid`);
     await db.execute(sql`UPDATE organisations SET status='active',settings='{"onboarding":{"stage":"pre_payment","fullAccessEnabled":false}}'::jsonb WHERE id=${organisationId}::uuid`);
 
-    const reconcile = () => rowsOf<{ attempt_id: string }>(db.execute(sql`
+    const reconcile = async () => rowsOf<{ attempt_id: string }>(await db.execute(sql`
       WITH changed AS (
         UPDATE organisation_application_invitation_deliveries
         SET status='failed',last_error='administrator_confirmed_no_delivery',updated_at=now()
