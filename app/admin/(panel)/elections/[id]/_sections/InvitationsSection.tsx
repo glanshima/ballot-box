@@ -3,9 +3,9 @@ import { ActionForm } from '@/components/ActionForm';
 import { HelpTip } from '@/components/HelpTip';
 import { SendingPanel } from '@/components/SendingPanel';
 import { StatusBadge } from '@/components/StatusBadge';
-import { resendInvitation, sendInvitations } from '@/lib/actions/invitations';
+import { confirmUnknownDeliveryNotSent, resendInvitation, sendInvitations } from '@/lib/actions/invitations';
 import { getDb, rowsOf } from '@/lib/db/client';
-import { voters, type Election } from '@/lib/db/schema';
+import { messageOutbox, voters, type Election } from '@/lib/db/schema';
 import { outboxStats } from '@/lib/messaging/outbox';
 
 export async function InvitationsSection({
@@ -42,7 +42,7 @@ export async function InvitationsSection({
   const count = (s: string) => summary.filter((v) => v.inviteStatus === s && !v.hasVoted).length;
   const waiting = count('pending') + count('failed');
 
-  const stats = await outboxStats(id);
+  const unknownRows = await getDb().select({ id: messageOutbox.id, type: messageOutbox.type, channel: messageOutbox.channel, toAddress: messageOutbox.toAddress, createdAt: messageOutbox.createdAt }).from(messageOutbox).where(and(eq(messageOutbox.electionId, id), eq(messageOutbox.status, 'unknown'), sql\`\${messageOutbox.type} <> 'otp'\`)).orderBy(asc(messageOutbox.createdAt));\n  const stats = await outboxStats(id);
   const queued = stats.filter((r) => r.status === 'queued').reduce((n, r) => n + r.n, 0);
   const unknownDelivery = stats.filter((r) => r.status === 'unknown').reduce((n, r) => n + r.n, 0);
   const queuedLifecycleEmails = stats
@@ -59,7 +59,26 @@ export async function InvitationsSection({
       {unknownDelivery > 0 && (
         <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
           <p className="font-semibold">Delivery outcome needs verification</p>
-          <p className="mt-1">{unknownDelivery} message(s) have an unknown delivery outcome. BallotBox has quarantined these messages and will not retry them automatically. Check the relevant provider logs before any manual resend. If you cannot confirm delivery, contact the BallotBox Administrator for reconciliation.</p>
+          <p className="mt-1">{unknownDelivery} message(s) have an unknown delivery outcome. BallotBox has quarantined these messages and will not retry them automatically. A Super Admin can unlock an individual message only after checking the provider logs and confirming that it was not accepted. This action does not send the message.</p>
+          {unknownRows.length > 0 && (
+            <ul className="mt-3 space-y-2">
+              {unknownRows.map((row) => (
+                <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-white/70 p-3">
+                  <div className="min-w-0">
+                    <p className="font-semibold">{row.type.replaceAll('_', ' ')} · {row.channel}</p>
+                    <p className="break-all text-xs">{row.toAddress}</p>
+                    <p className="text-xs text-amber-800">Queued {row.createdAt.toLocaleString()}</p>
+                  </div>
+                  <ActionForm
+                    action={confirmUnknownDeliveryNotSent.bind(null, id, row.id)}
+                    submitLabel="Confirm not sent"
+                    submitClass="btn btn-secondary btn-sm"
+                    confirm="Only continue after checking the provider logs and confirming this message was not accepted. This records the reconciliation but does not send the message. Continue?"
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
       {can && <SendingPanel electionId={id} queued={queued} />}
