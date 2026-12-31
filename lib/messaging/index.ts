@@ -55,7 +55,12 @@ async function sendEmail(msg: SendInput, env: Record<string, string | undefined>
 
     // Bulk normally falls back to the primary Resend provider. Transactional
     // messages use the explicitly configured fallback (if any).
-    const fallbackName = msg.purpose === 'bulk' ? primaryName : env.EMAIL_FALLBACK_PROVIDER;
+    const configuredFallback = env.EMAIL_FALLBACK_PROVIDER;
+    const fallbackName = msg.purpose === 'bulk'
+      ? primaryName
+      : configuredFallback === 'resend' || configuredFallback === 'brevo'
+        ? configuredFallback
+        : undefined;
     if (!fallbackName || fallbackName === selected.name) return { ...first, provider: selected.name };
     const fallback = emailProvider(fallbackName, env);
     if (!fallback) return { ...first, provider: selected.name };
