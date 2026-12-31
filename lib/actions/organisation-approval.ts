@@ -97,7 +97,13 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
           sql`regexp_replace(coalesce(${organisations.contactPhone}, ''), '[^0-9]', '', 'g') = ${phoneDigits}`,
           ...(websiteDomain ? [sql`regexp_replace(split_part(regexp_replace(lower(coalesce(${organisations.brandingWebsite}, '')), '^https?://', ''), '/', 1), '^www\\.', '') = ${websiteDomain}`] : []),
         )).limit(3);
-        const adminsWithEmail = await db.select({ name: admins.name, email: admins.email }).from(admins)
+        const [resolvedAdmin] = await db.select({ adminId: admins.id }).from(organisationApplicationEvents)
+          .innerJoin(admins, sql`lower(${admins.email})=lower(${application.designatedAdminEmail})`)
+          .where(sql`${organisationApplicationEvents.applicationId}=${applicationId}::uuid
+            AND ${organisationApplicationEvents.eventType}='duplicate_review_resolved'
+            AND ${organisationApplicationEvents.details}->>'decision'='reuse_existing_system_admin'
+            AND (${organisationApplicationEvents.details}->>'adminId')=${admins.id}`).limit(1);
+        const adminsWithEmail = resolvedAdmin ? [] : await db.select({ name: admins.name, email: admins.email }).from(admins)
           .where(sql`lower(${admins.email}) = lower(${application.designatedAdminEmail})`).limit(3);
         if (matches.length || adminsWithEmail.length) {
           const matchDetails = [
@@ -172,13 +178,24 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
               )
               AND NOT EXISTS (SELECT 1 FROM admins u WHERE lower(u.email)=lower(a.designated_admin_email))
             RETURNING id
+          ), reused_admin AS (
+            SELECT u.id FROM target a JOIN admins u ON lower(u.email)=lower(a.designated_admin_email)
+            WHERE u.role='system_admin' AND u.is_active=true
+              AND EXISTS (SELECT 1 FROM organisation_application_events e
+                WHERE e.application_id=a.id AND e.event_type='duplicate_review_resolved'
+                  AND e.details->>'decision'='reuse_existing_system_admin'
+                  AND e.details->>'adminId'=u.id::text)
           ), new_admin AS (
             INSERT INTO admins (id,name,email,password_hash,role,account_status,is_active)
             SELECT ${adminId}::uuid,a.designated_admin_name,a.designated_admin_email,${passwordHash},'system_admin','invitation_pending',true
-            FROM target a CROSS JOIN new_org RETURNING id
+            FROM target a CROSS JOIN new_org
+            WHERE NOT EXISTS (SELECT 1 FROM reused_admin)
+            RETURNING id
+          ), selected_admin AS (
+            SELECT id FROM new_admin UNION ALL SELECT id FROM reused_admin
           ), assignment AS (
             INSERT INTO admin_organisation_assignments (admin_id,organisation_id,assigned_by,status)
-            SELECT u.id,o.id,${actor.id}::uuid,'active' FROM new_admin u CROSS JOIN new_org o
+            SELECT u.id,o.id,${actor.id}::uuid,'active' FROM selected_admin u CROSS JOIN new_org o
             RETURNING admin_id,organisation_id
           ), approved AS (
             UPDATE organisation_applications a SET status='approved',
