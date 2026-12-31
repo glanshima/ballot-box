@@ -177,7 +177,7 @@ export function OrganisationApprovalFlow({ applicationId, reference, organisatio
                 {message && !error && <p className="mt-3 text-sm text-slate-600">{message}</p>}
                 {finished && <div className="mt-4 rounded-lg bg-teal-50 p-3 text-sm text-teal-900">{invitationRetryOnly ? 'The designated System Admin has been sent a fresh setup invitation.' : 'The organisation is approved. Its workspace remains restricted pending payment approval.'}</div>}
                 {!running && !finished && !needsReconciliation && !waitingForAttempt && currentDeliveryStatus !== 'sent' && (
-                  <button type="button" className="btn btn-primary mt-4 w-full" onClick={start}>{completed.length ? 'Resume approval' : invitationRetryOnly ? (currentDeliveryStatus === 'failed' ? 'Retry setup invitation' : 'Send setup invitation') : 'Retry approval'}</button>
+                  <button type="button" className="btn btn-primary mt-4 w-full" onClick={start}>{completed.length ? (invitationRetryOnly ? invitationActionLabel : 'Resume approval') : invitationRetryOnly ? invitationActionLabel : 'Retry approval'}</button>
                 )}
                 {finished && <button type="button" className="btn btn-primary mt-4 w-full" onClick={() => window.location.reload()}>Return to applications</button>}
               </div>
