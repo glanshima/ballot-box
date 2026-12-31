@@ -4,7 +4,7 @@ import { HelpTip } from '@/components/HelpTip';
 import { SendingPanel } from '@/components/SendingPanel';
 import { StatusBadge } from '@/components/StatusBadge';
 import { confirmUnknownDeliveryNotSent, resendInvitation, retryReconciledDelivery, sendInvitations } from '@/lib/actions/invitations';
-import { getAdminUser } from '@/lib/authz';
+import { getAdminUser, hasElectionPermission } from '@/lib/authz';
 import { getDb, rowsOf } from '@/lib/db/client';
 import { messageOutbox, voters, type Election } from '@/lib/db/schema';
 import { outboxStats } from '@/lib/messaging/outbox';
@@ -22,6 +22,7 @@ export async function InvitationsSection({
 }) {
   const id = election.id;
   const currentAdmin = await getAdminUser();
+  const canRetryReconciled = !!currentAdmin && await hasElectionPermission(currentAdmin, election, 'election.notifications.manage');
   const conditions = [eq(voters.electionId, id)];
   if (q.trim()) {
     conditions.push(
@@ -52,7 +53,7 @@ export async function InvitationsSection({
   const reconciledRows = await getDb()
     .select({ id: messageOutbox.id, type: messageOutbox.type, channel: messageOutbox.channel, toAddress: messageOutbox.toAddress, createdAt: messageOutbox.createdAt })
     .from(messageOutbox)
-    .where(and(eq(messageOutbox.electionId, id), eq(messageOutbox.status, 'failed'), eq(messageOutbox.lastError, 'administrator_confirmed_no_provider_delivery')))
+     .where(and(eq(messageOutbox.electionId, id), eq(messageOutbox.status, 'failed'), eq(messageOutbox.lastError, 'administrator_confirmed_no_provider_delivery'), sql`${messageOutbox.type} <> 'otp'`))
     .orderBy(asc(messageOutbox.createdAt));
   const stats = await outboxStats(id);
   const queued = stats.filter((r) => r.status === 'queued').reduce((n, r) => n + r.n, 0);
@@ -108,12 +109,16 @@ export async function InvitationsSection({
                   <p className="font-semibold">{row.type.replaceAll('_', ' ')} · {row.channel}</p>
                   <p className="break-all text-xs">{row.toAddress}</p>
                 </div>
-                <ActionForm
-                  action={retryReconciledDelivery.bind(null, id, row.id)}
-                  submitLabel="Queue this message"
-                  submitClass="btn btn-secondary btn-sm"
-                  confirm="Queue only this message for retry? It will not be sent until the outbox processes it."
-                />
+                {canRetryReconciled ? (
+                  <ActionForm
+                    action={retryReconciledDelivery.bind(null, id, row.id)}
+                    submitLabel="Queue this message"
+                    submitClass="btn btn-secondary btn-sm"
+                    confirm="Queue only this message for retry? It will not be sent until the outbox processes it."
+                  />
+                ) : (
+                  <span className="text-xs text-slate-500">Notification permission required to retry</span>
+                )}
               </li>
             ))}
           </ul>
