@@ -82,6 +82,9 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
     } else if (stage === 3) {
       if (application.potentialDuplicate) return { ok: false, completedStages: [...completed], error: 'A potential duplicate has been flagged. Resolve it before approval.' };
       if (!application.provisionedOrganisationId) {
+        const websiteDomain = application.website
+          ? new URL(application.website).hostname.replace(/^www\\./, '').toLowerCase()
+          : null;
         const phoneDigits = application.officialPhone.replace(/\\D/g, '');
         const matches = await db.select({
           name: organisations.name,
