@@ -14,14 +14,14 @@ const labels = [
   'Generating and sending the setup invitation',
 ];
 
-export function OrganisationApprovalFlow({ applicationId, reference, organisationName, invitationEmail, invitationRetryOnly = false, deliveryStatus = null, deliveryStartedAt = null }: {
+export function OrganisationApprovalFlow({ applicationId, reference, organisationName, invitationEmail, invitationRetryOnly = false, deliveryStatus = null, deliveryIsStale = false }: {
   applicationId: string;
   reference: string;
   organisationName: string;
   invitationEmail: string;
   invitationRetryOnly?: boolean;
   deliveryStatus?: 'sending' | 'sent' | 'failed' | 'unknown' | null;
-  deliveryStartedAt?: number | null;
+  deliveryIsStale?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [running, setRunning] = useState(false);
@@ -31,7 +31,6 @@ export function OrganisationApprovalFlow({ applicationId, reference, organisatio
   const [message, setMessage] = useState('');
   const [finished, setFinished] = useState(false);
   const [currentDeliveryStatus, setCurrentDeliveryStatus] = useState(deliveryStatus);
-  const [currentDeliveryStartedAt, setCurrentDeliveryStartedAt] = useState(deliveryStartedAt);
   const [confirmNoDelivery, setConfirmNoDelivery] = useState(false);
   const [reconciling, setReconciling] = useState(false);
 
@@ -70,9 +69,7 @@ export function OrganisationApprovalFlow({ applicationId, reference, organisatio
     }
   }
 
-  const staleSending = currentDeliveryStatus === 'sending'
-    && currentDeliveryStartedAt !== null
-    && Date.now() - currentDeliveryStartedAt >= 10 * 60 * 1000;
+  const staleSending = currentDeliveryStatus === 'sending' && deliveryIsStale;
   const needsReconciliation = currentDeliveryStatus === 'unknown' || staleSending;
   const waitingForAttempt = currentDeliveryStatus === 'sending' && !staleSending;
 
@@ -87,7 +84,6 @@ export function OrganisationApprovalFlow({ applicationId, reference, organisatio
         return;
       }
       setCurrentDeliveryStatus('failed');
-      setCurrentDeliveryStartedAt(null);
       setConfirmNoDelivery(false);
       setMessage(result.message);
     } catch {
@@ -100,7 +96,7 @@ export function OrganisationApprovalFlow({ applicationId, reference, organisatio
   const reconciliationPanel = (needsReconciliation || waitingForAttempt) ? (
     <div className="mt-4 space-y-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
       <p className="font-semibold">Check the previous invitation before sending again</p>
-      <p>Check the recipient's delivery in Brevo under Transactional logs, or in Resend under Emails. Recipient: <strong className="break-all">{invitationEmail}</strong>.</p>
+      <p>Check the recipient&apos;s delivery in Brevo under Transactional logs, or in Resend under Emails. Recipient: <strong className="break-all">{invitationEmail}</strong>.</p>
       {waitingForAttempt ? (
         <p>The previous attempt is still marked as processing. Wait at least 10 minutes from its start, refresh this page, and check the provider logs. Do not send another invitation yet.</p>
       ) : (
