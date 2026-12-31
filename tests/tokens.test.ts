@@ -10,8 +10,8 @@ describe('tokens', () => {
   });
 
   it('derives stable, scoped voter tokens for outbox retries', () => {
-    const previous = process.env.HASH_PEPPER;
-    process.env.HASH_PEPPER = 'test-pepper-that-is-long-enough';
+    const previous = process.env.AUTH_SECRET;
+    process.env.AUTH_SECRET = 'test-auth-secret-that-is-long-enough';
     try {
       const first = deriveMessageToken('election:voter:invitation:1');
       const retry = deriveMessageToken('election:voter:invitation:1');
@@ -21,8 +21,8 @@ describe('tokens', () => {
       expect(otherMessage).not.toBe(first);
       expect(verifyToken(first, hashToken(first))).toBe(true);
     } finally {
-      if (previous === undefined) delete process.env.HASH_PEPPER;
-      else process.env.HASH_PEPPER = previous;
+      if (previous === undefined) delete process.env.AUTH_SECRET;
+      else process.env.AUTH_SECRET = previous;
     }
   });
 
