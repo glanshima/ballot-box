@@ -4,7 +4,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { AppError, run, type ActionState } from '@/lib/action-utils';
 import { logAudit } from '@/lib/audit';
-import { requireElectionAction } from '@/lib/authz';
+import { requireElectionAction, requireSuperAction } from '@/lib/authz';
 import { getDb, rowsOf } from '@/lib/db/client';
 import { isUuid } from '@/lib/db/queries';
 import { voters, type Election } from '@/lib/db/schema';
@@ -112,5 +112,40 @@ export async function retryFailedMessages(electionId: string, _p: ActionState, _
     await logAudit({ actor: user.email, action: 'outbox.retry_failed', electionId });
     refresh(electionId);
     return 'Failed messages re-queued.';
+  });
+}
+
+
+/**
+ * Quarantine reconciliation is platform-controlled. A Super Admin may unlock
+ * one unknown message only after checking the provider logs and confirming
+ * that the provider did not accept it. This does not send or retry anything.
+ */
+export async function confirmUnknownDeliveryNotSent(electionId: string, outboxId: string, _p: ActionState, _fd: FormData) {
+  return run(async () => {
+    const user = await requireSuperAction();
+    if (!isUuid(electionId) || !isUuid(outboxId)) throw new AppError('Invalid message reference.');
+    const changed = rowsOf<{ id: string; type: string; channel: string }>(await getDb().execute(sql`
+      UPDATE message_outbox
+      SET status = 'failed', last_error = 'administrator_confirmed_no_provider_delivery'
+      WHERE id = ${outboxId}::uuid
+        AND election_id = ${electionId}::uuid
+        AND status = 'unknown'
+        AND type <> 'otp'
+      RETURNING id, type, channel
+    `));
+    const row = changed[0];
+    if (!row) throw new AppError('This message is no longer eligible for reconciliation. Refresh the page and check its current status.');
+    await logAudit({
+      actor: user.email,
+      actorId: user.id,
+      action: 'outbox.reconcile_unknown_not_sent',
+      electionId,
+      targetType: 'message_outbox',
+      targetId: row.id,
+      meta: { confirmation: 'provider_logs_checked_no_delivery', type: row.type, channel: row.channel },
+    });
+    refresh(electionId);
+    return 'No delivery was confirmed and the message is now eligible for a deliberate retry. BallotBox has not sent it.';
   });
 }
