@@ -918,7 +918,7 @@ export const voteClaimOtps = pgTable(
 );
 
 export const OUTBOX_TYPES = ['invitation', 'reminder', 'otp', 'access_code_notice', 'blind_code', 'schedule_update', 'election_launched', 'voting_closed', 'results_published'] as const;
-export const OUTBOX_STATUSES = ['queued', 'sending', 'sent', 'failed', 'paused', 'expired'] as const;
+export const OUTBOX_STATUSES = ['queued', 'sending', 'sent', 'failed', 'unknown', 'paused', 'expired'] as const;
 
 /** Raw tokens, OTPs and access codes are generated at send time and never persisted here. */
 export const messageOutbox = pgTable(
