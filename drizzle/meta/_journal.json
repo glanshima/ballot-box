@@ -295,6 +295,13 @@
       "when": 1798570000000,
       "tag": "0041_organisation_application_email_correction",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1798720251171,
+      "tag": "0042_organisation_invitation_delivery",
+      "breakpoints": true
     }
   ]
 }
