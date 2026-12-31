@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { runOrganisationApprovalStage } from '@/lib/actions/organisation-approval';
+import { confirmOrganisationInvitationNotSent, runOrganisationApprovalStage } from '@/lib/actions/organisation-approval';
 
 const labels = [
   'Validating application and approval authority',
@@ -14,12 +14,14 @@ const labels = [
   'Generating and sending the setup invitation',
 ];
 
-export function OrganisationApprovalFlow({ applicationId, reference, organisationName, officialEmail, invitationRetryOnly = false }: {
+export function OrganisationApprovalFlow({ applicationId, reference, organisationName, invitationEmail, invitationRetryOnly = false, deliveryStatus = null, deliveryStartedAt = null }: {
   applicationId: string;
   reference: string;
   organisationName: string;
-  officialEmail: string;
+  invitationEmail: string;
   invitationRetryOnly?: boolean;
+  deliveryStatus?: 'sending' | 'sent' | 'failed' | 'unknown' | null;
+  deliveryStartedAt?: number | null;
 }) {
   const [open, setOpen] = useState(false);
   const [running, setRunning] = useState(false);
@@ -28,6 +30,10 @@ export function OrganisationApprovalFlow({ applicationId, reference, organisatio
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [finished, setFinished] = useState(false);
+  const [currentDeliveryStatus, setCurrentDeliveryStatus] = useState(deliveryStatus);
+  const [currentDeliveryStartedAt, setCurrentDeliveryStartedAt] = useState(deliveryStartedAt);
+  const [confirmNoDelivery, setConfirmNoDelivery] = useState(false);
+  const [reconciling, setReconciling] = useState(false);
 
   async function start() {
     if (running) return;
@@ -43,6 +49,12 @@ export function OrganisationApprovalFlow({ applicationId, reference, organisatio
         const result = await runOrganisationApprovalStage(applicationId, stage);
         setCompleted(result.completedStages);
         if (!result.ok) {
+          if (stage === 8) {
+            if (result.error.includes('outcome is unknown') || result.error.includes('outcome could not be confirmed')) setCurrentDeliveryStatus('unknown');
+            else if (result.error.includes('already in progress')) setCurrentDeliveryStatus('sending');
+            else if (result.error.includes('provider accepted')) setCurrentDeliveryStatus('sent');
+            else setCurrentDeliveryStatus('failed');
+          }
           setError(result.error);
           return;
         }
@@ -51,11 +63,59 @@ export function OrganisationApprovalFlow({ applicationId, reference, organisatio
       setCurrent(8);
       setFinished(true);
     } catch {
-      setError('The connection was interrupted. You can safely retry; completed stages will not be repeated.');
+      if (invitationRetryOnly || current === 8) setCurrentDeliveryStatus('unknown');
+      setError('The connection was interrupted. Refresh and check the provider delivery logs before attempting another invitation.');
     } finally {
       setRunning(false);
     }
   }
+
+  const staleSending = currentDeliveryStatus === 'sending'
+    && currentDeliveryStartedAt !== null
+    && Date.now() - currentDeliveryStartedAt >= 10 * 60 * 1000;
+  const needsReconciliation = currentDeliveryStatus === 'unknown' || staleSending;
+  const waitingForAttempt = currentDeliveryStatus === 'sending' && !staleSending;
+
+  async function reconcileNotSent() {
+    if (!confirmNoDelivery || reconciling) return;
+    setReconciling(true);
+    setError('');
+    try {
+      const result = await confirmOrganisationInvitationNotSent(applicationId);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setCurrentDeliveryStatus('failed');
+      setCurrentDeliveryStartedAt(null);
+      setConfirmNoDelivery(false);
+      setMessage(result.message);
+    } catch {
+      setError('We could not record the reconciliation. Refresh the page and check the invitation status before retrying.');
+    } finally {
+      setReconciling(false);
+    }
+  }
+
+  const reconciliationPanel = (needsReconciliation || waitingForAttempt) ? (
+    <div className="mt-4 space-y-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+      <p className="font-semibold">Check the previous invitation before sending again</p>
+      <p>Check the recipient's delivery in Brevo under Transactional logs, or in Resend under Emails. Recipient: <strong className="break-all">{invitationEmail}</strong>.</p>
+      {waitingForAttempt ? (
+        <p>The previous attempt is still marked as processing. Wait at least 10 minutes from its start, refresh this page, and check the provider logs. Do not send another invitation yet.</p>
+      ) : (
+        <>
+          <label className="flex items-start gap-2">
+            <input type="checkbox" checked={confirmNoDelivery} onChange={(event) => setConfirmNoDelivery(event.target.checked)} className="mt-1" />
+            <span>I checked the provider logs and confirmed that no setup invitation was accepted for this recipient.</span>
+          </label>
+          <button type="button" className="btn btn-secondary w-full" disabled={!confirmNoDelivery || reconciling} onClick={reconcileNotSent}>
+            {reconciling ? 'Recording confirmation…' : 'Confirm no delivery and unlock retry'}
+          </button>
+        </>
+      )}
+    </div>
+  ) : null;
 
   const progress = finished ? 360 : Math.min(360, completed.length * 45);
   const activeLabel = finished ? 'Approval completed' : labels[Math.max(0, current - 1)] ?? 'Preparing approval';
@@ -63,7 +123,7 @@ export function OrganisationApprovalFlow({ applicationId, reference, organisatio
   return (
     <>
       <button type="button" className="btn btn-primary btn-sm" onClick={() => setOpen(true)}>
-        {invitationRetryOnly ? 'Retry setup invitation' : 'Approve application'}
+        {invitationRetryOnly ? (currentDeliveryStatus ? 'Resolve setup invitation' : 'Send setup invitation') : 'Approve application'}
       </button>
       {open && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/60 p-4" role="dialog" aria-modal="true" aria-labelledby="approval-flow-title">
@@ -78,10 +138,14 @@ export function OrganisationApprovalFlow({ applicationId, reference, organisatio
 
             {!running && !finished && completed.length === 0 && !error ? (
               <div className="mt-5 space-y-4">
-                <p className="text-sm text-slate-700">{invitationRetryOnly ? 'The organisation is already approved. BallotBox will issue a fresh secure setup invitation to the designated System Admin without creating another organisation or administrator.' : 'BallotBox will validate this application, create the organisation and its designated System Admin, record the approval, and send the administrator a secure setup invitation.'}</p>
-                <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">The organisation will remain restricted until its payment is approved. Full election-management access will not be enabled by this approval.</div>
-                <p className="text-sm text-slate-600">The invitation will be sent to <strong>{officialEmail}</strong> and will expire after 30 minutes.</p>
-                <button type="button" className="btn btn-primary w-full" onClick={start}>{invitationRetryOnly ? 'Send fresh setup invitation' : 'Confirm and begin approval'}</button>
+                {reconciliationPanel ?? (
+                  <>
+                    <p className="text-sm text-slate-700">{invitationRetryOnly ? 'The organisation is already approved. BallotBox will send a secure setup invitation to the designated System Admin without creating another organisation or administrator.' : 'BallotBox will validate this application, create the organisation and its designated System Admin, record the approval, and send the administrator a secure setup invitation.'}</p>
+                    <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">The organisation will remain restricted until its payment is approved. Full election-management access will not be enabled by this approval.</div>
+                    <p className="text-sm text-slate-600">The invitation will be sent to <strong>{invitationEmail}</strong> and will expire after 30 minutes.</p>
+                    <button type="button" className="btn btn-primary w-full" onClick={start}>{invitationRetryOnly ? (currentDeliveryStatus === 'failed' ? 'Retry setup invitation' : 'Send setup invitation') : 'Confirm and begin approval'}</button>
+                  </>
+                )}
               </div>
             ) : (
               <div className="mt-5">
@@ -108,10 +172,11 @@ export function OrganisationApprovalFlow({ applicationId, reference, organisatio
                 </ol>
 
                 {error && <div role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</div>}
+                {reconciliationPanel}
                 {message && !error && <p className="mt-3 text-sm text-slate-600">{message}</p>}
                 {finished && <div className="mt-4 rounded-lg bg-teal-50 p-3 text-sm text-teal-900">{invitationRetryOnly ? 'The designated System Admin has been sent a fresh setup invitation.' : 'The organisation is approved. Its workspace remains restricted pending payment approval.'}</div>}
-                {!running && !finished && (
-                  <button type="button" className="btn btn-primary mt-4 w-full" onClick={start}>{completed.length ? 'Resume approval' : 'Retry approval'}</button>
+                {!running && !finished && !needsReconciliation && !waitingForAttempt && currentDeliveryStatus !== 'sent' && (
+                  <button type="button" className="btn btn-primary mt-4 w-full" onClick={start}>{completed.length ? 'Resume approval' : invitationRetryOnly ? (currentDeliveryStatus === 'failed' ? 'Retry setup invitation' : 'Send setup invitation') : 'Retry approval'}</button>
                 )}
                 {finished && <button type="button" className="btn btn-primary mt-4 w-full" onClick={() => window.location.reload()}>Return to applications</button>}
               </div>
