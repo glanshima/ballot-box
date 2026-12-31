@@ -4,7 +4,7 @@ import { getDb, rowsOf } from '../db/client';
 import { elections, messageOutbox, voters, type Election, type OutboxRow } from '../db/schema';
 import { formatInTimeZone } from '../timezone';
 import { appUrl } from '../env';
-import { issueToken } from '../invitations';
+import { issueMessageToken } from '../invitations';
 import {
   addressFor,
   MAX_ATTEMPTS,
@@ -237,7 +237,7 @@ async function deliverOne(row: OutboxRow, summary: DrainSummary): Promise<'ok' |
 
   // Secrets are created NOW, used for this one send, and never stored in plaintext.
   if (key === 'invitation' || key === 'reminder') {
-    const { link } = await issueToken(v.id, e.closesAt, 'pending');
+    const { link } = await issueMessageToken(v.id, e.closesAt, row.idempotencyKey);
     vars.link = link;
   } else if (key === 'blind_code') {
     const code = generateAccessCode();
