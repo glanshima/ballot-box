@@ -1,6 +1,6 @@
 'use server';
 
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { AppError, getStr, run, type ActionState } from '@/lib/action-utils';
 import { logAudit } from '@/lib/audit';
