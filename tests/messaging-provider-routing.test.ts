@@ -40,6 +40,23 @@ describe('dual email provider routing', () => {
     expect(firstBody.headers).not.toHaveProperty('IdempotencyKey');
   });
 
+  it('fails closed on ambiguous Brevo network and 5xx outcomes', async () => {
+    const fetchMock = vi.fn()
+      .mockRejectedValueOnce(new Error('timeout'))
+      .mockResolvedValueOnce(new Response('provider error', { status: 503 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const config = { ...env, EMAIL_BULK_PROVIDER: 'brevo' };
+    const first = await sendMessage('email', {
+      to: 'person@example.test', text: 'Reminder', purpose: 'bulk', idempotencyKey: 'brevo:timeout',
+    }, config);
+    const second = await sendMessage('email', {
+      to: 'person@example.test', text: 'Reminder', purpose: 'bulk', idempotencyKey: 'brevo:server-error',
+    }, config);
+    expect(first).toMatchObject({ ok: false, retryable: false, safeToFallback: false, reason: 'brevo_delivery_unknown' });
+    expect(second).toMatchObject({ ok: false, retryable: false, safeToFallback: false, reason: 'brevo_http_503_ambiguous' });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it('does not fail over when Brevo confirms an idempotency key was already processed', async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(new Response(
       JSON.stringify({ code: 'duplicate_parameter', message: 'Email for the idempotency key has already been processed' }),
