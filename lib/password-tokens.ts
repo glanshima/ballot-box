@@ -42,6 +42,7 @@ export async function issuePasswordToken(
             AND delivery.status IN ('sending', 'unknown')
             AND (
               ${expectedInvitationAttemptId ?? null}::uuid IS NULL
+              OR delivery.status <> 'sending'
               OR delivery.attempt_id <> ${expectedInvitationAttemptId ?? null}::uuid
             )
         )
