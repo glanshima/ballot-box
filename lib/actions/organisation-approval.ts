@@ -464,6 +464,54 @@ export async function getOrganisationDuplicateReview(applicationId: string): Pro
   }
 }
 
+export async function correctOrganisationDesignatedAdminEmail(applicationId: string, correctedEmail: string): Promise<
+  { ok: true; message: string } | { ok: false; error: string }
+> {
+  try {
+    const actor = await requireSuperAction();
+    const email = correctedEmail.trim().toLowerCase();
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(applicationId)) {
+      return { ok: false, error: 'Invalid application reference.' };
+    }
+    if (email.length > 254 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+      return { ok: false, error: 'Enter a valid email address for the newly designated System Admin.' };
+    }
+    const result = await getDb().execute(sql`
+      WITH email_lock AS MATERIALIZED (
+        SELECT pg_advisory_xact_lock(hashtext('admin-email:' || ${email}))
+      ), target AS MATERIALIZED (
+        SELECT id, designated_admin_email
+        FROM organisation_applications
+        WHERE id=${applicationId}::uuid AND provisioned_organisation_id IS NULL
+        FOR UPDATE
+      ), changed AS (
+        UPDATE organisation_applications a
+        SET designated_admin_email=${email}, updated_at=now()
+        FROM target t, email_lock
+        WHERE a.id=t.id
+          AND lower(trim(t.designated_admin_email)) <> ${email}
+          AND NOT EXISTS (SELECT 1 FROM admins u WHERE lower(trim(u.email))=${email})
+        RETURNING a.id, t.designated_admin_email AS previous_email, a.designated_admin_email AS corrected_email
+      ), recorded AS (
+        INSERT INTO organisation_application_events(application_id,event_type,actor_type,actor_email,details)
+        SELECT id,'duplicate_review_resolved','administrator',${actor.email},
+          jsonb_build_object('decision','replace_designated_admin_email','previousEmail',previous_email,'correctedEmail',corrected_email,'existingAccountReused',false)
+        FROM changed
+        RETURNING application_id
+      )
+      SELECT changed.id FROM changed JOIN recorded ON recorded.application_id=changed.id
+    `);
+    if (!rowsOf<{ id: string }>(result).length) {
+      return { ok: false, error: 'The email was not changed. It may already belong to another account, match the current address, or this application may already have been provisioned. Refresh the application and review its history.' };
+    }
+    revalidatePath('/admin/organisation-applications');
+    return { ok: true, message: 'The designated administrator email was corrected and the duplicate decision was recorded. The existing account was not changed. Resume approval to rerun the duplicate check.' };
+  } catch (error) {
+    console.error('[organisation-application] duplicate email correction failed', error);
+    return { ok: false, error: 'Could not save the corrected administrator email. Refresh and check the application history before retrying.' };
+  }
+}
+
 export async function resolveOrganisationDuplicateReview(applicationId: string, adminId: string): Promise<
   { ok: true; message: string } | { ok: false; error: string }
 > {
