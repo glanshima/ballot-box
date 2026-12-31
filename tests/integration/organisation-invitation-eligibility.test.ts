@@ -104,7 +104,7 @@ enabled('organisation setup invitation eligibility (integration)', () => {
     `);
     const expectBlocked = async () => {
       await makeRetryable();
-      expect(await claim()).toHaveLength(0);
+      expect((await claim()).rows).toHaveLength(0);
     };
 
     const firstClaim = await claim();
