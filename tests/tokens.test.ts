@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { generateToken, hashToken, TOKEN_REGEX, verifyToken } from '@/lib/tokens';
+import { deriveMessageToken, generateToken, hashToken, TOKEN_REGEX, verifyToken } from '@/lib/tokens';
 
 describe('tokens', () => {
   it('generates 32 random bytes as 43 URL-safe chars', () => {
@@ -7,6 +7,23 @@ describe('tokens', () => {
     expect(t).toMatch(TOKEN_REGEX);
     expect(Buffer.from(t, 'base64url')).toHaveLength(32);
     expect(generateToken()).not.toBe(t);
+  });
+
+  it('derives stable, scoped voter tokens for outbox retries', () => {
+    const previous = process.env.HASH_PEPPER;
+    process.env.HASH_PEPPER = 'test-pepper-that-is-long-enough';
+    try {
+      const first = deriveMessageToken('election:voter:invitation:1');
+      const retry = deriveMessageToken('election:voter:invitation:1');
+      const otherMessage = deriveMessageToken('election:voter:reminder:2');
+      expect(first).toMatch(TOKEN_REGEX);
+      expect(first).toBe(retry);
+      expect(otherMessage).not.toBe(first);
+      expect(verifyToken(first, hashToken(first))).toBe(true);
+    } finally {
+      if (previous === undefined) delete process.env.HASH_PEPPER;
+      else process.env.HASH_PEPPER = previous;
+    }
   });
 
   it('hashes with SHA-256 hex (64 chars) and is deterministic', () => {
