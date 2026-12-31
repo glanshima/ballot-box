@@ -102,7 +102,7 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
           .where(sql`${organisationApplicationEvents.applicationId}=${applicationId}::uuid
             AND ${organisationApplicationEvents.eventType}='duplicate_review_resolved'
             AND ${organisationApplicationEvents.details}->>'decision'='reuse_existing_system_admin'
-            AND (${organisationApplicationEvents.details}->>'adminId')=${admins.id}`).limit(1);
+            AND (${organisationApplicationEvents.details}->>'adminId')=${admins.id}::text`).limit(1);
         const adminsWithEmail = resolvedAdmin ? [] : await db.select({ name: admins.name, email: admins.email }).from(admins)
           .where(sql`lower(${admins.email}) = lower(${application.designatedAdminEmail})`).limit(3);
         if (matches.length || adminsWithEmail.length) {
