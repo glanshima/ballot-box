@@ -53,6 +53,9 @@ enabled('organisation setup invitation eligibility (integration)', () => {
     if (!db) return;
     if (applicationId) {
       await db.execute(sql`DELETE FROM organisation_application_invitation_deliveries WHERE application_id=${applicationId}::uuid`);
+      // These immutable event rows belong only to this disposable test fixture.
+      // Remove them before the parent application because their FK is RESTRICT.
+      await db.execute(sql`DELETE FROM organisation_application_events WHERE application_id=${applicationId}::uuid`);
       await db.execute(sql`DELETE FROM organisation_applications WHERE id=${applicationId}::uuid`);
     }
     if (adminId && organisationId) {
