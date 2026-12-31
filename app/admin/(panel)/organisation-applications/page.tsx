@@ -4,7 +4,7 @@ import { resendOrganisationApplicationVerification, reviewOrganisationApplicatio
 import { desc, inArray } from 'drizzle-orm';
 import { requireSuperPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
-import { organisationApplications, organisationApplicationEvents } from '@/lib/db/schema';
+import { organisationApplications, organisationApplicationEvents, organisationApplicationInvitationDeliveries } from '@/lib/db/schema';
 import { StatusBadge } from '@/components/StatusBadge';
 import { OrganisationApprovalFlow } from '@/components/OrganisationApprovalFlow';
 
@@ -16,6 +16,9 @@ export default async function OrganisationApplicationsPage() {
   const applications = await db.select().from(organisationApplications).orderBy(desc(organisationApplications.createdAt));
   const events = applications.length
     ? await db.select().from(organisationApplicationEvents).where(inArray(organisationApplicationEvents.applicationId, applications.map((application) => application.id))).orderBy(desc(organisationApplicationEvents.createdAt))
+    : [];
+  const invitationDeliveries = applications.length
+    ? await db.select().from(organisationApplicationInvitationDeliveries).where(inArray(organisationApplicationInvitationDeliveries.applicationId, applications.map((application) => application.id)))
     : [];
   const eventsByApplication = new Map<string, typeof events>();
   for (const event of events) eventsByApplication.set(event.applicationId, [...(eventsByApplication.get(event.applicationId) ?? []), event]);
@@ -37,7 +40,11 @@ export default async function OrganisationApplicationsPage() {
         </div>
         {applications.length === 0 ? <p className="text-sm text-slate-600">No organisation applications have been received.</p> : (
           <div className="space-y-3">
-            {applications.map((application) => (
+            {applications.map((application) => {
+              const invitationDelivery = invitationDeliveries.find((delivery) => delivery.applicationId === application.id);
+              const invitationSent = invitationDelivery?.status === 'sent'
+                || events.some((event) => event.applicationId === application.id && event.eventType === 'approval_invitation_sent');
+              return (
               <article key={application.id} className="rounded-xl border border-slate-200 p-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
@@ -64,14 +71,16 @@ export default async function OrganisationApplicationsPage() {
                 </div>
                 {application.decisionReason && <p className="mt-3 rounded-lg bg-slate-50 p-3 text-sm"><strong>Review note:</strong> {application.decisionReason}</p>}
                 {application.provisionedOrganisationId && <p className="mt-2 text-xs text-slate-500">Provisioned organisation ID: {application.provisionedOrganisationId}</p>}
-                {application.status === 'approved' && application.provisionedOrganisationId && events.some((event) => event.applicationId === application.id && event.eventType === 'approval_invitation_failed') && !events.some((event) => event.applicationId === application.id && event.eventType === 'approval_invitation_sent') && (
+                {application.status === 'approved' && application.provisionedOrganisationId && !invitationSent && (
                   <div className="mt-4">
                     <OrganisationApprovalFlow
                       applicationId={application.id}
                       reference={application.reference}
                       organisationName={application.organisationName}
-                      officialEmail={application.officialEmail}
+                      invitationEmail={application.designatedAdminEmail}
                       invitationRetryOnly
+                      deliveryStatus={invitationDelivery?.status ?? null}
+                      deliveryStartedAt={invitationDelivery?.startedAt.getTime() ?? null}
                     />
                   </div>
                 )}
@@ -81,7 +90,7 @@ export default async function OrganisationApplicationsPage() {
                       applicationId={application.id}
                       reference={application.reference}
                       organisationName={application.organisationName}
-                      officialEmail={application.officialEmail}
+                      invitationEmail={application.designatedAdminEmail}
                     />
                   </div>
                 )}
@@ -99,7 +108,8 @@ export default async function OrganisationApplicationsPage() {
                   </div>
                 )}
               </article>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>
