@@ -50,24 +50,15 @@ enabled('organisation setup invitation eligibility (integration)', () => {
   });
 
   afterAll(async () => {
-    if (!db) return;
-    if (applicationId) {
-      await db.execute(sql`DELETE FROM organisation_application_invitation_deliveries WHERE application_id=${applicationId}::uuid`);
-      // These immutable event rows belong only to this disposable test fixture.
-      // Remove them before the parent application because their FK is RESTRICT.
-      await db.execute(sql`DELETE FROM organisation_application_events WHERE application_id=${applicationId}::uuid`);
-      await db.execute(sql`DELETE FROM organisation_applications WHERE id=${applicationId}::uuid`);
-    }
-    if (adminId && organisationId) {
-      await db.execute(sql`DELETE FROM admin_organisation_assignments WHERE admin_id=${adminId}::uuid AND organisation_id=${organisationId}::uuid`);
-    }
-    if (organisationId) {
-      // The organisation-insert trigger may create a default entitlement.
-      // Remove only this disposable fixture's entitlement before its parent row.
-      await db.execute(sql`DELETE FROM election_entitlements WHERE organisation_id=${organisationId}::uuid`);
-      await db.execute(sql`DELETE FROM organisations WHERE id=${organisationId}::uuid`);
-    }
-    if (adminId) await db.execute(sql`DELETE FROM admins WHERE id=${adminId}::uuid`);
+    // The application event table is deliberately append-only, including in
+    // the isolated integration database. Its audit rows use RESTRICT foreign
+    // keys, so deleting the fixture would require weakening production
+    // integrity controls. Keep this uniquely named fixture and its parents in
+    // the disposable Neon test branch; each run creates fresh UUIDs and slugs.
+    void db;
+    void applicationId;
+    void adminId;
+    void organisationId;
   });
 
   it('permits a valid pre-payment setup and rejects every invalid eligibility dimension', async () => {
