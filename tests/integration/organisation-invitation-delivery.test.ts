@@ -39,9 +39,10 @@ enabled('organisation invitation delivery claims (integration)', () => {
 
   afterAll(async () => {
     if (applicationId) {
-      await db.execute(sql`DELETE FROM organisation_application_events WHERE application_id = ${applicationId}::uuid`);
+      // Application events are intentionally append-only. Keep the test
+      // application and its audit history in the disposable CI database;
+      // remove only the mutable delivery-claim row.
       await db.execute(sql`DELETE FROM organisation_application_invitation_deliveries WHERE application_id = ${applicationId}::uuid`);
-      await db.delete(organisationApplications).where(sql`id = ${applicationId}::uuid`);
     }
   });
 
