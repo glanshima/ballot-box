@@ -44,6 +44,7 @@ export async function InvitationsSection({
 
   const stats = await outboxStats(id);
   const queued = stats.filter((r) => r.status === 'queued').reduce((n, r) => n + r.n, 0);
+  const unknownDelivery = stats.filter((r) => r.status === 'unknown').reduce((n, r) => n + r.n, 0);
   const queuedLifecycleEmails = stats
     .filter(
       (r) =>
@@ -55,6 +56,12 @@ export async function InvitationsSection({
 
   return (
     <section id="invitations" className="space-y-6 scroll-mt-24">
+      {unknownDelivery > 0 && (
+        <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+          <p className="font-semibold">Delivery outcome needs verification</p>
+          <p className="mt-1">{unknownDelivery} message(s) have an unknown delivery outcome. BallotBox has quarantined these messages and will not retry them automatically. Check the relevant provider logs before any manual resend. If you cannot confirm delivery, contact the BallotBox Administrator for reconciliation.</p>
+        </div>
+      )}
       {can && <SendingPanel electionId={id} queued={queued} />}
       {!can && queuedLifecycleEmails > 0 && <SendingPanel electionId={id} queued={queuedLifecycleEmails} lifecycleOnly />}
 
