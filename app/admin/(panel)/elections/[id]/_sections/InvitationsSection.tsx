@@ -4,6 +4,7 @@ import { HelpTip } from '@/components/HelpTip';
 import { SendingPanel } from '@/components/SendingPanel';
 import { StatusBadge } from '@/components/StatusBadge';
 import { confirmUnknownDeliveryNotSent, resendInvitation, sendInvitations } from '@/lib/actions/invitations';
+import { getAdminUser } from '@/lib/authz';
 import { getDb, rowsOf } from '@/lib/db/client';
 import { messageOutbox, voters, type Election } from '@/lib/db/schema';
 import { outboxStats } from '@/lib/messaging/outbox';
@@ -20,6 +21,7 @@ export async function InvitationsSection({
   stepParam?: string;
 }) {
   const id = election.id;
+  const currentAdmin = await getAdminUser();
   const conditions = [eq(voters.electionId, id)];
   if (q.trim()) {
     conditions.push(
@@ -74,12 +76,16 @@ export async function InvitationsSection({
                     <p className="break-all text-xs">{row.toAddress}</p>
                     <p className="text-xs text-amber-800">Queued {row.createdAt.toLocaleString()}</p>
                   </div>
-                  <ActionForm
-                    action={confirmUnknownDeliveryNotSent.bind(null, id, row.id)}
-                    submitLabel="Confirm not sent"
-                    submitClass="btn btn-secondary btn-sm"
-                    confirm="Only continue after checking the provider logs and confirming this message was not accepted. This records the reconciliation but does not send the message. Continue?"
-                  />
+                  {currentAdmin?.role === 'super_admin' ? (
+                    <ActionForm
+                      action={confirmUnknownDeliveryNotSent.bind(null, id, row.id)}
+                      submitLabel="Confirm not sent"
+                      submitClass="btn btn-secondary btn-sm"
+                      confirm="Only continue after checking the provider logs and confirming this message was not accepted. This records the reconciliation but does not send the message. Continue?"
+                    />
+                  ) : (
+                    <span className="text-xs font-medium text-amber-900">Super Admin reconciliation required</span>
+                  )}
                 </li>
               ))}
             </ul>
