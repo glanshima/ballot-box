@@ -70,6 +70,17 @@ describe('dual email provider routing', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps bulk email queued on Brevo quota rejection instead of spilling into Resend', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response('rate limited', { status: 429 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const result = await sendMessage('email', {
+      to: 'person@example.test', text: 'Reminder', purpose: 'bulk', idempotencyKey: 'bulk:quota:1',
+    }, { ...env, EMAIL_BULK_PROVIDER: 'brevo' });
+    expect(result).toMatchObject({ ok: false, provider: 'brevo', retryable: true, quotaExceeded: true, safeToFallback: true });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('https://api.brevo.com/v3/smtp/email');
+  });
+
   it('fails over from Resend to Brevo only after an explicit HTTP rejection', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response('rate limited', { status: 429 }))
