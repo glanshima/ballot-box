@@ -3,7 +3,7 @@ import { ActionForm } from '@/components/ActionForm';
 import { HelpTip } from '@/components/HelpTip';
 import { SendingPanel } from '@/components/SendingPanel';
 import { StatusBadge } from '@/components/StatusBadge';
-import { confirmUnknownDeliveryNotSent, resendInvitation, sendInvitations } from '@/lib/actions/invitations';
+import { confirmUnknownDeliveryNotSent, resendInvitation, retryReconciledDelivery, sendInvitations } from '@/lib/actions/invitations';
 import { getAdminUser } from '@/lib/authz';
 import { getDb, rowsOf } from '@/lib/db/client';
 import { messageOutbox, voters, type Election } from '@/lib/db/schema';
@@ -49,6 +49,11 @@ export async function InvitationsSection({
     .from(messageOutbox)
     .where(and(eq(messageOutbox.electionId, id), eq(messageOutbox.status, 'unknown'), sql`${messageOutbox.type} <> 'otp'`))
     .orderBy(asc(messageOutbox.createdAt));
+  const reconciledRows = await getDb()
+    .select({ id: messageOutbox.id, type: messageOutbox.type, channel: messageOutbox.channel, toAddress: messageOutbox.toAddress, createdAt: messageOutbox.createdAt })
+    .from(messageOutbox)
+    .where(and(eq(messageOutbox.electionId, id), eq(messageOutbox.status, 'failed'), eq(messageOutbox.lastError, 'administrator_confirmed_no_provider_delivery')))
+    .orderBy(asc(messageOutbox.createdAt));
   const stats = await outboxStats(id);
   const queued = stats.filter((r) => r.status === 'queued').reduce((n, r) => n + r.n, 0);
   const unknownDelivery = stats.filter((r) => r.status === 'unknown').reduce((n, r) => n + r.n, 0);
@@ -90,6 +95,28 @@ export async function InvitationsSection({
               ))}
             </ul>
           )}
+        </div>
+      )}
+      {reconciledRows.length > 0 && (
+        <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-800">
+          <p className="font-semibold">Verified undelivered messages</p>
+          <p className="mt-1">These messages were individually confirmed as not accepted by the provider. Retry only the messages you intend to send.</p>
+          <ul className="mt-3 space-y-2">
+            {reconciledRows.map((row) => (
+              <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white p-3">
+                <div className="min-w-0">
+                  <p className="font-semibold">{row.type.replaceAll('_', ' ')} · {row.channel}</p>
+                  <p className="break-all text-xs">{row.toAddress}</p>
+                </div>
+                <ActionForm
+                  action={retryReconciledDelivery.bind(null, id, row.id)}
+                  submitLabel="Queue this message"
+                  submitClass="btn btn-secondary btn-sm"
+                  confirm="Queue only this message for retry? It will not be sent until the outbox processes it."
+                />
+              </li>
+            ))}
+          </ul>
         </div>
       )}
       {can && <SendingPanel electionId={id} queued={queued} />}
