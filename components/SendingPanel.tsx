@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { ErrorMessage } from './ErrorMessage';
 import { HelpTip } from './HelpTip';
 
-type Summary = { sent: number; failed: number; retried: number; fellBack: number; quotaHit: string[]; pending?: number };
+type Summary = { sent: number; failed: number; unknown?: number; retried: number; fellBack: number; quotaHit: string[]; pending?: number };
 type DeliveryFailure = {
   title?: string;
   message: string;
@@ -101,11 +101,12 @@ export function SendingPanel({ electionId, queued, lifecycleOnly = false }: { el
     <div className="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm text-indigo-950">
       <div className="flex flex-wrap items-center gap-2">
         <p role="status">
-          {remaining > 0 && !paused ? `${lifecycleOnly ? 'Sending election update emails' : 'Sending'}… about ${remaining} left. Keep this page open; a batch goes out every minute.` : paused && !failure ? 'Paused: the daily sending limit was reached. Sending resumes tomorrow (or raise the budget).' : !failure ? 'All queued messages have been processed.' : 'Automatic message processing is paused until the status can be checked again.'}
+          {remaining > 0 && !paused ? `${lifecycleOnly ? 'Sending election update emails' : 'Sending'}… about ${remaining} left. Keep this page open; a batch goes out every minute.` : paused && !failure ? 'Paused: the daily sending limit was reached. Sending resumes tomorrow (or raise the budget).' : !failure && (last?.unknown ?? 0) > 0 ? 'Queue processing stopped with delivery outcomes that need manual provider-log verification.' : !failure ? 'All queued messages have been processed.' : 'Automatic message processing is paused until the status can be checked again.'}
         </p>
         <HelpTip label="Automatic message delivery">While this panel is open, BallotBox processes queued messages in small batches about once a minute. A daily channel limit pauses delivery until the next day. If a status check fails, inspect the voter statuses before manually resending anything.</HelpTip>
       </div>
-      {last && <p className="mt-1 text-indigo-900">Last batch: {last.sent} sent, {last.retried} retrying, {last.fellBack} fell back, {last.failed} failed.</p>}
+      {last && <p className="mt-1 text-indigo-900">Last batch: {last.sent} sent, {last.retried} retrying, {last.fellBack} fell back, {last.failed} failed, {last.unknown ?? 0} need delivery verification.</p>}
+      {last && (last.unknown ?? 0) > 0 && <p role="alert" className="mt-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-950">Some messages have an unknown delivery outcome. Check the relevant provider logs before attempting any resend. These messages are quarantined and will not be retried automatically.</p>}
       {failure && (
         <div className="mt-3 space-y-2">
           <ErrorMessage
