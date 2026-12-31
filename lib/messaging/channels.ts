@@ -103,7 +103,7 @@ export const RETRY_DELAYS_MS = [5 * 60_000, 30 * 60_000, 2 * 3_600_000];
 export const MAX_ATTEMPTS = 4;
 export const retryDelayMs = (attemptsSoFar: number) => RETRY_DELAYS_MS[Math.min(attemptsSoFar - 1, RETRY_DELAYS_MS.length - 1)] ?? RETRY_DELAYS_MS[2]!;
 
-export type FailureAction = 'retry' | 'fallback' | 'wait_quota' | 'failed';
+export type FailureAction = 'retry' | 'fallback' | 'wait_quota' | 'failed' | 'unknown';
 
 /**
  * Decide what happens after a send attempt failed.
@@ -118,10 +118,10 @@ export function onFailure(
   hasNextChannel: boolean,
 ): FailureAction {
   if (r.quotaExceeded) return 'wait_quota';
+  // An ambiguous provider outcome must not be automatically retried or moved
+  // to another channel. A human must reconcile it against provider logs.
+  if (r.safeToFallback === false) return 'unknown';
   if (r.retryable && attemptsAfter < MAX_ATTEMPTS) return 'retry';
-  // Ambiguous outcomes (network, timeout, 5xx, idempotency conflict) must
-  // never spill into another channel: the original provider may have accepted.
-  if (r.safeToFallback === false) return 'failed';
   return hasNextChannel ? 'fallback' : 'failed';
 }
 
