@@ -267,6 +267,7 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
         return { ok: false, completedStages: [...completed], error: message };
       }
 
+      let providerAccepted = false;
       try {
         const raw = await issuePasswordToken(latest.adminId, 'invite');
         const link = `${appUrl()}/admin/reset?token=${encodeURIComponent(raw)}`;
@@ -282,6 +283,7 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
             brandingOrgWebsite: latest.orgWebsite,
           },
         });
+        providerAccepted = true;
         await db.insert(organisationApplicationEvents).values({
           applicationId, eventType: 'approval_invitation_sent', actorType: 'system',
           details: { recipient: latest.adminEmail, expiresInMinutes: 30, attemptId, provider: delivery.provider, providerMessageId: delivery.providerId },
@@ -291,7 +293,7 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
         return { ok: true, completedStages: [...completed].sort((a,b)=>a-b), message: `Setup invitation sent to ${latest.adminEmail}. The link expires in 30 minutes.` };
       } catch (error) {
         console.error('[organisation-application] setup invitation failed', error);
-        const safeToRetry = !(error instanceof EmailDeliveryError) || error.safeToRetry;
+        const safeToRetry = !providerAccepted && (!(error instanceof EmailDeliveryError) || error.safeToRetry);
         await db.insert(organisationApplicationEvents).values({
           applicationId, eventType: safeToRetry ? 'approval_invitation_failed' : 'approval_invitation_unknown', actorType: 'system',
           details: { recipient: latest.adminEmail, attemptId, reason: error instanceof EmailDeliveryError ? error.reason : 'pre_send_or_unexpected_error' },
@@ -307,6 +309,6 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
     return { ok: true, completedStages: [...completed].sort((a,b)=>a-b), message: `Stage ${stage} completed: ${stageLabels[stage - 1]}.` };
   } catch (error) {
     console.error('[organisation-application] approval stage failed', error);
-    return { ok: false, completedStages: [...completed].sort((a,b)=>a-b), error: 'This stage could not be completed. Completed stages have been preserved; you can safely retry.' };
+    return { ok: false, completedStages: [...completed].sort((a,b)=>a-b), error: 'This stage could not be completed. Refresh and review its event history before retrying. Do not resend an invitation while its delivery outcome is uncertain.' };
   }
 }
