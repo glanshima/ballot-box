@@ -29,9 +29,9 @@ enabled('organisation application duplicate checks (integration)', () => {
   it('serializes concurrent provisioning on a shared organisation phone identity', async () => {
     process.env.DATABASE_URL = process.env.TEST_DATABASE_URL!;
     const db = getDb();
-    const suffix = crypto.randomUUID().replace(/\\D/g, '').slice(0, 8);
+    const suffix = crypto.randomUUID().replace(/\D/g, '').slice(0, 8);
     const phone = `+234 803 ${suffix}`;
-    const phoneDigits = phone.replace(/\\D/g, '');
+    const phoneDigits = phone.replace(/\D/g, '');
     const createdIds: string[] = [];
 
     const provision = async (label: string) => {
