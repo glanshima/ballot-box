@@ -145,7 +145,7 @@ export default async function OrganisationApplicationsPage() {
             application_approved: 'Application approved',
             approval_invitation_sent: 'Administrator setup invitation sent',
           };
-          return labels[eventType] ?? eventType.replaceAll('_', ' ').replace(/\\b\\w/g, (letter) => letter.toUpperCase());
+          return labels[eventType] ?? eventType.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
         };
         return (
           <section key={application.id} className="card space-y-3">
