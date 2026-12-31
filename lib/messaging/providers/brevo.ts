@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mapHttpFailure, NETWORK_FAILURE, postJson } from './http';
+import { mapHttpFailure, postJson } from './http';
 import type { MessageProvider } from '../types';
 import { parseEmailSender } from '../email-sender';
 
@@ -21,7 +21,9 @@ export const brevoProvider = (env: Record<string, string | undefined> = process.
       { sender, to: [{ email: msg.to }], subject: msg.subject ?? '', textContent: msg.text, htmlContent: msg.html,
         ...(msg.idempotencyKey ? { headers: { idempotencyKey: brevoIdempotencyKey(msg.idempotencyKey) } } : {}) },
     );
-    if (!res) return NETWORK_FAILURE;
+    // Brevo idempotency expires after 30 minutes. A timeout may have been accepted,
+    // and a delayed retry after that window could send a duplicate, so fail closed.
+    if (!res) return { ok: false, retryable: false, safeToFallback: false, reason: 'brevo_delivery_unknown' };
     if (!res.ok) {
       const failure = await res.json().catch(() => ({})) as { code?: string };
       // Brevo returns 400 duplicate_parameter when this idempotency key was
@@ -29,6 +31,11 @@ export const brevoProvider = (env: Record<string, string | undefined> = process.
       // never send it again through another channel/provider.
       if (failure.code === 'duplicate_parameter') {
         return { ok: false, retryable: false, safeToFallback: false, reason: 'idempotency_duplicate' };
+      }
+      // A 5xx may occur after provider-side acceptance. Do not retry after
+      // Brevo's finite idempotency window or fall through to another channel.
+      if (res.status >= 500) {
+        return { ok: false, retryable: false, safeToFallback: false, reason: `brevo_http_${res.status}_ambiguous` };
       }
       return mapHttpFailure(res.status);
     }
