@@ -283,9 +283,12 @@ jobs:
           test -n "$NEON_PROJECT_ID" || { echo "::error::NEON_PROJECT_ID is not configured."; exit 1; }
           test -n "$NEON_ORG_ID" || { echo "::error::NEON_ORG_ID is not configured."; exit 1; }
 
-      - name: Provision isolated Neon test database
+      - name: Provision a fresh isolated Neon test database
         run: |
-          npm run db:test:setup
+          # Recreate only the dedicated disposable integration branch from the
+          # Neon development branch. This prevents stale migration timestamps
+          # or previous test data from masking newly committed migrations.
+          npm run db:test:setup -- --recreate
           node <<'NODE'
           const fs = require('node:fs');
           const match = fs.readFileSync('.env.test', 'utf8').match(/^TEST_DATABASE_URL=(.*)$/m);
