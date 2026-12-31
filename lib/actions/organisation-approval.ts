@@ -80,7 +80,7 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
       if (!application.emailVerifiedAt) return { ok: false, completedStages: [...completed], error: 'The official organisation email has not been verified.' };
       await record(2);
     } else if (stage === 3) {
-      if (application.potentialDuplicate) return { ok: false, completedStages: [...completed], duplicateReviewRequired: true, error: 'A potential duplicate has been flagged. Review the matching records before approval.' };
+      if (application.potentialDuplicate) return { ok: false, completedStages: [...completed], error: 'A potential duplicate has been flagged. Resolve it before approval.' };
       if (!application.provisionedOrganisationId) {
         const websiteDomain = application.website
           ? new URL(application.website).hostname.replace(/^www\\./, '').toLowerCase()
@@ -113,7 +113,7 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
           return {
             ok: false,
             completedStages: [...completed],
-            duplicateReviewRequired: true,
+            duplicateReviewRequired: adminsWithEmail.length > 0,
             error: `A possible duplicate was found. ${matchDetails.join('; ')}. Compare these records with the application and resolve the duplicate before continuing.`,
           };
         }
