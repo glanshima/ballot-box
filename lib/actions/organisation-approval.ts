@@ -159,7 +159,7 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
         revalidatePath('/admin/organisation-applications');
         revalidatePath('/admin/organisations');
       } else {
-        const [recovered] = await db.select({ organisationId: organisations.id, adminId: admins.id, role: admins.role, accountStatus: admins.accountStatus })
+        const [recovered] = await db.select({ organisationId: organisations.id, adminId: admins.id, role: admins.role, accountStatus: admins.accountStatus, assignmentStatus: adminOrganisationAssignments.status })
           .from(organisationApplications)
           .innerJoin(organisations, eq(organisations.id, organisationApplications.provisionedOrganisationId!))
           .innerJoin(adminOrganisationAssignments, eq(adminOrganisationAssignments.organisationId, organisations.id))
@@ -167,7 +167,7 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
           .where(sql`${organisationApplications.id}=${applicationId}::uuid
             AND ${organisationApplications.status}='approved'
             AND lower(${admins.email})=lower(${organisationApplications.designatedAdminEmail})`).limit(1);
-        if (!recovered || recovered.role !== 'system_admin' || recovered.accountStatus !== 'invitation_pending') {
+        if (!recovered || recovered.role !== 'system_admin' || recovered.accountStatus !== 'invitation_pending' || recovered.assignmentStatus !== 'active') {
           return { ok: false, completedStages: [...completed], error: 'The saved provisioning record is inconsistent. The organisation, designated System Admin and assignment must be reconciled by a Super Admin before approval can continue.' };
         }
         completed.add(4);
@@ -175,13 +175,14 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
     } else if (stage === 5) {
       const [provisioned] = await db.select({
         adminId: admins.id, accountStatus: admins.accountStatus, role: admins.role,
+        assignmentStatus: adminOrganisationAssignments.status,
       }).from(organisationApplications)
         .innerJoin(adminOrganisationAssignments, eq(adminOrganisationAssignments.organisationId, organisationApplications.provisionedOrganisationId!))
         .innerJoin(admins, eq(admins.id, adminOrganisationAssignments.adminId))
         .where(sql`${organisationApplications.id}=${applicationId}::uuid
           AND ${adminOrganisationAssignments.organisationId}=${organisationApplications.provisionedOrganisationId}
           AND lower(${admins.email})=lower(${organisationApplications.designatedAdminEmail})`).limit(1);
-      if (!provisioned || provisioned.role !== 'system_admin' || provisioned.accountStatus !== 'invitation_pending') {
+      if (!provisioned || provisioned.role !== 'system_admin' || provisioned.accountStatus !== 'invitation_pending' || provisioned.assignmentStatus !== 'active') {
         return { ok: false, completedStages: [...completed], error: 'The designated System Admin account is not in the expected invitation-pending state.' };
       }
       await record(5, { verified: true, accountStatus: provisioned.accountStatus });
@@ -206,6 +207,7 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
         organisationId: organisationApplications.provisionedOrganisationId,
         adminId: admins.id, adminName: admins.name, adminEmail: admins.email,
         adminRole: admins.role, adminAccountStatus: admins.accountStatus,
+        assignmentStatus: adminOrganisationAssignments.status,
         orgSettings: organisations.settings,
         orgName: organisations.name, orgAddress: organisations.address, orgPhone: organisations.contactPhone,
         orgEmail: organisations.contactEmail, orgWebsite: organisations.brandingWebsite,
@@ -218,7 +220,7 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
         .innerJoin(organisations, eq(organisations.id, organisationApplications.provisionedOrganisationId!))
         .where(sql`${organisationApplications.id}=${applicationId}::uuid AND lower(${admins.email})=lower(${organisationApplications.designatedAdminEmail})`).limit(1);
       const onboarding = (latest?.orgSettings as Record<string, unknown> | undefined)?.onboarding as Record<string, unknown> | undefined;
-      if (!latest?.organisationId || !latest.adminId || latest.adminRole !== 'system_admin' || latest.adminAccountStatus !== 'invitation_pending') {
+      if (!latest?.organisationId || !latest.adminId || latest.adminRole !== 'system_admin' || latest.adminAccountStatus !== 'invitation_pending' || latest.assignmentStatus !== 'active') {
         return { ok: false, completedStages: [...completed], error: 'The designated System Admin is not in the required invitation-pending state. Reconcile the account before sending an invitation.' };
       }
       if (onboarding?.stage !== 'pre_payment' || onboarding.fullAccessEnabled !== false) {
