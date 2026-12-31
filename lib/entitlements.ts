@@ -5,34 +5,42 @@ import { getDb, rowsOf } from '@/lib/db/client';
 type ClaimedEntitlement = { id: string };
 
 export async function reserveRealElectionEntitlement(organisationId: string): Promise<string> {
-  const result = await getDb().execute(sql`
-    WITH organisation_lock AS MATERIALIZED (
-      SELECT pg_advisory_xact_lock(
-        hashtextextended('election-entitlement:' || ${organisationId}::text, 0)
+  // A waiting statement can retain a snapshot from before the previous lock
+  // holder commits. Retry an empty result in a fresh statement so that a
+  // transient stale snapshot is not mistaken for a genuinely exhausted pool.
+  const maxAttempts = 6;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const result = await getDb().execute(sql`
+      WITH organisation_lock AS MATERIALIZED (
+        SELECT pg_advisory_xact_lock(
+          hashtextextended('election-entitlement:' || ${organisationId}::text, 0)
+        )
+      ), candidate AS (
+        SELECT e.id
+        FROM election_entitlements e
+        CROSS JOIN organisation_lock
+        WHERE e.organisation_id = ${organisationId}::uuid
+          AND e.source <> 'demo'
+          AND e.status = 'available'
+          AND (e.expires_at IS NULL OR e.expires_at > now())
+        ORDER BY e.issued_at, e.id
+        FOR UPDATE OF e
+        LIMIT 1
       )
-    ), candidate AS (
-      SELECT e.id
-      FROM election_entitlements e
-      CROSS JOIN organisation_lock
-      WHERE e.organisation_id = ${organisationId}::uuid
-        AND e.source <> 'demo'
-        AND e.status = 'available'
-        AND (e.expires_at IS NULL OR e.expires_at > now())
-      ORDER BY e.issued_at, e.id
-      FOR UPDATE OF e
-      LIMIT 1
-    )
-    UPDATE election_entitlements e
-    SET status = 'reserved', updated_at = now()
-    FROM candidate c
-    WHERE e.id = c.id
-    RETURNING e.id
-  `);
-  const claimed = rowsOf<ClaimedEntitlement>(result)[0];
-  if (!claimed) {
-    throw new AppError('No paid election entitlement is available. Purchase an election entitlement before creating a real election.', { code: 'ELC_ENTITLEMENT_REQUIRED' });
+      UPDATE election_entitlements e
+      SET status = 'reserved', updated_at = now()
+      FROM candidate c
+      WHERE e.id = c.id
+      RETURNING e.id
+    `);
+    const claimed = rowsOf<ClaimedEntitlement>(result)[0];
+    if (claimed) return claimed.id;
+    if (attempt < maxAttempts - 1) {
+      await new Promise((resolve) => setTimeout(resolve, 20 * (attempt + 1)));
+    }
   }
-  return claimed.id;
+
+  throw new AppError('No paid election entitlement is available. Purchase an election entitlement before creating a real election.', { code: 'ELC_ENTITLEMENT_REQUIRED' });
 }
 
 export async function assignReservedEntitlement(input: {
