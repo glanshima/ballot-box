@@ -122,16 +122,43 @@ export default async function OrganisationApplicationsPage() {
 
       {applications.map((application) => {
         const applicationEvents = eventsByApplication.get(application.id) ?? [];
+        const eventLabel = (eventType: string) => {
+          const labels: Record<string, string> = {
+            application_submitted: 'Application submitted',
+            verification_email_sent: 'Official-email verification sent',
+            official_email_verified: 'Official email verified',
+            official_email_correction_requested: 'Official-email correction requested',
+            official_email_correction_authorisation_sent: 'Email-correction authorisation sent',
+            official_email_correction_confirmed: 'Official email correction confirmed',
+            clarification_requested: 'Clarification requested',
+            application_rejected: 'Application rejected',
+            application_approved: 'Application approved',
+            approval_invitation_sent: 'Administrator setup invitation sent',
+          };
+          return labels[eventType] ?? eventType.replaceAll('_', ' ').replace(/\\b\\w/g, (letter) => letter.toUpperCase());
+        };
         return (
           <section key={application.id} className="card space-y-3">
-            <h2 className="font-bold text-slate-900">Event history — {application.reference}</h2>
-            {applicationEvents.length === 0 ? <p className="hint">No events recorded.</p> : <ol className="space-y-2">
-              {applicationEvents.map((event) => <li key={event.id} className="border-l-2 border-slate-200 pl-3">
-                <p className="text-sm font-medium text-slate-800">{event.eventType.replaceAll('_', ' ')}</p>
-                <p className="text-xs text-slate-500">{event.actorType}{event.actorEmail ? ` · ${event.actorEmail}` : ''} · {event.createdAt.toLocaleString()}</p>
-                {Object.keys(event.details ?? {}).length > 0 && <pre className="mt-1 overflow-x-auto whitespace-pre-wrap text-xs text-slate-600">{JSON.stringify(event.details, null, 2)}</pre>}
-              </li>)}
-            </ol>}
+            <details className="group">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-3">
+                <span className="font-bold text-slate-900">Activity history · {application.reference}</span>
+                <span className="flex items-center gap-2 text-xs font-medium text-slate-500">
+                  {applicationEvents.length} {applicationEvents.length === 1 ? 'event' : 'events'}
+                  <span className="transition-transform group-open:rotate-180" aria-hidden="true">⌄</span>
+                </span>
+              </summary>
+              <div className="mt-4 border-t border-slate-100 pt-3">
+                {applicationEvents.length === 0 ? <p className="hint">No activity has been recorded yet.</p> : <ol className="space-y-4">
+                  {applicationEvents.map((event) => <li key={event.id} className="relative border-l-2 border-slate-200 pb-1 pl-4 last:border-transparent">
+                    <span className="absolute -left-[5px] top-1 h-2 w-2 rounded-full bg-slate-400" aria-hidden="true" />
+                    <p className="text-sm font-semibold text-slate-800">{eventLabel(event.eventType)}</p>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      {event.createdAt.toLocaleString()} · {event.actorType === 'system' ? 'System' : event.actorEmail || 'Administrator'}
+                    </p>
+                  </li>)}
+                </ol>}
+              </div>
+            </details>
           </section>
         );
       })}
