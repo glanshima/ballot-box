@@ -285,7 +285,7 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
       });
       let providerAccepted = false;
       try {
-        const raw = await issuePasswordToken(latest.adminId, 'invite');
+        const raw = await issuePasswordToken(latest.adminId, 'invite', attemptId);
         const link = `${appUrl()}/admin/reset?token=${encodeURIComponent(raw)}`;
         const delivery = await sendAdminSetupEmail({
           to: latest.adminEmail, name: latest.adminName, roleLabel: 'System Admin', link, idempotencyKey: attemptId,
