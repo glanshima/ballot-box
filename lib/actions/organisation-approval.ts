@@ -399,6 +399,73 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
   }
 }
 
+
+export type DuplicateReviewData = {
+  application: { id: string; reference: string; organisationName: string; officialEmail: string; officialPhone: string; designatedAdminName: string; designatedAdminEmail: string };
+  administrator: null | { id: string; name: string; email: string; role: string; accountStatus: string; isActive: boolean; assignments: Array<{ organisationName: string; status: string }> };
+};
+
+export async function getOrganisationDuplicateReview(applicationId: string): Promise<
+  { ok: true; data: DuplicateReviewData } | { ok: false; error: string }
+> {
+  try {
+    await requireSuperAction();
+    if (!/^[0-9a-f-]{36}$/i.test(applicationId)) return { ok: false, error: 'Invalid application reference.' };
+    const db = getDb();
+    const [application] = await db.select({
+      id: organisationApplications.id, reference: organisationApplications.reference,
+      organisationName: organisationApplications.organisationName, officialEmail: organisationApplications.officialEmail,
+      officialPhone: organisationApplications.officialPhone, designatedAdminName: organisationApplications.designatedAdminName,
+      designatedAdminEmail: organisationApplications.designatedAdminEmail,
+    }).from(organisationApplications).where(eq(organisationApplications.id, applicationId)).limit(1);
+    if (!application) return { ok: false, error: 'Application not found.' };
+    const [admin] = await db.select({
+      id: admins.id, name: admins.name, email: admins.email, role: admins.role,
+      accountStatus: admins.accountStatus, isActive: admins.isActive,
+    }).from(admins).where(sql\`lower(\${admins.email})=lower(\${application.designatedAdminEmail})\`).limit(1);
+    const assignments = admin ? await db.select({
+      organisationName: organisations.name, status: adminOrganisationAssignments.status,
+    }).from(adminOrganisationAssignments).innerJoin(organisations, eq(organisations.id, adminOrganisationAssignments.organisationId))
+      .where(eq(adminOrganisationAssignments.adminId, admin.id)) : [];
+    return { ok: true, data: { application, administrator: admin ? { ...admin, assignments } : null } };
+  } catch {
+    return { ok: false, error: 'Could not load duplicate review details. Refresh and try again.' };
+  }
+}
+
+export async function resolveOrganisationDuplicateReview(applicationId: string, adminId: string): Promise<
+  { ok: true; message: string } | { ok: false; error: string }
+> {
+  try {
+    const actor = await requireSuperAction();
+    if (!/^[0-9a-f-]{36}$/i.test(applicationId) || !/^[0-9a-f-]{36}$/i.test(adminId)) return { ok: false, error: 'Invalid review reference.' };
+    const db = getDb();
+    const result = await db.execute(sql\`
+      WITH target AS MATERIALIZED (
+        SELECT a.id, a.designated_admin_email, u.id AS admin_id, u.role, u.is_active
+        FROM organisation_applications a
+        JOIN admins u ON lower(u.email)=lower(a.designated_admin_email)
+        WHERE a.id=\${applicationId}::uuid AND u.id=\${adminId}::uuid
+        FOR UPDATE OF a,u
+      ), eligible AS (
+        SELECT * FROM target WHERE role='system_admin' AND is_active=true
+      ), recorded AS (
+        INSERT INTO organisation_application_events(application_id,event_type,actor_type,actor_email,details)
+        SELECT id,'duplicate_review_resolved','administrator',\${actor.email},
+          jsonb_build_object('decision','reuse_existing_system_admin','adminId',admin_id,'reviewedEmail',designated_admin_email)
+        FROM eligible
+        RETURNING application_id
+      )
+      SELECT application_id FROM recorded
+    \`);
+    if (!rowsOf<{ application_id: string }>(result).length) return { ok: false, error: 'The matching account is not an active System Admin for this application. Do not reuse it; correct the application details or escalate the conflict.' };
+    revalidatePath('/admin/organisation-applications');
+    return { ok: true, message: 'The existing active System Admin has been approved for reuse. Resume the original approval; BallotBox will link this account rather than create a duplicate or send a new setup invitation.' };
+  } catch {
+    return { ok: false, error: 'The duplicate decision could not be recorded. Refresh and verify the application history before retrying.' };
+  }
+}
+
 /**
  * A Super Admin may unlock a new invitation attempt only after checking the
  * provider logs and explicitly confirming that no message was accepted.
