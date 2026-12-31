@@ -109,6 +109,7 @@ export type FailureAction = 'retry' | 'fallback' | 'wait_quota' | 'failed';
  * Decide what happens after a send attempt failed.
  *  - quotaExceeded: NEVER fall back (a quota hit must not spill onto a paid channel); leave queued.
  *  - retryable with attempts left: retry on the same channel.
+ *  - safeToFallback=false: never switch channels after an ambiguous outcome.
  *  - otherwise: next eligible channel, else failed.
  */
 export function onFailure(
