@@ -85,7 +85,7 @@ export function OrganisationApprovalFlow({ applicationId, reference, organisatio
         const result = await runOrganisationApprovalStage(applicationId, stage);
         setCompleted(result.completedStages);
         if (!result.ok) {
-          if (stage === 3 && /duplicate|matching organisation|administrator account/i.test(result.error)) setDuplicateBlocked(true);
+          if (stage === 3 && result.duplicateReviewRequired) setDuplicateBlocked(true);
           if (stage === 8) {
             if (result.error.includes('outcome is unknown') || result.error.includes('outcome could not be confirmed')) setCurrentDeliveryStatus('unknown');
             else if (result.error.includes('already in progress')) setCurrentDeliveryStatus('sending');
@@ -153,8 +153,6 @@ export function OrganisationApprovalFlow({ applicationId, reference, organisatio
 
   const progress = finished ? 360 : Math.min(359, Math.max(completed.length * 45, running ? current * 45 - 1 : 0));
   const activeLabel = finished ? 'Approval completed' : labels[Math.max(0, current - 1)] ?? 'Preparing approval';
-  const duplicateAdminEmail = error.match(/Existing administrator:.*\(([^)]+)\)/i)?.[1] ?? null;
-
   const invitationActionLabel = currentDeliveryStatus === 'failed'
     ? 'Retry setup invitation'
     : currentDeliveryStatus === 'unknown' || currentDeliveryStatus === 'sending'
@@ -234,7 +232,7 @@ export function OrganisationApprovalFlow({ applicationId, reference, organisatio
                   {duplicateBlocked && <>
                     <p className="mt-2 text-sm">Do not resume approval yet. Compare the matching record(s) with this application and resolve the duplicate before running approval again.</p>
                     <div className="mt-3 flex flex-wrap gap-2">
-                      {duplicateAdminEmail && <button type="button" onClick={openDuplicateReview} className="btn btn-primary btn-sm">Review and resolve duplicate</button>}
+                      <button type="button" onClick={openDuplicateReview} className="btn btn-primary btn-sm">Review and resolve duplicate</button>
                       <Link href="/admin/organisations" className="btn btn-secondary btn-sm">Open organisation directory</Link>
                     </div>
                   </>}
