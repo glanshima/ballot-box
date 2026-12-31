@@ -236,7 +236,15 @@ export async function setSystemAdminOrganisation(_p: ActionState, fd: FormData) 
       await db.insert(adminOrganisationAssignments).values({ adminId, organisationId, status: 'active', assignedBy: actor.id })
         .onConflictDoUpdate({ target: [adminOrganisationAssignments.adminId, adminOrganisationAssignments.organisationId], set: { status: 'active', assignedBy: actor.id, effectiveAt: new Date(), expiresAt: null } });
     } else {
-      await db.update(adminOrganisationAssignments).set({ status: 'revoked' }).where(and(eq(adminOrganisationAssignments.adminId, adminId), eq(adminOrganisationAssignments.organisationId, organisationId)));
+      const revoked = await db.update(adminOrganisationAssignments).set({ status: 'revoked' }).where(sql`${adminOrganisationAssignments.adminId}=${adminId}::uuid
+        AND ${adminOrganisationAssignments.organisationId}=${organisationId}::uuid
+        AND NOT EXISTS (
+          SELECT 1 FROM organisation_applications a
+          INNER JOIN organisation_application_invitation_deliveries d ON d.application_id=a.id
+          WHERE a.provisioned_organisation_id=${organisationId}::uuid AND d.status='sending'
+            AND a.designated_admin_email=(SELECT email FROM admins WHERE id=${adminId}::uuid)
+        )`).returning({ adminId: adminOrganisationAssignments.adminId });
+      if (!revoked.length) throw new AppError('This administrator has an invitation delivery in progress. Wait for delivery to finish or reconcile its outcome before revoking the assignment.');
     }
     await logAudit({ actor: actor.email, actorId: actor.id, action: assigned ? 'organisation.admin.assign' : 'organisation.admin.revoke', organisationId, targetType: 'admin', targetId: adminId });
     revalidatePath('/admin/organisations');
