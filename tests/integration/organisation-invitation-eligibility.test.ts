@@ -169,4 +169,64 @@ enabled('organisation setup invitation eligibility (integration)', () => {
     await db.execute(sql`UPDATE organisations SET settings='{"onboarding":{"stage":"paid","fullAccessEnabled":true}}'::jsonb WHERE id=${organisationId}::uuid`);
     await expectBlocked();
   });
+
+  it('reconciles only unknown or stale sending attempts and records the decision atomically', async () => {
+    await db.execute(sql`UPDATE organisation_applications SET status='approved' WHERE id=${applicationId}::uuid`);
+    await db.execute(sql`UPDATE admins SET account_status='invitation_pending',is_active=true WHERE id=${adminId}::uuid`);
+    await db.execute(sql`UPDATE admin_organisation_assignments SET status='active' WHERE admin_id=${adminId}::uuid AND organisation_id=${organisationId}::uuid`);
+    await db.execute(sql`UPDATE organisations SET status='active',settings='{"onboarding":{"stage":"pre_payment","fullAccessEnabled":false}}'::jsonb WHERE id=${organisationId}::uuid`);
+
+    const reconcile = () => rowsOf<{ attempt_id: string }>(db.execute(sql`
+      WITH changed AS (
+        UPDATE organisation_application_invitation_deliveries
+        SET status='failed',last_error='administrator_confirmed_no_delivery',updated_at=now()
+        WHERE application_id=${applicationId}::uuid
+          AND (status='unknown' OR (status='sending' AND started_at < now() - interval '10 minutes'))
+        RETURNING attempt_id,recipient_email
+      ), recorded AS (
+        INSERT INTO organisation_application_events (application_id,event_type,actor_type,actor_email,details)
+        SELECT ${applicationId}::uuid,'approval_invitation_reconciled_not_sent','administrator','test-admin@example.test',
+          jsonb_build_object('attemptId',changed.attempt_id,'recipient',changed.recipient_email,
+            'confirmation','provider_logs_checked_no_delivery')
+        FROM changed RETURNING application_id
+      )
+      SELECT changed.attempt_id FROM changed
+      JOIN recorded ON recorded.application_id=${applicationId}::uuid
+    `));
+
+    const unknownAttempt = crypto.randomUUID();
+    await db.execute(sql`
+      INSERT INTO organisation_application_invitation_deliveries
+        (application_id,status,attempt_id,recipient_email,started_at,updated_at)
+      VALUES (${applicationId}::uuid,'unknown',${unknownAttempt}::uuid,'stage8@example.test',now(),now())
+      ON CONFLICT (application_id) DO UPDATE SET
+        status='unknown',attempt_id=EXCLUDED.attempt_id,recipient_email=EXCLUDED.recipient_email,
+        started_at=now(),updated_at=now()
+    `);
+    const reconciledUnknown = await reconcile();
+    expect(reconciledUnknown).toHaveLength(1);
+    expect(reconciledUnknown[0]!.attempt_id).toBe(unknownAttempt);
+
+    await db.execute(sql`
+      UPDATE organisation_application_invitation_deliveries
+      SET status='sending',started_at=now()
+      WHERE application_id=${applicationId}::uuid
+    `);
+    expect(await reconcile()).toHaveLength(0);
+
+    await db.execute(sql`
+      UPDATE organisation_application_invitation_deliveries
+      SET status='sending',started_at=now() - interval '11 minutes'
+      WHERE application_id=${applicationId}::uuid
+    `);
+    const reconciledStale = await reconcile();
+    expect(reconciledStale).toHaveLength(1);
+
+    const events = rowsOf<{ count: number }>(await db.execute(sql`
+      SELECT count(*)::int AS count FROM organisation_application_events
+      WHERE application_id=${applicationId}::uuid
+        AND event_type='approval_invitation_reconciled_not_sent'
+    `));
+    expect(events[0]!.count).toBe(2);
+  });
 });
