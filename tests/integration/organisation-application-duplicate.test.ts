@@ -16,8 +16,8 @@ enabled('organisation application duplicate checks (integration)', () => {
       SELECT
         regexp_replace(coalesce('+234 (803) 123-4567', ''), '[^0-9]', '', 'g') =
           regexp_replace(coalesce('2348031234567', ''), '[^0-9]', '', 'g') AS formatted_phone_match,
-        regexp_replace(split_part(regexp_replace(lower('https://www.example.org/path'), '^https?://', ''), '/', 1), '^www\\\\.', '') =
-          regexp_replace(split_part(regexp_replace(lower('example.org'), '^https?://', ''), '/', 1), '^www\\\\.', '') AS website_host_match,
+        regexp_replace(split_part(regexp_replace(lower('https://www.example.org/path'), '^https?://', ''), '/', 1), '^www\\.', '') =
+          regexp_replace(split_part(regexp_replace(lower('example.org'), '^https?://', ''), '/', 1), '^www\\.', '') AS website_host_match,
         regexp_replace(coalesce(NULL, ''), '[^0-9]', '', 'g') = '' AS null_phone_is_safe
     `);
     const [row] = rowsOf<{ formatted_phone_match: boolean; website_host_match: boolean; null_phone_is_safe: boolean }>(result);
