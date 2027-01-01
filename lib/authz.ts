@@ -1,6 +1,7 @@
 import { and, eq, gt, isNull, lte, or } from 'drizzle-orm';
 import { notFound, redirect } from 'next/navigation';
 import { cache } from 'react';
+import { cookies } from 'next/headers';
 import { auth } from '@/auth';
 import { AppError } from './action-utils';
 import { getDb } from './db/client';
@@ -83,13 +84,35 @@ export async function requirePlatformPermissionAction(permission: PlatformPermis
 }
 
 
+/**
+ * The active organisation cookie is a UI context hint, never an access grant.
+ * Every use is checked against current active assignments. A single assigned
+ * organisation may be selected implicitly; multiple assignments require an
+ * explicit, previously confirmed switch.
+ */
+async function hasActiveOrganisationContext(user: AdminUser, organisationId: string): Promise<boolean> {
+  const selected = (await cookies()).get('ballotbox_active_organisation')?.value;
+  const now = new Date();
+  const assignments = await getDb().select({ organisationId: adminOrganisationAssignments.organisationId })
+    .from(adminOrganisationAssignments).innerJoin(organisations, eq(organisations.id, adminOrganisationAssignments.organisationId))
+    .where(and(
+      eq(adminOrganisationAssignments.adminId, user.id),
+      eq(adminOrganisationAssignments.status, 'active'),
+      eq(organisations.status, 'active'),
+      lte(adminOrganisationAssignments.effectiveAt, now),
+      or(isNull(adminOrganisationAssignments.expiresAt), gt(adminOrganisationAssignments.expiresAt, now)),
+    ));
+  if (selected) return selected === organisationId && assignments.some((item) => item.organisationId === selected);
+  return assignments.length === 1 && assignments[0].organisationId === organisationId;
+}
+
 /** Election if the user has an active organisation or election assignment. */
 export async function electionFor(user: AdminUser, electionId: string): Promise<Election | null> {
   if (!isUuid(electionId)) return null;
   const election = await getElection(electionId);
   if (!election) return null;
   if (isSuper(user)) return election;
-  if (!election.organisationId) return null;
+  if (!election.organisationId || !(await hasActiveOrganisationContext(user, election.organisationId))) return null;
   const now = new Date();
   const orgAssignment = await getDb().select({ adminId: adminOrganisationAssignments.adminId, role: adminOrganisationAssignments.role, settings: organisations.settings })
     .from(adminOrganisationAssignments)
@@ -242,6 +265,7 @@ export async function getOrganisationAdminRole(user: AdminUser, organisationId: 
 
 export async function hasOrganisationPermission(user: AdminUser, organisationId: string, permission: OrganisationPermission): Promise<boolean> {
   if (isSuper(user)) return true;
+  if (!(await hasActiveOrganisationContext(user, organisationId))) return false;
   const organisationRole = await getOrganisationAdminRole(user, organisationId);
   if (organisationRole !== 'system_admin' && !(organisationRole === 'election_manager' && permission === 'organisation.elections.create')) return false;
   const now = new Date();
