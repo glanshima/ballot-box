@@ -229,7 +229,7 @@ export async function setSystemAdminOrganisation(_p: ActionState, fd: FormData) 
     const db = getDb();
     const [account] = await db.select({ id: admins.id, role: admins.role, accountStatus: admins.accountStatus, isActive: admins.isActive }).from(admins).where(eq(admins.id, adminId)).limit(1);
     const [organisation] = await db.select({ id: organisations.id, status: organisations.status }).from(organisations).where(eq(organisations.id, organisationId)).limit(1);
-    if (!account || account.role === 'super_admin' || !organisation) throw new AppError('Administrator account or organisation not found.');
+    if (!account || account.role !== 'system_admin' || !organisation) throw new AppError('An existing System Admin account and organisation are required. Platform accounts and other administrator roles cannot be assigned through this action.');
     if (assigned && (account.accountStatus === 'deactivated' || !account.isActive)) throw new AppError('Activate this administrator account before assigning organisation access.');
     if (assigned && organisation.status !== 'active') throw new AppError('Activate the organisation before assigning a System Admin.');
     if (assigned) {
