@@ -15,7 +15,7 @@ export default async function AdminsPage({ searchParams }: { searchParams: Promi
   const reviewEmail = params.email?.trim() ?? ''; 
   const db = getDb();
   const [list, availableOrganisations, organisationRows] = await Promise.all([
-    reviewEmail ? db.select().from(admins).where(ilike(admins.email, reviewEmail)).orderBy(asc(admins.name)) : db.selectDistinct().from(admins).innerJoin(adminOrganisationAssignments, eq(adminOrganisationAssignments.adminId, admins.id)).where(eq(adminOrganisationAssignments.role, 'system_admin')).orderBy(asc(admins.name)),
+    reviewEmail ? db.select({ id: admins.id, name: admins.name, email: admins.email, accountStatus: admins.accountStatus }).from(admins).where(ilike(admins.email, reviewEmail)).orderBy(asc(admins.name)) : db.selectDistinct({ id: admins.id, name: admins.name, email: admins.email, accountStatus: admins.accountStatus }).from(admins).innerJoin(adminOrganisationAssignments, eq(adminOrganisationAssignments.adminId, admins.id)).where(eq(adminOrganisationAssignments.role, 'system_admin')).orderBy(asc(admins.name)),
     db.select({ id: organisations.id, name: organisations.name }).from(organisations).orderBy(asc(organisations.name)),
     db.select({ adminId: adminOrganisationAssignments.adminId, name: organisations.name })
       .from(adminOrganisationAssignments)
