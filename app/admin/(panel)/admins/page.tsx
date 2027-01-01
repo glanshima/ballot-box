@@ -16,7 +16,7 @@ export default async function AdminsPage({ searchParams }: { searchParams: Promi
   const reviewEmail = params.email?.trim() ?? ''; 
   const db = getDb();
   const [list, availableOrganisations, organisationRows] = await Promise.all([
-    reviewEmail ? db.select({ id: admins.id, name: admins.name, email: admins.email, accountStatus: admins.accountStatus }).from(admins).where(ilike(admins.email, reviewEmail)).orderBy(asc(admins.name)) : db.select({ id: admins.id, name: admins.name, email: admins.email, accountStatus: admins.accountStatus }).from(admins).where(eq(admins.role, 'system_admin')).orderBy(asc(admins.name)),
+    reviewEmail ? db.select({ id: admins.id, name: admins.name, email: admins.email, accountStatus: admins.accountStatus, role: admins.role }).from(admins).where(ilike(admins.email, reviewEmail)).orderBy(asc(admins.name)) : db.select({ id: admins.id, name: admins.name, email: admins.email, accountStatus: admins.accountStatus, role: admins.role }).from(admins).where(eq(admins.role, 'system_admin')).orderBy(asc(admins.name)),
     db.select({ id: organisations.id, name: organisations.name }).from(organisations).orderBy(asc(organisations.name)),
     db.select({ adminId: adminOrganisationAssignments.adminId, organisationId: adminOrganisationAssignments.organisationId, name: organisations.name })
       .from(adminOrganisationAssignments)
@@ -117,7 +117,7 @@ export default async function AdminsPage({ searchParams }: { searchParams: Promi
                     /></div>
                   </div>
 
-                  <details className="mt-3 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2">
+                  {a.role === 'system_admin' && <details className="mt-3 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2">
                     <summary className="cursor-pointer text-xs font-semibold text-indigo-700">Assign this existing account to another organisation</summary>
                     <p className="mt-2 text-xs text-slate-600">Use this when the same person is already registered with BallotBox. This links the existing account to another organisation; it does not create a second account, change the email or password, or affect existing organisation assignments.</p>
                     {availableOrganisations.filter((org) => !assignedOrganisationIds.get(a.id)?.has(org.id)).length === 0
@@ -133,7 +133,7 @@ export default async function AdminsPage({ searchParams }: { searchParams: Promi
                           </select>
                         </div>
                       </ActionForm>}
-                  </details>
+                  </details>}
 
                   {a.accountStatus === 'invitation_pending' && (
                     <div className="mt-3 space-y-3">
