@@ -47,6 +47,17 @@ export const proxy = auth((req) => {
   const { pathname } = req.nextUrl;
   const isApi = pathname.startsWith('/api/');
 
+  // Temporary safe diagnostics for the password-link first-navigation issue.
+  // Never log the token, full URL, or any other query parameter values.
+  if (pathname === '/admin/reset') {
+    console.info('[password-token] proxy navigation', {
+      requestId: req.headers.get('x-vercel-id') ?? 'unavailable',
+      method: req.method,
+      tokenPresent: req.nextUrl.searchParams.has('token'),
+      queryKeys: [...new Set(req.nextUrl.searchParams.keys())].sort(),
+    });
+  }
+
   // CSRF: state-changing requests must be same-origin (cookies are also SameSite=Lax).
   if (UNSAFE.has(req.method)) {
     if (!isSameOrigin(req)) {
