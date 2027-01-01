@@ -49,7 +49,7 @@ export default async function OrganisationsPage() {
   }
   const [allOrgs, systemAdmins, assignments, unassignedElections, allDepartments, delegatedAccounts, assignmentEvents] = await Promise.all([
     db.select().from(organisations).orderBy(asc(organisations.name)),
-    db.select({ id: admins.id, name: admins.name, status: admins.accountStatus, role: admins.role }).from(admins).orderBy(asc(admins.name)),
+    db.select({ id: admins.id, name: admins.name, email: admins.email, status: admins.accountStatus, isActive: admins.isActive, role: admins.role }).from(admins).orderBy(asc(admins.name)),
     db.select({ adminId: adminOrganisationAssignments.adminId, organisationId: adminOrganisationAssignments.organisationId, role: adminOrganisationAssignments.role, status: adminOrganisationAssignments.status, effectiveAt: adminOrganisationAssignments.effectiveAt, expiresAt: adminOrganisationAssignments.expiresAt })
       .from(adminOrganisationAssignments),
     db.select({ id: elections.id, title: elections.title }).from(elections).where(isNull(elections.organisationId)).orderBy(asc(elections.title)),
@@ -66,7 +66,7 @@ export default async function OrganisationsPage() {
   const assignmentNow = new Date();
   const assigned = new Set(assignments.filter((item) => item.status === 'active' && item.effectiveAt <= assignmentNow && (!item.expiresAt || item.expiresAt > assignmentNow)).map((item) => `${item.adminId}:${item.organisationId}`));
   const activeOrganisations = orgs.filter((org) => org.status === 'active');
-  const eligibleOrganisationAdmins = systemAdmins.filter((account) => account.role !== 'super_admin' && account.status !== 'deactivated');
+  const eligibleOrganisationAdmins = systemAdmins.filter((account) => account.role !== 'super_admin' && account.status !== 'deactivated' && account.isActive);
 
   return (
     <div className="space-y-6">
@@ -176,7 +176,7 @@ export default async function OrganisationsPage() {
                   <label className="label" htmlFor={`existing-admin-${org.id}`}>Administrator account</label>
                   <select className="input" id={`existing-admin-${org.id}`} name="adminId" required defaultValue="">
                     <option value="" disabled>Choose an account</option>
-                    {eligibleOrganisationAdmins.map((account) => <option key={account.id} value={account.id}>{account.name} · {account.status}</option>)}
+                    {eligibleOrganisationAdmins.map((account) => <option key={account.id} value={account.id}>{account.name} · {account.email} · {account.status}</option>)}
                   </select>
                   <label className="label" htmlFor={`existing-admin-role-${org.id}`}>Role in this organisation</label>
                   <select className="input" id={`existing-admin-role-${org.id}`} name="role" defaultValue="election_manager">
