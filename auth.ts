@@ -43,7 +43,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           .limit(1);
         const ok = await bcrypt.compare(parsed.data.password, row?.passwordHash ?? getDummyHash());
         if (!row || !row.isActive || row.accountStatus !== 'active' || !ok) return null;
-        return { id: row.id, email: row.email, name: row.name, role: row.role, sessionVersion: row.sessionVersion };      },
+        return { id: row.id, email: row.email, name: row.name, role: row.role === 'super_admin' || row.role === 'platform_staff' ? row.role : 'administrator', sessionVersion: row.sessionVersion };      },
     }),
   ],
 });
