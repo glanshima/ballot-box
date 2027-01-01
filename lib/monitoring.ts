@@ -138,12 +138,18 @@ function predicates(user: AdminUser, filters: MonitoringFilters, includeStatus =
 }
 
 export async function getMonitoringSnapshot(user: AdminUser, filters: MonitoringFilters = {}): Promise<MonitoringSnapshot> {
-  if (user.role === 'platform_staff' && !(await hasPlatformPermission(user, 'platform.elections.view'))) {
-    throw new AppError('You do not have permission to view platform elections.');
+  const platformElectionAccess = user.role === 'platform_staff' && await hasPlatformPermission(user, 'platform.elections.view');
+  if (user.role === 'platform_staff' && !platformElectionAccess) {
+    const now = new Date();
+    const hasOrganisationAssignment = (await getDb().select({ adminId: (await import('@/lib/db/schema')).adminOrganisationAssignments.adminId })
+      .from((await import('@/lib/db/schema')).adminOrganisationAssignments)
+      .where(sql`admin_id = ${user.id}::uuid AND status = 'active' AND effective_at <= ${now} AND (expires_at IS NULL OR expires_at > ${now})`).limit(1)).length > 0;
+    if (!hasOrganisationAssignment) throw new AppError('You do not have permission to view platform elections.');
   }
   const db = getDb();
   const pageSize = MONITORING_PAGE_SIZE;
   const page = Math.max(1, Math.min(10_000, Math.floor(filters.page ?? 1)));
+  const scopeUser: AdminUser = user.role === 'platform_staff' && !platformElectionAccess ? { ...user, role: 'system_admin' } : user;
   const summaryResult = await db.execute(sql`
     SELECT now() AS server_now, count(*)::int AS total,
       count(*) FILTER (WHERE ${phase} = 'scheduled')::int AS scheduled,
@@ -156,7 +162,7 @@ export async function getMonitoringSnapshot(user: AdminUser, filters: Monitoring
       coalesce(sum(coalesce(v.eligible,0)),0)::int AS eligible_entries,
       coalesce(sum(coalesce(v.participated,0)),0)::int AS participated_entries
     FROM elections e ${voterJoin} ${optionJoin} ${ballotJoin}
-    WHERE ${predicates(user, {}, false)}
+    WHERE ${predicates(scopeUser, {}, false)}
   `);
   const summary = rowsOf<Record<string, unknown>>(summaryResult)[0] ?? {};
   const where = predicates(user, filters);
