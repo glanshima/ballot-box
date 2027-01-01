@@ -783,7 +783,7 @@ export async function setElectionAdmins(electionId: string, _p: ActionState, fd:
     const current = await db.select({ adminId: electionAdmins.adminId, assignedRole: electionAdmins.assignedRole }).from(electionAdmins).where(eq(electionAdmins.electionId, election.id));
     const currentById = new Map(current.map((row) => [row.adminId, row.assignedRole]));
     const drop = current.map((c) => c.adminId).filter((id) => !keep.has(id));
-    const removed = drop.length ? await db.select({ id: admins.id, email: admins.email, name: admins.name, role: admins.role }).from(admins).where(inArray(admins.id, drop)) : [];
+    const removed = drop.length ? await db.select({ id: admins.id, email: admins.email, name: admins.name }).from(admins).where(inArray(admins.id, drop)) : [];
     const history = [
       ...valid.filter((account) => currentById.get(account.id) !== account.role).map((account) => ({
         electionId: election.id, organisationId: election.organisationId, subjectAdminId: account.id,
