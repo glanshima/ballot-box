@@ -24,6 +24,28 @@ export async function issuePasswordToken(adminId: string, purpose: PasswordToken
 }
 
 /**
+ * Checks whether a token may be presented without changing its state.
+ * The actual one-time redemption remains enforced atomically by consumePasswordToken.
+ */
+export async function isPasswordTokenUsable(raw: string): Promise<boolean> {
+  if (!TOKEN_REGEX.test(raw)) return false;
+
+  const [row] = await getDb()
+    .select({ id: adminPasswordTokens.id })
+    .from(adminPasswordTokens)
+    .where(
+      and(
+        eq(adminPasswordTokens.tokenHash, hashToken(raw)),
+        isNull(adminPasswordTokens.usedAt),
+        gt(adminPasswordTokens.expiresAt, new Date()),
+      ),
+    )
+    .limit(1);
+
+  return Boolean(row);
+}
+
+/**
  * Atomically marks a token used and returns its admin. Null when unknown,
  * expired, or already used. Rejection diagnostics intentionally record only a
  * reason code: never the raw token or its hash.
