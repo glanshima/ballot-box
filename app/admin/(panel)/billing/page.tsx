@@ -50,8 +50,8 @@ async function diagnoseBillingQuery<T>(queryName: string, query: PromiseLike<T> 
 
 export default async function BillingPage() {
   const user = await requireAdminPage();
-  const surface = user.role === 'super_admin' || user.role === 'platform_staff' ? 'platform' : 'organisation';
-  if (surface === 'platform') {
+  const platformBillingAccess = user.role === 'super_admin' || (user.role === 'platform_staff' && (await hasPlatformPermission(user, 'platform.billing.view') || await hasPlatformPermission(user, 'platform.billing.finance_review') || await hasPlatformPermission(user, 'platform.billing.final_decision')));
+  if (platformBillingAccess) {
     const canView = await hasPlatformPermission(user, 'platform.billing.view') || await hasPlatformPermission(user, 'platform.billing.finance_review') || await hasPlatformPermission(user, 'platform.billing.final_decision');
     if (!canView) redirect('/admin');
     return <PlatformBilling adminId={user.id} isAdministrator={user.role === 'super_admin'} canFinanceReview={await hasPlatformPermission(user, 'platform.billing.finance_review')} canFinalDecision={await hasPlatformPermission(user, 'platform.billing.final_decision')} />;
