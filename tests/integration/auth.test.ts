@@ -81,7 +81,9 @@ d('admin auth (integration)', () => {
     it('can be consumed exactly once', async () => {
       const a = await makeAdmin();
       const raw = await pt.issuePasswordToken(a.id, 'reset');
+      expect(await pt.isPasswordTokenUsable(raw)).toBe(true);
       expect(await pt.consumePasswordToken(raw)).toMatchObject({ adminId: a.id, purpose: 'reset' });
+      expect(await pt.isPasswordTokenUsable(raw)).toBe(false);
       expect(await pt.consumePasswordToken(raw)).toBeNull();
     });
 
@@ -94,6 +96,7 @@ d('admin auth (integration)', () => {
         purpose: 'reset',
         expiresAt: new Date(Date.now() - 1000),
       });
+      expect(await pt.isPasswordTokenUsable(raw)).toBe(false);
       expect(await pt.consumePasswordToken(raw)).toBeNull();
       const [row] = await db
         .select({ usedAt: s.adminPasswordTokens.usedAt })
