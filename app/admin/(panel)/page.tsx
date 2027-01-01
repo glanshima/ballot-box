@@ -45,6 +45,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const activeAssignment = organisationRoles.find((assignment) => assignment.id === requestedOrganisationId) ?? (organisationRoles.length === 1 ? organisationRoles[0] : null);
   const canCreateElection = isSuper(user) || activeAssignment?.role === 'system_admin' || activeAssignment?.role === 'election_manager';
   if (requestedOrganisationId && !activeAssignment) redirect('/admin/access-denied?reason=assignment');
+  if (organisationRoles.length > 1 && !activeAssignment) redirect('/admin/select-organisation');
   const data = await getMonitoringSnapshot(user, { ...filters, organisationId: activeAssignment?.id });
   const helpText = 'Summary cards cover your full authorized scope; filters affect only the list. Eligible voter entries may count the same person in multiple elections.';
 
