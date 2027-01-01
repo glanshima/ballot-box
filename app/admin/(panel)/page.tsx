@@ -59,7 +59,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         </div>
         {canCreateElection && <Link href="/admin/elections/new" className="btn btn-primary">+ New election</Link>}
       </div>
-      <MonitoringDashboard initialData={data} readOnlyPlatformStaff={user.role === 'platform_staff'} />
+      <MonitoringDashboard initialData={data} readOnlyPlatformStaff={user.role === 'platform_staff' && !activeAssignment} />
     </div>
   );
 }
