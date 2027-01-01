@@ -537,7 +537,7 @@ export async function resolveOrganisationDuplicateReview(applicationId: string, 
     `);
     if (!rowsOf<{ application_id: string }>(result).length) return { ok: false, error: 'The matching account is not an active administrator identity eligible for organisation assignment. Do not reuse it; correct the application details or escalate the conflict.' };
     revalidatePath('/admin/organisation-applications');
-    return { ok: true, message: 'The existing active administrator identity has been approved for this organisation's System Admin assignment. Resume the original approval; BallotBox will link the existing account rather than create a duplicate.' };
+    return { ok: true, message: "The existing active administrator identity has been approved for this organisation's System Admin assignment. Resume the original approval; BallotBox will link the existing account rather than create a duplicate." };
   } catch {
     return { ok: false, error: 'The duplicate decision could not be recorded. Refresh and verify the application history before retrying.' };
   }
