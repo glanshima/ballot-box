@@ -98,7 +98,7 @@ export async function createAdmin(_p: ActionState, fd: FormData) {
       SELECT admin_id AS id FROM inserted_assignment
     `);
     const [created] = rowsOf<{ id: string }>(result);
-    if (!created) throw new AppError('An admin with that email already exists.');
+    if (!created) throw new AppError('An administrator already uses that email. Do not create another account or change the email. Open the existing System Admin account and use “Assign this existing account to another organisation” to grant access to the additional organisation.');
     const raw = await issuePasswordToken(adminId, 'invite');
     const link = resetLink(raw);
     let emailSent = false;
