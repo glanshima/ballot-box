@@ -417,7 +417,6 @@ export async function issueAdminResetLink(adminId: string, purpose: PasswordToke
     if (!target) throw new AppError('Account not found.');
     if (target.role === 'system_admin') await assertNoUnresolvedOrganisationInvitation(adminId);
     if (user.role !== 'super_admin') {
-      if (!['election_manager', 'assistant_election_manager'].includes(target.role)) throw new AppError('Only Super Admins can manage this account.');
       const orgs = await getDb().select({ organisationId: adminOrganisationAssignments.organisationId }).from(adminOrganisationAssignments)
         .where(and(eq(adminOrganisationAssignments.adminId, adminId), eq(adminOrganisationAssignments.status, 'active')));
       const allowed = await Promise.all(orgs.map((item) => hasOrganisationPermission(user, item.organisationId, 'organisation.accounts.manage')));
@@ -452,7 +451,6 @@ export async function resendAdminInvite(adminId: string, _p: ActionState, _fd: F
       .where(and(eq(adminOrganisationAssignments.adminId, adminId), eq(adminOrganisationAssignments.status, 'active')));
     let assignment = assignments[0];
     if (actor.role !== 'super_admin') {
-      if (!['election_manager', 'assistant_election_manager'].includes(target.role)) throw new AppError('Only Super Admins can resend this invitation.');
       const allowed = await Promise.all(assignments.map(async (item) => ({
         item,
         allowed: await hasOrganisationPermission(actor, item.organisationId, 'organisation.accounts.manage'),
@@ -466,7 +464,7 @@ export async function resendAdminInvite(adminId: string, _p: ActionState, _fd: F
     try {
       await sendAdminSetupEmail({
         to: target.email, name: target.name,
-        roleLabel: target.role === 'platform_staff' ? 'BallotBox Platform Staff' : target.role === 'system_admin' ? 'System Admin' : target.role === 'election_manager' ? 'Election Manager' : 'Assistant Election Manager',
+        roleLabel: assignment?.role === 'system_admin' ? 'System Admin' : assignment?.role === 'election_manager' ? 'Election Manager' : assignment?.role === 'assistant_election_manager' ? 'Assistant Election Manager' : target.role === 'platform_staff' ? 'BallotBox Platform Staff' : 'BallotBox Administrator',
         link,
         branding: assignment ? invitationBranding(assignment) : undefined,
       });
@@ -501,7 +499,6 @@ export async function updatePendingAdminEmail(adminId: string, _p: ActionState, 
     let branding: ReturnType<typeof invitationBranding> | undefined;
     let organisationId: string | undefined;
     if (actor.role !== 'super_admin') {
-      if (!['election_manager', 'assistant_election_manager'].includes(target.role)) throw new AppError('Only Super Admins can edit this account.');
       const assignments = await db.select({
         organisationId: adminOrganisationAssignments.organisationId,
         name: organisations.name, email: organisations.contactEmail, phone: organisations.contactPhone,
@@ -562,7 +559,7 @@ export async function updatePendingAdminEmail(adminId: string, _p: ActionState, 
     try {
       await sendAdminSetupEmail({
         to: parsed.email, name: target.name,
-        roleLabel: target.role === 'system_admin' ? 'System Admin' : target.role === 'election_manager' ? 'Election Manager' : 'Assistant Election Manager',
+        roleLabel: organisationId ? 'BallotBox Organisation Administrator' : target.role === 'platform_staff' ? 'BallotBox Platform Staff' : 'BallotBox Administrator',
         link, branding,
       });
       emailSent = true;
