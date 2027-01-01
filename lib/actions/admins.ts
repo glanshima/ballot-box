@@ -538,7 +538,7 @@ export async function updatePendingAdminEmail(adminId: string, _p: ActionState, 
     const parsed = adminCreateSchema.parse({ name: target.name, email: getStr(fd, 'email') });
     if (parsed.email === target.email) throw new AppError('Enter a different email address, or use Resend setup link.');
     const [duplicate] = await db.select({ id: admins.id }).from(admins).where(eq(admins.email, parsed.email)).limit(1);
-    if (duplicate) throw new AppError('Another administrator already uses that email address.');
+    if (duplicate) throw new AppError('That email already belongs to another BallotBox account. Do not merge the accounts or change the email. If this is the same person, cancel email correction and assign the existing System Admin account to the additional organisation from the Admins page.');
 
     const [updated] = await db.update(admins).set({ email: parsed.email }).where(and(
       eq(admins.id, adminId),
