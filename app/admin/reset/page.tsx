@@ -20,9 +20,14 @@ export default async function ResetPage({ searchParams }: { searchParams: Promis
     : 'malformed';
 
   // Safe diagnostics only: never log the raw token, its hash, or account details.
+  // Shape metadata helps identify first-navigation URL/query parsing issues.
   console.info('[password-token] reset page validation', {
     requestId,
     check,
+    tokenPresent: typeof rawToken === 'string',
+    tokenLength: typeof rawToken === 'string' ? rawToken.length : null,
+    tokenHasWhitespace: typeof rawToken === 'string' ? /\\s/.test(rawToken) : null,
+    tokenHasUnexpectedCharacters: typeof rawToken === 'string' ? !/^[A-Za-z0-9_-]*$/.test(rawToken) : null,
     deployment: process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 12) ?? 'unknown',
   });
 
