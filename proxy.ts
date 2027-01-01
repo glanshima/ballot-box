@@ -48,13 +48,27 @@ export const proxy = auth((req) => {
   const isApi = pathname.startsWith('/api/');
 
   // Temporary safe diagnostics for the password-link first-navigation issue.
-  // Never log the token, full URL, or any other query parameter values.
+  // Never log the token, full URL, or any query parameter values.
   if (pathname === '/admin/reset') {
+    const rawReferer = req.headers.get('referer');
+    let refererOrigin: string | null = null;
+    if (rawReferer) {
+      try { refererOrigin = new URL(rawReferer).origin; } catch { /* ignore malformed referer */ }
+    }
     console.info('[password-token] proxy navigation', {
       requestId: req.headers.get('x-vercel-id') ?? 'unavailable',
       method: req.method,
       tokenPresent: req.nextUrl.searchParams.has('token'),
       queryKeys: [...new Set(req.nextUrl.searchParams.keys())].sort(),
+      userAgent: req.headers.get('user-agent')?.slice(0, 180) ?? null,
+      secFetchDest: req.headers.get('sec-fetch-dest'),
+      secFetchMode: req.headers.get('sec-fetch-mode'),
+      secFetchSite: req.headers.get('sec-fetch-site'),
+      secFetchUser: req.headers.get('sec-fetch-user'),
+      purpose: req.headers.get('purpose'),
+      secPurpose: req.headers.get('sec-purpose'),
+      refererPresent: Boolean(rawReferer),
+      refererOrigin,
     });
   }
 
