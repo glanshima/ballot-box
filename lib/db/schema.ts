@@ -26,6 +26,8 @@ export const ADMIN_ACCOUNT_STATUSES = ['invitation_pending', 'active', 'suspende
 export type AdminAccountStatus = (typeof ADMIN_ACCOUNT_STATUSES)[number];
 export const ASSIGNMENT_STATUSES = ['pending', 'active', 'suspended', 'revoked', 'expired'] as const;
 export type AssignmentStatus = (typeof ASSIGNMENT_STATUSES)[number];
+export const ORGANISATION_ADMIN_ROLES = ['system_admin', 'election_manager', 'assistant_election_manager'] as const;
+export type OrganisationAdminRole = (typeof ORGANISATION_ADMIN_ROLES)[number];
 
 /** Admins (including super admins). The first super admin is seeded from env by scripts/bootstrap-admin.ts. */
 export const admins = pgTable('admins', {
@@ -93,10 +95,11 @@ export const departments = pgTable('departments', {
   check('departments_secondary_custom_logo_check', sql`${t.secondaryLogoMode} <> 'custom' OR ${t.secondaryLogoUrl} IS NOT NULL`),
 ]);
 
-/** A user's scope within each organisation; account role remains separate. */
+/** A user's independently assigned role and access scope within each organisation. */
 export const adminOrganisationAssignments = pgTable('admin_organisation_assignments', {
   adminId: uuid('admin_id').notNull().references(() => admins.id, { onDelete: 'cascade' }),
   organisationId: uuid('organisation_id').notNull().references(() => organisations.id, { onDelete: 'restrict' }),
+  role: text('role', { enum: ORGANISATION_ADMIN_ROLES }).notNull(),
   status: text('status', { enum: ASSIGNMENT_STATUSES }).notNull().default('active'),
   assignedBy: uuid('assigned_by').references(() => admins.id, { onDelete: 'set null' }),
   effectiveAt: timestamp('effective_at', { withTimezone: true }).notNull().defaultNow(),
@@ -106,6 +109,7 @@ export const adminOrganisationAssignments = pgTable('admin_organisation_assignme
   primaryKey({ columns: [t.adminId, t.organisationId] }),
   index('admin_organisation_assignments_org_idx').on(t.organisationId, t.status),
   check('admin_org_assignment_status_check', sql`${t.status} IN ('pending','active','suspended','revoked','expired')`),
+  check('admin_org_assignment_role_check', sql`${t.role} IN ('system_admin','election_manager','assistant_election_manager')`),
 ]);
 
 /** Platform-wide defaults managed only by Super Admins. */
