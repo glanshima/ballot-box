@@ -9,11 +9,11 @@ import { BallotBoxBrand } from '@/components/BallotBoxBrand';export default asy
   const user = await requireAdminPage(); // re-check: middleware is not the only guard
   const superAdmin = isSuper(user);
   const now = new Date();
-  const organisationAdmin = user.role !== 'super_admin' && user.role !== 'platform_staff' && (await getDb().select({ adminId: adminOrganisationAssignments.adminId })
+  const organisationAdmin = user.role !== 'super_admin' && (await getDb().select({ adminId: adminOrganisationAssignments.adminId })
     .from(adminOrganisationAssignments).innerJoin(organisations, eq(organisations.id, adminOrganisationAssignments.organisationId))
     .where(and(eq(adminOrganisationAssignments.adminId, user.id), eq(adminOrganisationAssignments.role, 'system_admin'), eq(adminOrganisationAssignments.status, 'active'), eq(organisations.status, 'active'), lte(adminOrganisationAssignments.effectiveAt, now), or(isNull(adminOrganisationAssignments.expiresAt), gt(adminOrganisationAssignments.expiresAt, now)))).limit(1)).length > 0;
   const platformStaff = user.role === 'platform_staff';
-  const assignedOrganisations = !superAdmin && !platformStaff ? await getDb().select({ id: organisations.id, name: organisations.name, role: adminOrganisationAssignments.role })
+  const assignedOrganisations = !superAdmin ? await getDb().select({ id: organisations.id, name: organisations.name, role: adminOrganisationAssignments.role })
     .from(adminOrganisationAssignments).innerJoin(organisations, eq(organisations.id, adminOrganisationAssignments.organisationId))
     .where(and(eq(adminOrganisationAssignments.adminId, user.id), eq(adminOrganisationAssignments.status, 'active'), eq(organisations.status, 'active'), lte(adminOrganisationAssignments.effectiveAt, now), or(isNull(adminOrganisationAssignments.expiresAt), gt(adminOrganisationAssignments.expiresAt, now)))) : [];
   const cookieStore = await cookies();
