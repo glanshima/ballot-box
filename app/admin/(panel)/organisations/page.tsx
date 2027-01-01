@@ -49,7 +49,7 @@ export default async function OrganisationsPage() {
   }
   const [allOrgs, systemAdmins, assignments, unassignedElections, allDepartments, delegatedAccounts, assignmentEvents] = await Promise.all([
     db.select().from(organisations).orderBy(asc(organisations.name)),
-    db.select({ id: admins.id, name: admins.name, status: admins.accountStatus }).from(admins).innerJoin(adminOrganisationAssignments, eq(adminOrganisationAssignments.adminId, admins.id)).where(eq(adminOrganisationAssignments.role, 'system_admin')).orderBy(asc(admins.name)),
+    db.select({ id: admins.id, name: admins.name, status: admins.accountStatus, role: admins.role }).from(admins).orderBy(asc(admins.name)),
     db.select({ adminId: adminOrganisationAssignments.adminId, organisationId: adminOrganisationAssignments.organisationId, role: adminOrganisationAssignments.role, status: adminOrganisationAssignments.status, effectiveAt: adminOrganisationAssignments.effectiveAt, expiresAt: adminOrganisationAssignments.expiresAt })
       .from(adminOrganisationAssignments),
     db.select({ id: elections.id, title: elections.title }).from(elections).where(isNull(elections.organisationId)).orderBy(asc(elections.title)),
@@ -66,6 +66,7 @@ export default async function OrganisationsPage() {
   const assignmentNow = new Date();
   const assigned = new Set(assignments.filter((item) => item.status === 'active' && item.effectiveAt <= assignmentNow && (!item.expiresAt || item.expiresAt > assignmentNow)).map((item) => `${item.adminId}:${item.organisationId}`));
   const activeOrganisations = orgs.filter((org) => org.status === 'active');
+  const eligibleOrganisationAdmins = systemAdmins.filter((account) => account.role !== 'super_admin' && account.status !== 'deactivated');
 
   return (
     <div className="space-y-6">
@@ -145,9 +146,9 @@ export default async function OrganisationsPage() {
             </div>} access={<>
             <div>
               <div className="mb-2 flex items-center gap-2"><h4 className="text-sm font-semibold text-slate-800">System Admin access</h4><HelpTip label="System Admin organisation access">Assigning grants this System Admin access to this organisation only. Revoking removes that organisation access; it does not delete or suspend the administrator’s account.</HelpTip></div>
-              {superAdmin && (systemAdmins.length === 0 ? <p className="text-sm text-slate-600">Create a System Admin on the Admins page first.</p> : (
+              {superAdmin && (eligibleOrganisationAdmins.length === 0 ? <p className="text-sm text-slate-600">Create a System Admin on the Admins page first.</p> : (
                 <ul className="divide-y divide-slate-100">
-                  {systemAdmins.map((account) => {
+                  {eligibleOrganisationAdmins.map((account) => {
                     const hasAccess = assigned.has(`${account.id}:${org.id}`);
                     return <li key={account.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                       <span className="text-sm text-slate-700">{account.name}</span>
