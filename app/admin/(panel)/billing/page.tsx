@@ -51,7 +51,7 @@ async function diagnoseBillingQuery<T>(queryName: string, query: PromiseLike<T> 
 
 export default async function BillingPage() {
   const user = await requireAdminPage();
-  const surface = billingSurfaceForRole(user.role);
+  const surface = user.role === 'super_admin' || user.role === 'platform_staff' ? 'platform' : 'organisation';
   if (surface === 'platform') {
     const canView = await hasPlatformPermission(user, 'platform.billing.view') || await hasPlatformPermission(user, 'platform.billing.finance_review') || await hasPlatformPermission(user, 'platform.billing.final_decision');
     if (!canView) redirect('/admin');
@@ -62,6 +62,7 @@ export default async function BillingPage() {
   const db = getDb();
   const orgs = await billingOrganisationsForSystemAdmin(user);
   const orgIds = orgs.map((org) => org.id);
+  if (orgIds.length === 0) redirect('/admin');
   const [orders, credits] = orgIds.length ? await Promise.all([
     db.select({ id: electionOrders.id, organisationId: electionOrders.organisationId, amountMinor: electionOrders.amountMinor, currency: electionOrders.currency, paymentMethod: electionOrders.paymentMethod, status: electionOrders.status, createdAt: electionOrders.createdAt, reference: paymentTransactions.providerReference, paymentStatus: paymentTransactions.status, needsEvidenceResubmission: sql<boolean>`EXISTS (SELECT 1 FROM billing_manual_payment_recommendations r WHERE r.payment_id = payment_transactions.id AND r.recommendation = 'more_information' AND r.review_round = (SELECT max(r2.review_round) FROM billing_manual_payment_recommendations r2 WHERE r2.payment_id = payment_transactions.id))` })
       .from(electionOrders).leftJoin(paymentTransactions, eq(paymentTransactions.orderId, electionOrders.id)).where(inArray(electionOrders.organisationId, orgIds)).orderBy(desc(paymentTransactions.createdAt), desc(electionOrders.createdAt)),
