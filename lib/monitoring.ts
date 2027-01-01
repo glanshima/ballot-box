@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import { getDb, rowsOf } from '@/lib/db/client';
 import { hasPlatformPermission, type AdminUser } from '@/lib/authz';
 import { AppError } from '@/lib/action-utils';
+import { adminOrganisationAssignments } from '@/lib/db/schema';
 import { CLOSING_SOON_MINUTES, MONITORING_PAGE_SIZE } from '@/lib/monitoring-config';
 
 export type MonitoringStatus = 'scheduled' | 'live' | 'draft' | 'closed' | 'published';
@@ -141,8 +142,8 @@ export async function getMonitoringSnapshot(user: AdminUser, filters: Monitoring
   const platformElectionAccess = user.role === 'platform_staff' && await hasPlatformPermission(user, 'platform.elections.view');
   if (user.role === 'platform_staff' && !platformElectionAccess) {
     const now = new Date();
-    const hasOrganisationAssignment = (await getDb().select({ adminId: (await import('@/lib/db/schema')).adminOrganisationAssignments.adminId })
-      .from((await import('@/lib/db/schema')).adminOrganisationAssignments)
+    const hasOrganisationAssignment = (await getDb().select({ adminId: adminOrganisationAssignments.adminId })
+      .from(adminOrganisationAssignments)
       .where(sql`admin_id = ${user.id}::uuid AND status = 'active' AND effective_at <= ${now} AND (expires_at IS NULL OR expires_at > ${now})`).limit(1)).length > 0;
     if (!hasOrganisationAssignment) throw new AppError('You do not have permission to view platform elections.');
   }
