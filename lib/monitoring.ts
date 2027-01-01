@@ -163,10 +163,10 @@ export async function getMonitoringSnapshot(user: AdminUser, filters: Monitoring
       coalesce(sum(coalesce(v.eligible,0)),0)::int AS eligible_entries,
       coalesce(sum(coalesce(v.participated,0)),0)::int AS participated_entries
     FROM elections e ${voterJoin} ${optionJoin} ${ballotJoin}
-    WHERE ${predicates(scopeUser, {}, false)}
+    WHERE ${predicates(scopeUser, { organisationId: filters.organisationId }, false)}
   `);
   const summary = rowsOf<Record<string, unknown>>(summaryResult)[0] ?? {};
-  const where = predicates(user, filters);
+  const where = predicates(scopeUser, filters);
   const offset = (page - 1) * pageSize;
   const [pageResult, managerResult, filteredCountResult] = await Promise.all([
     db.execute(sql`
@@ -200,7 +200,7 @@ export async function getMonitoringSnapshot(user: AdminUser, filters: Monitoring
     db.execute(sql`
       SELECT DISTINCT a.id, a.name
       FROM admins a JOIN election_admins ea ON ea.admin_id = a.id JOIN elections e ON e.id = ea.election_id
-      WHERE a.is_active = true AND a.account_status = 'active' AND ${predicates(user, {}, false)}
+      WHERE a.is_active = true AND a.account_status = 'active' AND ${predicates(scopeUser, { organisationId: filters.organisationId }, false)}
       ORDER BY a.name
     `),
     db.execute(sql`
