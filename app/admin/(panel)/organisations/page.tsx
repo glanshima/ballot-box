@@ -170,6 +170,22 @@ export default async function OrganisationsPage() {
               </div>
               <p className="hint mt-2">Each account receives a single-use setup link. Assign Election Managers to individual elections below.</p>
               <details className="mt-3 rounded-lg border border-slate-200 p-3">
+                <summary className="cursor-pointer text-sm font-semibold text-slate-700">Assign an existing administrator account</summary>
+                <p className="mt-2 text-xs text-slate-600">Select an existing BallotBox identity and explicitly assign its role in this organisation. Its roles in other organisations remain unchanged.</p>
+                {eligibleOrganisationAdmins.length === 0 ? <p className="hint mt-2">No eligible existing administrator accounts are available.</p> : <ActionForm action={setDelegatedAccountOrganisationAccess} className="mt-3 grid gap-2" submitLabel="Assign existing account" submitClass="btn btn-primary btn-sm">
+                  <label className="label" htmlFor={`existing-admin-${org.id}`}>Administrator account</label>
+                  <select className="input" id={`existing-admin-${org.id}`} name="adminId" required defaultValue="">
+                    <option value="" disabled>Choose an account</option>
+                    {eligibleOrganisationAdmins.map((account) => <option key={account.id} value={account.id}>{account.name} · {account.status}</option>)}
+                  </select>
+                  <label className="label" htmlFor={`existing-admin-role-${org.id}`}>Role in this organisation</label>
+                  <select className="input" id={`existing-admin-role-${org.id}`} name="role" defaultValue="election_manager">
+                    <option value="system_admin">System Admin</option><option value="election_manager">Election Manager</option><option value="assistant_election_manager">Assistant Election Manager</option>
+                  </select>
+                  <input type="hidden" name="organisationId" value={org.id}/><input type="hidden" name="assigned" value="true"/>
+                </ActionForm>}
+              </details>
+              <details className="mt-3 rounded-lg border border-slate-200 p-3">
                 <summary className="cursor-pointer text-sm font-semibold text-slate-700 inline-flex items-center gap-1">Organisation access history <HelpTip label="Organisation access history">Shows recent assignments and revocations, who performed them and when. Use this history to investigate access changes; it is not a complete sign-in log.</HelpTip></summary>
                 <p className="mt-2 text-xs text-slate-500">Recent System Admin and delegated-account assignment/revocation events.</p>
                 {assignmentEvents.filter((event) => event.organisationId === org.id).length === 0
