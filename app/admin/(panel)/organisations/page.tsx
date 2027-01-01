@@ -1,4 +1,4 @@
-import { asc, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { redirect } from 'next/navigation';
 import { ActionForm } from '@/components/ActionForm';
 import { HelpTip } from '@/components/HelpTip';
@@ -20,7 +20,9 @@ export default async function OrganisationsPage() {
   const user = await requireAdminPage();
   const superAdmin = isSuper(user);
   const db = getDb();
-  if (user.role === 'platform_staff') {
+  const hasTenantSystemAdminAssignment = !superAdmin && (await db.select({ adminId: adminOrganisationAssignments.adminId }).from(adminOrganisationAssignments)
+    .where(and(eq(adminOrganisationAssignments.adminId, user.id), eq(adminOrganisationAssignments.role, 'system_admin'), eq(adminOrganisationAssignments.status, 'active'))).limit(1)).length > 0;
+  if (user.role === 'platform_staff' && !hasTenantSystemAdminAssignment) {
     if (!(await hasPlatformPermission(user, 'platform.organisations.view'))) redirect('/admin/access-denied?reason=permission');
     const directory = await db.select({
       id: organisations.id, name: organisations.name, slug: organisations.slug,
