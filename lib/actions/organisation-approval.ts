@@ -182,13 +182,13 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
                   WHERE e.application_id=a.id AND e.event_type='duplicate_review_resolved'
                     AND e.details->>'decision'='reuse_existing_system_admin'
                     AND lower(u.email)=lower(a.designated_admin_email)
-                    AND u.role <> 'super_admin' AND u.is_active=true
+                    AND u.role='system_admin' AND u.is_active=true
                 )
               )
             RETURNING id
           ), reused_admin AS (
             SELECT u.id FROM target a JOIN admins u ON lower(u.email)=lower(a.designated_admin_email)
-            WHERE u.role <> 'super_admin' AND u.is_active=true
+            WHERE u.role='system_admin' AND u.is_active=true
               AND EXISTS (SELECT 1 FROM organisation_application_events e
                 WHERE e.application_id=a.id AND e.event_type='duplicate_review_resolved'
                   AND e.details->>'decision'='reuse_existing_system_admin'
@@ -525,7 +525,7 @@ export async function resolveOrganisationDuplicateReview(applicationId: string, 
         WHERE a.id=${applicationId}::uuid AND u.id=${adminId}::uuid
         FOR UPDATE OF a,u
       ), eligible AS (
-        SELECT * FROM target WHERE role <> 'super_admin' AND is_active=true
+        SELECT * FROM target WHERE role='system_admin' AND is_active=true
       ), recorded AS (
         INSERT INTO organisation_application_events(application_id,event_type,actor_type,actor_email,details)
         SELECT id,'duplicate_review_resolved','administrator',${actor.email},
@@ -535,9 +535,9 @@ export async function resolveOrganisationDuplicateReview(applicationId: string, 
       )
       SELECT application_id FROM recorded
     `);
-    if (!rowsOf<{ application_id: string }>(result).length) return { ok: false, error: 'The matching account is not an active administrator identity eligible for organisation assignment. Do not reuse it; correct the application details or escalate the conflict.' };
+    if (!rowsOf<{ application_id: string }>(result).length) return { ok: false, error: 'The matching account is not an active System Admin eligible for this reuse decision. Do not reuse it; correct the application details or escalate the conflict.' };
     revalidatePath('/admin/organisation-applications');
-    return { ok: true, message: "The existing active administrator identity has been approved for this organisation's System Admin assignment. Resume the original approval; BallotBox will link the existing account rather than create a duplicate." };
+    return { ok: true, message: "The existing active System Admin has been approved for reuse. Resume the original approval; BallotBox will link this account rather than create a duplicate." };
   } catch {
     return { ok: false, error: 'The duplicate decision could not be recorded. Refresh and verify the application history before retrying.' };
   }
