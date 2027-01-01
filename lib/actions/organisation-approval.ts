@@ -182,13 +182,13 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
                   WHERE e.application_id=a.id AND e.event_type='duplicate_review_resolved'
                     AND e.details->>'decision'='reuse_existing_system_admin'
                     AND lower(u.email)=lower(a.designated_admin_email)
-                    AND u.role='system_admin' AND u.is_active=true
+                    AND u.role <> 'super_admin' AND u.is_active=true
                 )
               )
             RETURNING id
           ), reused_admin AS (
             SELECT u.id FROM target a JOIN admins u ON lower(u.email)=lower(a.designated_admin_email)
-            WHERE u.role='system_admin' AND u.is_active=true
+            WHERE u.role <> 'super_admin' AND u.is_active=true
               AND EXISTS (SELECT 1 FROM organisation_application_events e
                 WHERE e.application_id=a.id AND e.event_type='duplicate_review_resolved'
                   AND e.details->>'decision'='reuse_existing_system_admin'
@@ -202,8 +202,8 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
           ), selected_admin AS (
             SELECT id FROM new_admin UNION ALL SELECT id FROM reused_admin
           ), assignment AS (
-            INSERT INTO admin_organisation_assignments (admin_id,organisation_id,assigned_by,status)
-            SELECT u.id,o.id,${actor.id}::uuid,'active' FROM selected_admin u CROSS JOIN new_org o
+            INSERT INTO admin_organisation_assignments (admin_id,organisation_id,role,assigned_by,status)
+            SELECT u.id,o.id,'system_admin',${actor.id}::uuid,'active' FROM selected_admin u CROSS JOIN new_org o
             RETURNING admin_id,organisation_id
           ), approved AS (
             UPDATE organisation_applications a SET status='approved',
@@ -233,7 +233,7 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
         revalidatePath('/admin/organisation-applications');
         revalidatePath('/admin/organisations');
       } else {
-        const [recovered] = await db.select({ organisationId: organisations.id, adminId: admins.id, role: admins.role, accountStatus: admins.accountStatus, assignmentStatus: adminOrganisationAssignments.status })
+        const [recovered] = await db.select({ organisationId: organisations.id, adminId: admins.id, role: adminOrganisationAssignments.role, accountStatus: admins.accountStatus, assignmentStatus: adminOrganisationAssignments.status })
           .from(organisationApplications)
           .innerJoin(organisations, eq(organisations.id, organisationApplications.provisionedOrganisationId!))
           .innerJoin(adminOrganisationAssignments, eq(adminOrganisationAssignments.organisationId, organisations.id))
@@ -248,7 +248,7 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
       }
     } else if (stage === 5) {
       const [provisioned] = await db.select({
-        adminId: admins.id, accountStatus: admins.accountStatus, role: admins.role,
+        adminId: admins.id, accountStatus: admins.accountStatus, role: adminOrganisationAssignments.role,
         assignmentStatus: adminOrganisationAssignments.status,
       }).from(organisationApplications)
         .innerJoin(adminOrganisationAssignments, eq(adminOrganisationAssignments.organisationId, organisationApplications.provisionedOrganisationId!))
@@ -337,8 +337,8 @@ export async function runOrganisationApprovalStage(applicationId: string, stage:
           INNER JOIN organisations o ON o.id=a.provisioned_organisation_id
           WHERE a.id=${applicationId}::uuid AND a.status='approved'
             AND a.provisioned_organisation_id IS NOT NULL
-            AND u.role='system_admin' AND u.account_status='invitation_pending' AND u.is_active=true
-            AND aoa.status='active' AND o.status='active'
+            AND u.account_status='invitation_pending' AND u.is_active=true
+            AND aoa.role='system_admin' AND aoa.status='active' AND o.status='active'
             AND o.settings->'onboarding'->>'stage'='pre_payment'
             AND o.settings->'onboarding'->>'fullAccessEnabled'='false'
           FOR UPDATE OF a,u,aoa,o
@@ -525,7 +525,7 @@ export async function resolveOrganisationDuplicateReview(applicationId: string, 
         WHERE a.id=${applicationId}::uuid AND u.id=${adminId}::uuid
         FOR UPDATE OF a,u
       ), eligible AS (
-        SELECT * FROM target WHERE role='system_admin' AND is_active=true
+        SELECT * FROM target WHERE role <> 'super_admin' AND is_active=true
       ), recorded AS (
         INSERT INTO organisation_application_events(application_id,event_type,actor_type,actor_email,details)
         SELECT id,'duplicate_review_resolved','administrator',${actor.email},
@@ -535,9 +535,9 @@ export async function resolveOrganisationDuplicateReview(applicationId: string, 
       )
       SELECT application_id FROM recorded
     `);
-    if (!rowsOf<{ application_id: string }>(result).length) return { ok: false, error: 'The matching account is not an active System Admin for this application. Do not reuse it; correct the application details or escalate the conflict.' };
+    if (!rowsOf<{ application_id: string }>(result).length) return { ok: false, error: 'The matching account is not an active administrator identity eligible for organisation assignment. Do not reuse it; correct the application details or escalate the conflict.' };
     revalidatePath('/admin/organisation-applications');
-    return { ok: true, message: 'The existing active System Admin has been approved for reuse. Resume the original approval; BallotBox will link this account rather than create a duplicate or send a new setup invitation.' };
+    return { ok: true, message: 'The existing active administrator identity has been approved for this organisation's System Admin assignment. Resume the original approval; BallotBox will link the existing account rather than create a duplicate.' };
   } catch {
     return { ok: false, error: 'The duplicate decision could not be recorded. Refresh and verify the application history before retrying.' };
   }
