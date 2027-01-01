@@ -308,20 +308,28 @@ export async function setDelegatedAccountOrganisationAccess(_p: ActionState, fd:
     const organisationId = getStr(fd, 'organisationId') ?? '';
     const adminId = getStr(fd, 'adminId') ?? '';
     const assigned = getStr(fd, 'assigned') === 'true';
+    const requestedRole = getStr(fd, 'role') ?? '';
     if (!isUuid(organisationId) || !isUuid(adminId)) throw new AppError('Account or organisation not found.');
     const actor = await requireOrganisationAction(organisationId, 'organisation.accounts.manage');
     const db = getDb();
-    const [target] = await db.select({ id: admins.id, role: admins.role, accountStatus: admins.accountStatus, isActive: admins.isActive }).from(admins).where(eq(admins.id, adminId)).limit(1);
-    if (!target || (target.role !== 'election_manager' && target.role !== 'assistant_election_manager')) {
-      throw new AppError('Only Election Manager and Assistant Election Manager accounts can be managed here.');
-    }
+    const [target] = await db.select({ id: admins.id, role: admins.role, accountStatus: admins.accountStatus, isActive: admins.isActive })
+      .from(admins).where(eq(admins.id, adminId)).limit(1);
+    if (!target || target.role === 'super_admin') throw new AppError('Administrator account not found.');
     if (assigned && (target.accountStatus === 'deactivated' || !target.isActive)) throw new AppError('Activate this administrator account before restoring organisation access.');
+    const [currentAssignment] = await db.select({ role: adminOrganisationAssignments.role })
+      .from(adminOrganisationAssignments)
+      .where(and(eq(adminOrganisationAssignments.adminId, adminId), eq(adminOrganisationAssignments.organisationId, organisationId))).limit(1);
+    const role = requestedRole || currentAssignment?.role || (target.role === 'system_admin' || target.role === 'election_manager' || target.role === 'assistant_election_manager' ? target.role : '');
+    if (assigned && !['system_admin', 'election_manager', 'assistant_election_manager'].includes(role)) {
+      throw new AppError('Choose a valid organisation role for this administrator.');
+    }
     if (assigned) {
       await db.insert(adminOrganisationAssignments).values({
-        adminId, organisationId, role: target.role as 'election_manager' | 'assistant_election_manager', status: 'active', assignedBy: actor.id, effectiveAt: new Date(), expiresAt: null,
+        adminId, organisationId, role: role as 'system_admin' | 'election_manager' | 'assistant_election_manager',
+        status: 'active', assignedBy: actor.id, effectiveAt: new Date(), expiresAt: null,
       }).onConflictDoUpdate({
         target: [adminOrganisationAssignments.adminId, adminOrganisationAssignments.organisationId],
-        set: { role: target.role as 'election_manager' | 'assistant_election_manager', status: 'active', assignedBy: actor.id, effectiveAt: new Date(), expiresAt: null },
+        set: { role: role as 'system_admin' | 'election_manager' | 'assistant_election_manager', status: 'active', assignedBy: actor.id, effectiveAt: new Date(), expiresAt: null },
       });
     } else {
       await db.update(adminOrganisationAssignments).set({ status: 'revoked' }).where(and(
@@ -332,10 +340,10 @@ export async function setDelegatedAccountOrganisationAccess(_p: ActionState, fd:
     await logAudit({
       actor: actor.email, actorId: actor.id,
       action: assigned ? 'organisation.delegated_account.assign' : 'organisation.delegated_account.revoke',
-      organisationId, targetType: 'admin', targetId: adminId, meta: { role: target.role },
+      organisationId, targetType: 'admin', targetId: adminId, meta: { role },
     });
     revalidatePath('/admin/organisations');
     revalidatePath('/admin/admins');
-    return assigned ? 'Account access restored for this organisation.' : 'Account access revoked for this organisation.';
+    return assigned ? 'Organisation access assigned or restored.' : 'Organisation access revoked.';
   });
 }
