@@ -32,8 +32,8 @@ enabled('organisation setup invitation eligibility (integration)', () => {
     `));
     organisationId = org[0]!.id;
     await db.execute(sql`
-      INSERT INTO admin_organisation_assignments (admin_id,organisation_id,status)
-      VALUES (${adminId}::uuid,${organisationId}::uuid,'active')
+      INSERT INTO admin_organisation_assignments (admin_id,organisation_id,role,status)
+      VALUES (${adminId}::uuid,${organisationId}::uuid,'system_admin','active')
     `);
     const app = rowsOf<{ id: string }>(await db.execute(sql`
       INSERT INTO organisation_applications (
