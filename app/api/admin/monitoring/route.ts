@@ -28,10 +28,10 @@ export async function GET(request: Request) {
       .where(and(eq(adminOrganisationAssignments.adminId, user.id), eq(adminOrganisationAssignments.status, 'active'), eq(organisations.status, 'active'), lte(adminOrganisationAssignments.effectiveAt, now), or(isNull(adminOrganisationAssignments.expiresAt), gt(adminOrganisationAssignments.expiresAt, now))));
     if (requestedOrganisationId && !assignments.some((item) => item.id === requestedOrganisationId)) return NextResponse.json({ error: 'Your active organisation assignment has changed. Select an organisation again.' }, { status: 403, headers: { 'Cache-Control': 'no-store' } });
     if (!requestedOrganisationId && assignments.length > 1) return NextResponse.json({ error: 'Select an organisation before refreshing monitoring.' }, { status: 409, headers: { 'Cache-Control': 'no-store' } });
-    if (!requestedOrganisationId && assignments.length === 1) activeOrganisationId = assignments[0].id;
+    if (!requestedOrganisationId && assignments.length === 1) activeOrganisationId = assignments[0]?.id ?? null;
   }
   const filters: MonitoringFilters = {
-    organisationId: activeOrganisationId,
+    organisationId: activeOrganisationId ?? undefined,
     status: params.get('status') ?? 'all',
     type: params.get('type') === 'candidate' || params.get('type') === 'poll' ? params.get('type') as 'candidate' | 'poll' : undefined,
     q: params.get('q') ?? undefined,
