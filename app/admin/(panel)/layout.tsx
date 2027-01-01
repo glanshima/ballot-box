@@ -19,9 +19,9 @@ import { BallotBoxBrand } from '@/components/BallotBoxBrand';export default asy
   const cookieStore = await cookies();
   const savedOrganisationId = cookieStore.get('ballotbox_active_organisation')?.value ?? null;
   const activeOrganisationId = assignedOrganisations.some((item) => item.id === savedOrganisationId) ? savedOrganisationId : assignedOrganisations.length === 1 ? assignedOrganisations[0].id : null;
-  const canViewBilling = platformStaff ? await hasPlatformPermission(user, 'platform.billing.view') || await hasPlatformPermission(user, 'platform.billing.finance_review') || await hasPlatformPermission(user, 'platform.billing.final_decision') : false;
-  const canViewElections = platformStaff ? await hasPlatformPermission(user, 'platform.elections.view') : false;
-  const canViewOrganisations = platformStaff ? await hasPlatformPermission(user, 'platform.organisations.view') : false;
+  const canViewBilling = organisationAdmin || (platformStaff ? await hasPlatformPermission(user, 'platform.billing.view') || await hasPlatformPermission(user, 'platform.billing.finance_review') || await hasPlatformPermission(user, 'platform.billing.final_decision') : false);
+  const canViewElections = organisationAdmin || (platformStaff ? await hasPlatformPermission(user, 'platform.elections.view') : false);
+  const canViewOrganisations = organisationAdmin || (platformStaff ? await hasPlatformPermission(user, 'platform.organisations.view') : false);
   const staffRoles = platformStaff ? await getDb().select({ name: platformRoles.name }).from(platformAdminRoleAssignments)
     .innerJoin(platformRoles, eq(platformRoles.id, platformAdminRoleAssignments.roleId)).where(eq(platformAdminRoleAssignments.adminId, user.id)).orderBy(asc(platformRoles.name)) : [];
   const roleLabel = staffRoles.map((role) => `Admin - ${role.name}`).join(', ') || 'Platform Staff';
