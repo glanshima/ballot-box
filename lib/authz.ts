@@ -91,7 +91,15 @@ export async function requirePlatformPermissionAction(permission: PlatformPermis
  * explicit, previously confirmed switch.
  */
 async function hasActiveOrganisationContext(user: AdminUser, organisationId: string): Promise<boolean> {
-  const selected = (await cookies()).get('ballotbox_active_organisation')?.value;
+  // Direct route/action unit tests may execute without Next's request store.
+  // In that case there is no selected cookie, so the normal single-assignment
+  // fallback remains safe; production requests still read the real cookie.
+  let selected: string | undefined;
+  try {
+    selected = (await cookies()).get('ballotbox_active_organisation')?.value;
+  } catch {
+    selected = undefined;
+  }
   const now = new Date();
   const assignments = await getDb().select({ organisationId: adminOrganisationAssignments.organisationId })
     .from(adminOrganisationAssignments).innerJoin(organisations, eq(organisations.id, adminOrganisationAssignments.organisationId))
