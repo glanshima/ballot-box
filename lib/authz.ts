@@ -102,7 +102,11 @@ async function hasActiveOrganisationContext(user: AdminUser, organisationId: str
       lte(adminOrganisationAssignments.effectiveAt, now),
       or(isNull(adminOrganisationAssignments.expiresAt), gt(adminOrganisationAssignments.expiresAt, now)),
     ));
-  if (selected) return selected === organisationId && assignments.some((item) => item.organisationId === selected);
+  // A stale cookie must not lock an account out after its previous assignment
+  // is revoked. Treat it as no selection; a sole current assignment is implicit.
+  if (selected && assignments.some((item) => item.organisationId === selected)) {
+    return selected === organisationId;
+  }
   return assignments.length === 1 && assignments[0]?.organisationId === organisationId;
 }
 
