@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
-import { isPasswordTokenUsable } from '@/lib/password-tokens';
+import { headers } from 'next/headers';
+import { checkPasswordToken } from '@/lib/password-tokens';
 import { TOKEN_REGEX } from '@/lib/tokens';
 import { ResetPageClient } from './ResetPageClient';
 
@@ -11,10 +12,19 @@ export const revalidate = 0;
 
 export default async function ResetPage({ searchParams }: { searchParams: Promise<{ token?: string }> }) {
   const { token: rawToken } = await searchParams;
-  const token = typeof rawToken === 'string' && TOKEN_REGEX.test(rawToken)
-    && await isPasswordTokenUsable(rawToken)
-    ? rawToken
-    : null;
+  const requestHeaders = await headers();
+  const requestId = requestHeaders.get('x-vercel-id') ?? 'unavailable';
 
-  return <ResetPageClient serverToken={token} />;
+  const check = typeof rawToken === 'string' && TOKEN_REGEX.test(rawToken)
+    ? await checkPasswordToken(rawToken)
+    : 'malformed';
+
+  // Safe diagnostics only: never log the raw token, its hash, or account details.
+  console.info('[password-token] reset page validation', {
+    requestId,
+    check,
+    deployment: process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 12) ?? 'unknown',
+  });
+
+  return <ResetPageClient serverToken={check === 'usable' ? rawToken! : null} />;
 }
