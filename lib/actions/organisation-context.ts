@@ -3,7 +3,6 @@
 import { and, eq, gt, isNull, lte, or } from 'drizzle-orm';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { AppError } from '@/lib/action-utils';
 import { logAudit } from '@/lib/audit';
 import { requireAdminAction } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
@@ -16,9 +15,9 @@ export async function switchActiveOrganisation(formData: FormData): Promise<void
   const organisationId = String(formData.get('organisationId') ?? '').trim();
   const confirmation = String(formData.get('confirmation') ?? '').trim();
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(organisationId)) {
-    throw new AppError('Choose a valid destination organisation.');
+    redirect('/admin/select-organisation?error=invalid');
   }
-  if (confirmation !== organisationId) throw new AppError('The organisation ID does not match. No switch was made.');
+  if (confirmation !== organisationId) redirect('/admin/select-organisation?error=mismatch');
   const now = new Date();
   const [destination] = await getDb().select({
     id: organisations.id, name: organisations.name, role: adminOrganisationAssignments.role,
@@ -32,7 +31,7 @@ export async function switchActiveOrganisation(formData: FormData): Promise<void
       lte(adminOrganisationAssignments.effectiveAt, now),
       or(isNull(adminOrganisationAssignments.expiresAt), gt(adminOrganisationAssignments.expiresAt, now)),
     )).limit(1);
-  if (!destination) throw new AppError('You no longer have an active assignment to that organisation. No switch was made.');
+  if (!destination) redirect('/admin/select-organisation?error=assignment');
   const cookieStore = await cookies();
   const previousOrganisationId = cookieStore.get(ACTIVE_ORGANISATION_COOKIE)?.value ?? null;
   cookieStore.set(ACTIVE_ORGANISATION_COOKIE, destination.id, {
