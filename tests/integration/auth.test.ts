@@ -195,6 +195,9 @@ d('admin auth (integration)', () => {
       const user = { id: account.id, email: account.email, name: account.name, role: 'system_admin' as const };
       expect(await az.getOrganisationAdminRole(user, first!.id)).toBe('system_admin');
       expect(await az.getOrganisationAdminRole(user, second!.id)).toBe('election_manager');
+      expect(account.role).toBe('system_admin');
+      await db.update(s.adminOrganisationAssignments).set({ status: 'revoked' }).where(and(eq(s.adminOrganisationAssignments.adminId, account.id), eq(s.adminOrganisationAssignments.organisationId, second!.id)));
+      expect(await az.getOrganisationAdminRole(user, second!.id)).toBeNull();
     });
   });
 });
