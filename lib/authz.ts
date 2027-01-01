@@ -274,7 +274,7 @@ export async function requireOrganisationAction(organisationId: string, permissi
 /** Billing checkout is a customer action: Super Admin access never implies purchase authority. */
 export async function requireSystemAdminOrganisationAction(organisationId: string, permission: OrganisationPermission) {
   const user = await requireAdminAction();
-  assertCustomerCheckoutRole(user.role);
+  if (await getOrganisationAdminRole(user, organisationId) !== 'system_admin') throw new AppError('Only an assigned System Admin can purchase an election entitlement.');
   if (!(await hasOrganisationPermission(user, organisationId, permission))) throw new AppError('You do not have permission for this organisation.');
   return user;
 }
