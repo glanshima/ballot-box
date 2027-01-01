@@ -67,7 +67,8 @@ d('admin auth (integration)', () => {
 
   afterAll(async () => {
     if (createdAdmins.length) await db.delete(s.adminOrganisationAssignments).where(inArray(s.adminOrganisationAssignments.adminId, createdAdmins));
-    if (createdOrganisations.length) await db.delete(s.organisations).where(inArray(s.organisations.id, createdOrganisations));
+    // Keep organisation rows: immutable entitlement and billing history may
+    // reference them with RESTRICT foreign keys in the disposable test DB.
     // Admin identities referenced by immutable billing history must remain intact.
     // Deactivate test accounts instead of deleting their audit principals.
     if (createdAdmins.length) {
