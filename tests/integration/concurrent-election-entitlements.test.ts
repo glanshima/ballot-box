@@ -86,7 +86,8 @@ d('concurrent election entitlement reservations (integration)', () => {
     expect(claimed).toHaveLength(4);
     expect(new Set(claimed).size).toBe(4);
     expect(rejected).toHaveLength(1);
-    const rows = await db.select().from(s.electionEntitlements).where(eq(s.electionEntitlements.organisationId, organisationId));
+    const rows = await db.select().from(s.electionEntitlements)
+      .where(inArray(s.electionEntitlements.id, entitlementIdsByOrganisation.get(organisationId)!));
     expect(rows.filter((row) => row.status === 'reserved')).toHaveLength(4);
     expect(rows.filter((row) => row.status === 'available')).toHaveLength(0);
   });
