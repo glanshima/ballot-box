@@ -10,7 +10,7 @@ export const authConfig = {
   callbacks: {
     jwt({ token, user }) {
       if (user) {
-        token.role = user.role;
+        token.role = user.role === 'super_admin' || user.role === 'platform_staff' ? user.role : 'administrator';
         token.uid = user.id;
         token.sv = user.sessionVersion;
       }
