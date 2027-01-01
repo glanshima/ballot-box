@@ -26,7 +26,6 @@ import {
   type ElectionPermission,
   type OrganisationPermission,
 } from './permissions';
-import { assertCustomerCheckoutRole } from './payments/access';
 
 export type AdminUser = { id: string; email: string; name: string; role: AdminRole };
 
