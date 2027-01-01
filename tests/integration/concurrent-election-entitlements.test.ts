@@ -63,14 +63,9 @@ d('concurrent election entitlement reservations (integration)', () => {
   });
 
   afterAll(async () => {
-    if (organisationIds.length) {
-      if (electionIds.length) await db.delete(s.electionEntitlementAssignments).where(inArray(s.electionEntitlementAssignments.electionIdSnapshot, electionIds));
-      if (electionIds.length) await db.delete(s.elections).where(inArray(s.elections.id, electionIds));
-      await db.delete(s.electionEntitlements).where(inArray(s.electionEntitlements.organisationId, organisationIds));
-      await db.delete(s.electionOrders).where(inArray(s.electionOrders.organisationId, organisationIds));
-      await db.delete(s.organisations).where(inArray(s.organisations.id, organisationIds));
-    }
-    if (adminIds.length) await db.delete(s.admins).where(inArray(s.admins.id, adminIds));
+    // Retain organisation/order/entitlement history in the disposable DB; restrictive
+    // history FKs intentionally prevent deleting those parent records.
+    if (adminIds.length) await db.update(s.admins).set({ isActive: false, accountStatus: 'deactivated' }).where(inArray(s.admins.id, adminIds));
   });
 
   it('allows five concurrent independent reservations when five entitlements are available', async () => {
