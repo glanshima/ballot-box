@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { cookies } from 'next/headers';
 import { getAdminUser } from '@/lib/authz';
 import { getMonitoringSnapshot, type MonitoringFilters } from '@/lib/monitoring';
 import { unexpectedApiError } from '@/lib/errors/api';
@@ -15,7 +16,9 @@ export async function GET(request: Request) {
     const parsed = Number(value);
     return Number.isFinite(parsed) ? parsed : undefined;
   };
+  const activeOrganisationId = (await cookies()).get('ballotbox_active_organisation')?.value;
   const filters: MonitoringFilters = {
+    organisationId: activeOrganisationId,
     status: params.get('status') ?? 'all',
     type: params.get('type') === 'candidate' || params.get('type') === 'poll' ? params.get('type') as 'candidate' | 'poll' : undefined,
     q: params.get('q') ?? undefined,
