@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { HelpTip } from '@/components/HelpTip';
 import { MonitoringDashboard } from '@/components/MonitoringDashboard';
@@ -36,11 +37,15 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     page: num(one(params, 'page')) ?? 1,
   };
   const now = new Date();
-  const organisationRoles = isSuper(user) ? [] : await getDb().select({ role: adminOrganisationAssignments.role })
+  const cookieStore = await cookies();
+  const requestedOrganisationId = cookieStore.get('ballotbox_active_organisation')?.value ?? null;
+  const organisationRoles = isSuper(user) ? [] : await getDb().select({ id: adminOrganisationAssignments.organisationId, role: adminOrganisationAssignments.role })
     .from(adminOrganisationAssignments).innerJoin(organisations, eq(organisations.id, adminOrganisationAssignments.organisationId))
     .where(and(eq(adminOrganisationAssignments.adminId, user.id), eq(adminOrganisationAssignments.status, 'active'), eq(organisations.status, 'active'), lte(adminOrganisationAssignments.effectiveAt, now), or(isNull(adminOrganisationAssignments.expiresAt), gt(adminOrganisationAssignments.expiresAt, now))));
-  const canCreateElection = isSuper(user) || organisationRoles.some((assignment) => assignment.role === 'system_admin' || assignment.role === 'election_manager');
-  const data = await getMonitoringSnapshot(user, filters);
+  const activeAssignment = organisationRoles.find((assignment) => assignment.id === requestedOrganisationId) ?? (organisationRoles.length === 1 ? organisationRoles[0] : null);
+  const canCreateElection = isSuper(user) || activeAssignment?.role === 'system_admin' || activeAssignment?.role === 'election_manager';
+  if (requestedOrganisationId && !activeAssignment) redirect('/admin/access-denied?reason=assignment');
+  const data = await getMonitoringSnapshot(user, { ...filters, organisationId: activeAssignment?.id });
   const helpText = 'Summary cards cover your full authorized scope; filters affect only the list. Eligible voter entries may count the same person in multiple elections.';
 
   return (
