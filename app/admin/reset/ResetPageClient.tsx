@@ -6,16 +6,23 @@ import { TOKEN_REGEX } from '@/lib/tokens';
 import { ResetForm } from './ResetForm';
 
 /**
- * Prefer the server-parsed token, but fall back to Next.js's client URL state.
- * This avoids showing a false invalid-link message if a preview request reaches
- * the page without its query string. Reading the URL does not redeem the token.
+ * Email clients and preview proxies can occasionally deliver an incomplete
+ * server-side query value on the first navigation. Prefer a valid server value,
+ * but independently validate and fall back to the browser URL value whenever
+ * the server value is missing OR malformed. Merely reading either value never
+ * redeems or changes the one-time token.
  */
 export function ResetPageClient({ serverToken }: { serverToken?: string }) {
   const searchParams = useSearchParams();
-  const candidate = typeof serverToken === 'string' && serverToken.length > 0
+
+  const validServerToken = typeof serverToken === 'string' && TOKEN_REGEX.test(serverToken)
     ? serverToken
-    : searchParams.get('token');
-  const token = typeof candidate === 'string' && TOKEN_REGEX.test(candidate) ? candidate : null;
+    : null;
+  const browserToken = searchParams.get('token');
+  const validBrowserToken = browserToken && TOKEN_REGEX.test(browserToken)
+    ? browserToken
+    : null;
+  const token = validServerToken ?? validBrowserToken;
 
   return (
     <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center px-4 py-12">
