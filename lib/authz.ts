@@ -37,7 +37,7 @@ export type AdminUser = { id: string; email: string; name: string; role: AdminRo
 export const getAdminUser = cache(async (): Promise<AdminUser | null> => {
   const session = await auth();
   const u = session?.user;
-  if (!u?.id || !u.role || !u.email) return null;
+  if (!u?.id || !u.email) return null;
   const [row] = await getDb()
     .select({ isActive: admins.isActive, accountStatus: admins.accountStatus, role: admins.role, sessionVersion: admins.sessionVersion })
     .from(admins)
