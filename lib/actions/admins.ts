@@ -441,6 +441,7 @@ export async function resendAdminInvite(adminId: string, _p: ActionState, _fd: F
     if (target.role === 'system_admin') await assertNoUnresolvedOrganisationInvitation(adminId);
     const assignments = await getDb().select({
       organisationId: adminOrganisationAssignments.organisationId,
+      role: adminOrganisationAssignments.role,
       name: organisations.name, email: organisations.contactEmail, phone: organisations.contactPhone,
       address: organisations.address, logoUrl: organisations.logoUrl,
       secondaryLogoUrl: organisations.secondaryLogoUrl, brandingMode: organisations.brandingMode,
