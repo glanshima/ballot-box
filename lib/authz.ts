@@ -103,7 +103,7 @@ async function hasActiveOrganisationContext(user: AdminUser, organisationId: str
       or(isNull(adminOrganisationAssignments.expiresAt), gt(adminOrganisationAssignments.expiresAt, now)),
     ));
   if (selected) return selected === organisationId && assignments.some((item) => item.organisationId === selected);
-  return assignments.length === 1 && assignments[0].organisationId === organisationId;
+  return assignments.length === 1 && assignments[0]?.organisationId === organisationId;
 }
 
 /** Election if the user has an active organisation or election assignment. */
@@ -128,7 +128,8 @@ export async function electionFor(user: AdminUser, electionId: string): Promise<
   if (orgAssignment.length === 0) return null;
   const onboarding = (orgAssignment[0]?.settings as Record<string, unknown> | undefined)?.onboarding as Record<string, unknown> | undefined;
   if (onboarding?.stage === 'pre_payment' && onboarding.fullAccessEnabled === false) return null;
-  const organisationRole = orgAssignment[0].role;
+  const organisationRole = orgAssignment[0]?.role;
+  if (!organisationRole) return null;
   if (organisationRole === 'system_admin') return election;
   if (organisationRole !== 'election_manager' && organisationRole !== 'assistant_election_manager') return null;
   const [link] = await getDb()
