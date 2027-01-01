@@ -54,7 +54,7 @@ export default async function OrganisationsPage() {
       .from(adminOrganisationAssignments),
     db.select({ id: elections.id, title: elections.title }).from(elections).where(isNull(elections.organisationId)).orderBy(asc(elections.title)),
     db.select().from(departments).orderBy(asc(departments.name)),
-    db.select({ id: admins.id, name: admins.name, email: admins.email, role: admins.role, accountStatus: admins.accountStatus, organisationId: adminOrganisationAssignments.organisationId })
+    db.select({ id: admins.id, name: admins.name, email: admins.email, role: adminOrganisationAssignments.role, accountStatus: admins.accountStatus, organisationId: adminOrganisationAssignments.organisationId })
       .from(admins).innerJoin(adminOrganisationAssignments, eq(adminOrganisationAssignments.adminId, admins.id))
       .orderBy(asc(admins.name)),
     db.select({ id: auditLog.id, organisationId: auditLog.organisationId, actor: auditLog.actor, action: auditLog.action, targetId: auditLog.targetId, meta: auditLog.meta, createdAt: auditLog.createdAt })
@@ -192,7 +192,7 @@ export default async function OrganisationsPage() {
                         <div><p className="text-sm font-medium text-slate-800">{account.name}</p><p className="text-xs text-slate-500">{account.role === 'election_manager' ? 'Election Manager' : 'Assistant Election Manager'} · {account.accountStatus}</p></div>
                         <div className="flex flex-wrap items-center gap-2">
                           <ActionForm action={setDelegatedAccountOrganisationAccess} submitLabel={assigned.has(`${account.id}:${org.id}`) ? 'Revoke organisation access' : 'Restore organisation access'} submitClass={assigned.has(`${account.id}:${org.id}`) ? 'btn btn-secondary btn-sm' : 'btn btn-primary btn-sm'}>
-                            <input type="hidden" name="adminId" value={account.id} /><input type="hidden" name="organisationId" value={org.id} /><input type="hidden" name="assigned" value={String(!assigned.has(`${account.id}:${org.id}`))} />
+                            <input type="hidden" name="adminId" value={account.id} /><input type="hidden" name="organisationId" value={org.id} /><input type="hidden" name="assigned" value={String(!assigned.has(`${account.id}:${org.id}`))} />{!assigned.has(`${account.id}:${org.id}`) && <select className="input min-h-9 text-xs" name="role" defaultValue={account.role} aria-label={`Role for ${account.name}`}><option value="system_admin">System Admin</option><option value="election_manager">Election Manager</option><option value="assistant_election_manager">Assistant Election Manager</option></select>}
                           </ActionForm>
                           {account.accountStatus === 'invitation_pending' && assigned.has(`${account.id}:${org.id}`) && <>
                             <details className="rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2">
