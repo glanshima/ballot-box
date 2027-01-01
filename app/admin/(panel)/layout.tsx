@@ -18,7 +18,7 @@ import { BallotBoxBrand } from '@/components/BallotBoxBrand';export default asy
     .where(and(eq(adminOrganisationAssignments.adminId, user.id), eq(adminOrganisationAssignments.status, 'active'), eq(organisations.status, 'active'), lte(adminOrganisationAssignments.effectiveAt, now), or(isNull(adminOrganisationAssignments.expiresAt), gt(adminOrganisationAssignments.expiresAt, now)))) : [];
   const cookieStore = await cookies();
   const savedOrganisationId = cookieStore.get('ballotbox_active_organisation')?.value ?? null;
-  const activeOrganisationId = assignedOrganisations.some((item) => item.id === savedOrganisationId) ? savedOrganisationId : assignedOrganisations.length === 1 ? assignedOrganisations[0].id : null;
+  const activeOrganisationId = assignedOrganisations.some((item) => item.id === savedOrganisationId) ? savedOrganisationId : assignedOrganisations.length === 1 ? assignedOrganisations[0]?.id ?? null : null;
   const canViewBilling = organisationAdmin || (platformStaff ? await hasPlatformPermission(user, 'platform.billing.view') || await hasPlatformPermission(user, 'platform.billing.finance_review') || await hasPlatformPermission(user, 'platform.billing.final_decision') : false);
   const canViewElections = organisationAdmin || (platformStaff ? await hasPlatformPermission(user, 'platform.elections.view') : false);
   const canViewOrganisations = organisationAdmin || (platformStaff ? await hasPlatformPermission(user, 'platform.organisations.view') : false);
