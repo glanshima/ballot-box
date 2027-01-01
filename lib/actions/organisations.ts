@@ -319,7 +319,7 @@ export async function setDelegatedAccountOrganisationAccess(_p: ActionState, fd:
     const [currentAssignment] = await db.select({ role: adminOrganisationAssignments.role })
       .from(adminOrganisationAssignments)
       .where(and(eq(adminOrganisationAssignments.adminId, adminId), eq(adminOrganisationAssignments.organisationId, organisationId))).limit(1);
-    const role = requestedRole || currentAssignment?.role || (target.role === 'system_admin' || target.role === 'election_manager' || target.role === 'assistant_election_manager' ? target.role : '');
+    const role = requestedRole || currentAssignment?.role || '';
     if (assigned && !['system_admin', 'election_manager', 'assistant_election_manager'].includes(role)) {
       throw new AppError('Choose a valid organisation role for this administrator.');
     }
