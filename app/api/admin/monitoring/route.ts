@@ -1,5 +1,8 @@
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
+import { and, eq, gt, isNull, lte, or } from 'drizzle-orm';
+import { getDb } from '@/lib/db/client';
+import { adminOrganisationAssignments, organisations } from '@/lib/db/schema';
 import { getAdminUser } from '@/lib/authz';
 import { getMonitoringSnapshot, type MonitoringFilters } from '@/lib/monitoring';
 import { unexpectedApiError } from '@/lib/errors/api';
@@ -16,7 +19,17 @@ export async function GET(request: Request) {
     const parsed = Number(value);
     return Number.isFinite(parsed) ? parsed : undefined;
   };
-  const activeOrganisationId = (await cookies()).get('ballotbox_active_organisation')?.value;
+  const requestedOrganisationId = (await cookies()).get('ballotbox_active_organisation')?.value ?? null;
+  let activeOrganisationId = requestedOrganisationId;
+  if (user.role !== 'super_admin') {
+    const now = new Date();
+    const assignments = await getDb().select({ id: adminOrganisationAssignments.organisationId })
+      .from(adminOrganisationAssignments).innerJoin(organisations, eq(organisations.id, adminOrganisationAssignments.organisationId))
+      .where(and(eq(adminOrganisationAssignments.adminId, user.id), eq(adminOrganisationAssignments.status, 'active'), eq(organisations.status, 'active'), lte(adminOrganisationAssignments.effectiveAt, now), or(isNull(adminOrganisationAssignments.expiresAt), gt(adminOrganisationAssignments.expiresAt, now))));
+    if (requestedOrganisationId && !assignments.some((item) => item.id === requestedOrganisationId)) return NextResponse.json({ error: 'Your active organisation assignment has changed. Select an organisation again.' }, { status: 403, headers: { 'Cache-Control': 'no-store' } });
+    if (!requestedOrganisationId && assignments.length > 1) return NextResponse.json({ error: 'Select an organisation before refreshing monitoring.' }, { status: 409, headers: { 'Cache-Control': 'no-store' } });
+    if (!requestedOrganisationId && assignments.length === 1) activeOrganisationId = assignments[0].id;
+  }
   const filters: MonitoringFilters = {
     organisationId: activeOrganisationId,
     status: params.get('status') ?? 'all',
