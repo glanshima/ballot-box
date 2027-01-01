@@ -21,7 +21,7 @@ export function OrganisationSwitcher({ organisations, activeOrganisationId }: {
     </button>
     {open && <div className="absolute left-0 top-12 z-50 w-[min(92vw,25rem)] rounded-xl border border-slate-200 bg-white p-4 shadow-xl">
       <h2 className="text-sm font-semibold text-slate-900">Switch organisation</h2>
-      <p className="mt-1 text-xs text-slate-600">Every switch, including switching back, requires confirmation using the destination organisation's exact ID.</p>
+      <p className="mt-1 text-xs text-slate-600">Every switch, including switching back, requires confirmation using the exact ID of the destination organisation.</p>
       <label className="mt-3 block text-xs font-semibold text-slate-700" htmlFor="switch-destination">Destination organisation</label>
       <select id="switch-destination" value={destinationId} onChange={(event) => setDestinationId(event.target.value)} className="mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm">
         <option value="">Choose an organisation</option>
