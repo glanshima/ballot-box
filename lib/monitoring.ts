@@ -16,6 +16,7 @@ export type MonitoringFilters = {
   turnoutMax?: number;
   attention?: boolean;
   page?: number;
+  organisationId?: string;
 };
 
 export type MonitoringElection = {
@@ -107,6 +108,7 @@ function predicates(user: AdminUser, filters: MonitoringFilters, includeStatus =
       AND (scope_ea.expires_at IS NULL OR scope_ea.expires_at > now())
   )`;
   const list = [user.role === 'super_admin' || user.role === 'platform_staff' ? sql`true` : sql`(${organisationScope} OR ${electionScope})`];
+  if (filters.organisationId) list.push(sql`e.organisation_id = ${filters.organisationId}::uuid`);
   if (filters.type) list.push(sql`e.type = ${filters.type}`);
   if (filters.q?.trim()) {
     const term = `%${filters.q.trim().slice(0, 100)}%`;
