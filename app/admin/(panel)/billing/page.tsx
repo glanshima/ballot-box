@@ -56,8 +56,6 @@ export default async function BillingPage() {
     if (!canView) redirect('/admin');
     return <PlatformBilling adminId={user.id} isAdministrator={user.role === 'super_admin'} canFinanceReview={await hasPlatformPermission(user, 'platform.billing.finance_review')} canFinalDecision={await hasPlatformPermission(user, 'platform.billing.final_decision')} />;
   }
-  if (surface === 'denied') redirect('/admin');
-
   const db = getDb();
   const orgs = await billingOrganisationsForSystemAdmin(user);
   const orgIds = orgs.map((org) => org.id);
