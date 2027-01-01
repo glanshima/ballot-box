@@ -20,6 +20,7 @@ let az: typeof import('@/lib/authz');
 let authMock: ReturnType<typeof vi.fn>;
 
 const createdAdmins: string[] = [];
+const createdOrganisations: string[] = [];
 /** Active super admins that existed before this file ran; parked and restored so counts are deterministic. */
 const parkedSupers: string[] = [];
 
@@ -65,6 +66,8 @@ d('admin auth (integration)', () => {
   });
 
   afterAll(async () => {
+    if (createdAdmins.length) await db.delete(s.adminOrganisationAssignments).where(inArray(s.adminOrganisationAssignments.adminId, createdAdmins));
+    if (createdOrganisations.length) await db.delete(s.organisations).where(inArray(s.organisations.id, createdOrganisations));
     // Admin identities referenced by immutable billing history must remain intact.
     // Deactivate test accounts instead of deleting their audit principals.
     if (createdAdmins.length) {
@@ -176,6 +179,22 @@ d('admin auth (integration)', () => {
 
       authMock.mockResolvedValue({ user: { email: a.email, role: 'system_admin', sessionVersion: 1 } });
       expect(await az.getAdminUser()).toBeNull();
+    });
+  });
+
+  describe('organisation-scoped roles', () => {
+    it('resolves different roles for the same identity in separate organisations', async () => {
+      const account = await makeAdmin({ role: 'system_admin' });
+      const [first] = await db.insert(s.organisations).values({ name: 'Role Test One', slug: `role-test-one-${crypto.randomUUID()}` }).returning();
+      const [second] = await db.insert(s.organisations).values({ name: 'Role Test Two', slug: `role-test-two-${crypto.randomUUID()}` }).returning();
+      createdOrganisations.push(first!.id, second!.id);
+      await db.insert(s.adminOrganisationAssignments).values([
+        { adminId: account.id, organisationId: first!.id, role: 'system_admin', status: 'active' },
+        { adminId: account.id, organisationId: second!.id, role: 'election_manager', status: 'active' },
+      ]);
+      const user = { id: account.id, email: account.email, name: account.name, role: 'system_admin' as const };
+      expect(await az.getOrganisationAdminRole(user, first!.id)).toBe('system_admin');
+      expect(await az.getOrganisationAdminRole(user, second!.id)).toBe('election_manager');
     });
   });
 });
