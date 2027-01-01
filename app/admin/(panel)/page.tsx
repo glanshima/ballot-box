@@ -21,8 +21,10 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   if (user.role === 'platform_staff') {
     const canViewElections = await hasPlatformPermission(user, 'platform.elections.view');
     const canViewBilling = await hasPlatformPermission(user, 'platform.billing.view') || await hasPlatformPermission(user, 'platform.billing.finance_review') || await hasPlatformPermission(user, 'platform.billing.final_decision');
-    if (!canViewElections && canViewBilling) redirect('/admin/billing');
-    if (!canViewElections) redirect('/admin/access-denied?reason=permission');
+    const hasOrganisationAccess = (await getDb().select({ adminId: adminOrganisationAssignments.adminId }).from(adminOrganisationAssignments)
+      .where(and(eq(adminOrganisationAssignments.adminId, user.id), eq(adminOrganisationAssignments.status, 'active'), lte(adminOrganisationAssignments.effectiveAt, new Date()), or(isNull(adminOrganisationAssignments.expiresAt), gt(adminOrganisationAssignments.expiresAt, new Date())))).limit(1)).length > 0;
+    if (!canViewElections && canViewBilling && !hasOrganisationAccess) redirect('/admin/billing');
+    if (!canViewElections && !hasOrganisationAccess) redirect('/admin/access-denied?reason=permission');
   }
   const filters: MonitoringFilters = {
     status: one(params, 'status') || 'all',
