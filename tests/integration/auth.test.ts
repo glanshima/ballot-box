@@ -69,6 +69,7 @@ d('admin auth (integration)', () => {
   afterAll(async () => {
     if (createdElections.length) await db.delete(s.elections).where(inArray(s.elections.id, createdElections));
     if (createdAdmins.length) await db.delete(s.adminOrganisationAssignments).where(inArray(s.adminOrganisationAssignments.adminId, createdAdmins));
+    if (createdOrganisations.length) await db.delete(s.electionEntitlements).where(inArray(s.electionEntitlements.organisationId, createdOrganisations));
     if (createdOrganisations.length) await db.delete(s.organisations).where(inArray(s.organisations.id, createdOrganisations));
     // Admin identities referenced by immutable billing history must remain intact.
     // Deactivate test accounts instead of deleting their audit principals.
@@ -124,7 +125,7 @@ d('admin auth (integration)', () => {
       expect(await az.hasOrganisationPermission(staffUser, organisationA!.id, 'organisation.accounts.manage')).toBe(false);
     });
 
-    it('ignores future organisation assignments', async () => {
+    it('ignores future and expired organisation assignments', async () => {
       const admin = await makeAdmin();
       const [futureOrganisation, expiredOrganisation] = await db.insert(s.organisations).values([
         { name: 'Future role scope', slug: `it-role-future-${crypto.randomUUID()}`, status: 'active' },
