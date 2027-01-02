@@ -50,7 +50,7 @@ export default async function OrganisationsPage() {
   const [allOrgs, systemAdmins, assignments, unassignedElections, allDepartments, delegatedAccounts, assignmentEvents] = await Promise.all([
     db.select().from(organisations).orderBy(asc(organisations.name)),
     db.select({ id: admins.id, name: admins.name, status: admins.accountStatus }).from(admins).where(inArray(admins.role, ['system_admin', 'election_manager', 'assistant_election_manager'])).orderBy(asc(admins.name)),
-    db.select({ adminId: adminOrganisationAssignments.adminId, organisationId: adminOrganisationAssignments.organisationId, status: adminOrganisationAssignments.status, effectiveAt: adminOrganisationAssignments.effectiveAt, expiresAt: adminOrganisationAssignments.expiresAt })
+    db.select({ adminId: adminOrganisationAssignments.adminId, organisationId: adminOrganisationAssignments.organisationId, role: adminOrganisationAssignments.role, status: adminOrganisationAssignments.status, effectiveAt: adminOrganisationAssignments.effectiveAt, expiresAt: adminOrganisationAssignments.expiresAt })
       .from(adminOrganisationAssignments),
     db.select({ id: elections.id, title: elections.title }).from(elections).where(isNull(elections.organisationId)).orderBy(asc(elections.title)),
     db.select().from(departments).orderBy(asc(departments.name)),
