@@ -246,7 +246,7 @@ export async function requireSystemAdminOrganisationAction(organisationId: strin
   const user = await requireAdminAction();
   const role = isSuper(user) ? null : await getOrganisationAdminRole(user, organisationId);
   if (!isSuper(user) && !role) throw new AppError('You do not have permission for this organisation.');
-  if (role) assertCustomerCheckoutRole(role);
+  assertCustomerCheckoutRole(role ?? user.role);
   if (!(await hasOrganisationPermission(user, organisationId, permission))) throw new AppError('You do not have permission for this organisation.');
   return user;
 }
