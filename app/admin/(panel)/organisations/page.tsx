@@ -61,9 +61,7 @@ export default async function OrganisationsPage() {
       .from(auditLog).where(inArray(auditLog.action, ['organisation.admin.assign', 'organisation.admin.revoke', 'organisation.delegated_account.assign', 'organisation.delegated_account.revoke']))
       .orderBy(desc(auditLog.createdAt)).limit(300),
   ]);
-  const orgs = superAdmin ? allOrgs : user.role === 'system_admin'
-    ? allOrgs.filter((org) => assignments.some((item) => item.adminId === user.id && item.organisationId === org.id && item.role === 'system_admin' && item.status === 'active' && item.effectiveAt <= new Date() && (!item.expiresAt || item.expiresAt > new Date())))
-    : [];
+  const orgs = superAdmin ? allOrgs : allOrgs.filter((org) => assignments.some((item) => item.adminId === user.id && item.organisationId === org.id && item.role === 'system_admin' && item.status === 'active' && item.effectiveAt <= new Date() && (!item.expiresAt || item.expiresAt > new Date())));
   if (!superAdmin && !assignments.some((item) => item.adminId === user.id && item.role === 'system_admin' && item.status === 'active' && item.effectiveAt <= new Date() && (!item.expiresAt || item.expiresAt > new Date()))) redirect('/admin');
   const assignmentNow = new Date();
   const assigned = new Set(assignments.filter((item) => item.status === 'active' && item.effectiveAt <= assignmentNow && (!item.expiresAt || item.expiresAt > assignmentNow)).map((item) => `${item.adminId}:${item.organisationId}`));
