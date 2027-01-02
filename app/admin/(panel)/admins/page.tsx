@@ -1,4 +1,4 @@
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq, gt, isNull, lte, or } from 'drizzle-orm';
 import { ActionForm } from '@/components/ActionForm';
 import { StatusBadge } from '@/components/StatusBadge';
 import { HelpTip } from '@/components/HelpTip';
@@ -13,12 +13,12 @@ export default async function AdminsPage() {
   await requireSuperPage();
   const db = getDb();
   const [list, availableOrganisations, organisationRows] = await Promise.all([
-    db.select().from(admins).where(eq(admins.role, 'system_admin')).orderBy(asc(admins.name)),
+    db.selectDistinct({ id: admins.id, name: admins.name, email: admins.email, role: admins.role, accountStatus: admins.accountStatus, isActive: admins.isActive, createdAt: admins.createdAt }).from(admins).innerJoin(adminOrganisationAssignments, and(eq(adminOrganisationAssignments.adminId, admins.id), eq(adminOrganisationAssignments.role, 'system_admin'), eq(adminOrganisationAssignments.status, 'active'))).orderBy(asc(admins.name)),
     db.select({ id: organisations.id, name: organisations.name }).from(organisations).orderBy(asc(organisations.name)),
     db.select({ adminId: adminOrganisationAssignments.adminId, name: organisations.name })
       .from(adminOrganisationAssignments)
       .innerJoin(organisations, eq(organisations.id, adminOrganisationAssignments.organisationId))
-      .where(eq(adminOrganisationAssignments.status, 'active')),
+      .where(and(eq(adminOrganisationAssignments.status, 'active'), lte(adminOrganisationAssignments.effectiveAt, new Date()), or(isNull(adminOrganisationAssignments.expiresAt), gt(adminOrganisationAssignments.expiresAt, new Date())))),
   ]);
   const soleOrganisation = availableOrganisations.length === 1 ? availableOrganisations[0] : null;
   const organisationNames = new Map<string, string[]>();
@@ -30,13 +30,13 @@ export default async function AdminsPage() {
       <div>
         <h1 className="text-2xl font-bold tracking-tight text-slate-900">Admins</h1>
         <p className="mt-1 text-sm text-slate-600">
-          Create and manage System Admin accounts. System Admins create Election Manager and Assistant Election Manager accounts for their organisations.
+          Review accounts with active System Admin assignments. A person may hold a different organisation role in another organisation.
         </p>
       </div>
 
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
         <section className="card lg:col-span-5">
-          <div className="mb-3 flex items-center gap-2"><h2 className="font-bold text-slate-900">Create a System Admin</h2><HelpTip label="Create a System Admin">This creates a platform-level account and sends a one-time setup link. Assign only the organisation the person is authorised to administer. The recipient must complete setup before signing in.</HelpTip></div>
+          <div className="mb-3 flex items-center gap-2"><h2 className="font-bold text-slate-900">Create a System Admin account</h2><HelpTip label="Create a System Admin">This creates a platform-level account and sends a one-time setup link. Assign only the organisation the person is authorised to administer. The recipient must complete setup before signing in.</HelpTip></div>
           <ActionForm
             action={createAdmin}
             className="space-y-3.5"
@@ -78,7 +78,7 @@ export default async function AdminsPage() {
         </section>
 
         <section className="card lg:col-span-7">
-          <div className="mb-3 flex items-center gap-2"><h2 className="font-bold text-slate-900">System Admins ({list.length})</h2><HelpTip label="System Admin account list">Review each account&apos;s status and assigned organisations before changing access. Deactivation blocks sign-in; it does not delete the account or its audit history.</HelpTip></div>
+          <div className="mb-3 flex items-center gap-2"><h2 className="font-bold text-slate-900">System Admin assignments ({list.length})</h2><HelpTip label="System Admin assignment list">Review each account&apos;s status and assigned organisations before changing access. Deactivation blocks sign-in; it does not delete the account or its audit history.</HelpTip></div>
           {list.length === 0 ? (
             <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 p-6 text-center text-sm text-slate-600">
               No System Admin accounts yet. Create one using the form.

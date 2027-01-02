@@ -1,16 +1,18 @@
 # System Admin Authority Model
 
 **Repository:** `glanshima/ballot-box`  
-**Branch:** `development`  
+**Branch:** `repair/org-scoped-admin-roles-2027-01-02`  
 **Status:** Approved product decision
 
 ## Purpose
 
-A System Admin is the operational administrator of the organisation or organisations explicitly assigned to that account. The role has broad organisation-level authority, but it is not a second platform Super Admin role.
+A System Admin is the operational administrator of each organisation where that account has an active `system_admin` assignment. The role has broad organisation-level authority, but it is not a second platform Super Admin role. The role stored on `admin_organisation_assignments` is the source of tenant authority; `admins.role` is not used to grant organisation or election permissions.
 
 The application must enforce this through role-based permissions and server-side organisation scope checks. Hiding a menu item is not an authorization control.
 
 ## Authority boundaries
+
+An account may hold different organisation roles in different organisations. For example, the same account may be a System Admin in Organisation A, an Election Manager in Organisation B, and have no access to Organisation C. Every permission check must resolve the active assignment for the specific organisation being accessed. Platform Super Admin and Platform Staff identities remain separate and do not acquire tenant authority from organisation assignment rows.
 
 | Capability | Super Admin | System Admin | Election Manager | Assistant Election Manager |
 |---|---|---|---|---|
@@ -73,6 +75,11 @@ The organisation's System Admin may provision EM/AEM accounts and grant organisa
 
 ## Implementation notes
 
-The existing `admin_organisation_assignments` table remains the source of organisation scope. The existing `election_admins` table remains the source of EM/AEM election assignment. The existing `hasOrganisationPermission`, `hasElectionPermission`, `requireOrganisationAction`, and `requireElectionAction` authorization functions remain authoritative.
+The `role` column on `admin_organisation_assignments` is the authoritative organisation role and scope. The existing `election_admins` table remains the source of EM/AEM election assignment; its `assigned_role` must match the account's active organisation assignment role. The global `admins.role` field is retained for platform identity and account compatibility only; it must not grant tenant privileges. An account can have only one current organisation role per organisation, while different organisations may hold different roles for the same account. The existing `hasOrganisationPermission`, `hasElectionPermission`, `requireOrganisationAction`, and `requireElectionAction` authorization functions remain authoritative.
 
 Do not replace the existing role model or introduce a tenant-wide bypass. Expand the organisation-scoped controls only where needed, while retaining Super Admin-only platform controls.
+
+
+## Organisation-role migration
+
+Migration `0040_organisation_assignment_roles.sql` adds the organisation role column, backfills only recognised customer roles from existing account roles, rejects unresolved or invalid rows, and enforces the allowed role set. It is additive and guarded for databases where the role column already exists. Do not silently map platform roles or unknown values into tenant roles; resolve those rows explicitly before applying the migration.

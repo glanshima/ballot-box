@@ -69,7 +69,12 @@ const ballotJoin = sql`LEFT JOIN (
 const managerJoin = sql`LEFT JOIN (
   SELECT ea.election_id, string_agg(a.name, ', ' ORDER BY a.name) AS managers
   FROM election_admins ea JOIN admins a ON a.id = ea.admin_id AND a.is_active = true AND a.account_status = 'active'
-  WHERE ea.status = 'active' AND ea.assigned_role = a.role AND ea.effective_at <= now() AND (ea.expires_at IS NULL OR ea.expires_at > now())
+  JOIN elections scoped_election ON scoped_election.id = ea.election_id
+  JOIN admin_organisation_assignments oa ON oa.admin_id = ea.admin_id AND oa.organisation_id = scoped_election.organisation_id
+  JOIN organisations scoped_org ON scoped_org.id = oa.organisation_id AND scoped_org.status = 'active'
+  WHERE ea.status = 'active' AND oa.status = 'active' AND ea.assigned_role = oa.role AND oa.role IN ('election_manager','assistant_election_manager')
+    AND oa.effective_at <= now() AND (oa.expires_at IS NULL OR oa.expires_at > now())
+    AND ea.effective_at <= now() AND (ea.expires_at IS NULL OR ea.expires_at > now())
   GROUP BY ea.election_id
 ) m ON m.election_id = e.id`;
 
@@ -82,17 +87,25 @@ function validDate(value: string | undefined): Date | null {
 function predicates(user: AdminUser, filters: MonitoringFilters, includeStatus = true) {
   const organisationScope = sql`e.organisation_id IS NOT NULL AND EXISTS (
     SELECT 1 FROM admin_organisation_assignments scope_oa
+    JOIN organisations scope_org ON scope_org.id = scope_oa.organisation_id AND scope_org.status = 'active'
     WHERE scope_oa.admin_id = ${user.id} AND scope_oa.organisation_id = e.organisation_id
       AND scope_oa.status = 'active' AND scope_oa.effective_at <= now()
       AND (scope_oa.expires_at IS NULL OR scope_oa.expires_at > now())
+      AND scope_oa.role = 'system_admin'
   )`;
-  const electionScope = sql`${organisationScope} AND EXISTS (
+  const electionScope = sql`e.organisation_id IS NOT NULL AND EXISTS (
     SELECT 1 FROM election_admins scope_ea
+    JOIN admin_organisation_assignments scope_oa
+      ON scope_oa.admin_id = scope_ea.admin_id AND scope_oa.organisation_id = e.organisation_id
+    JOIN organisations scope_org ON scope_org.id = scope_oa.organisation_id
     WHERE scope_ea.election_id = e.id AND scope_ea.admin_id = ${user.id}
-      AND scope_ea.assigned_role = ${user.role} AND scope_ea.status = 'active'
+      AND scope_oa.status = 'active' AND scope_org.status = 'active'
+      AND scope_oa.role IN ('election_manager','assistant_election_manager')
+      AND scope_ea.assigned_role = scope_oa.role AND scope_ea.status = 'active'
+      AND scope_oa.effective_at <= now() AND (scope_oa.expires_at IS NULL OR scope_oa.expires_at > now())
       AND scope_ea.effective_at <= now() AND (scope_ea.expires_at IS NULL OR scope_ea.expires_at > now())
   )`;
-  const list = [user.role === 'super_admin' || user.role === 'platform_staff' ? sql`true` : user.role === 'system_admin' ? organisationScope : electionScope];
+  const list = [user.role === 'super_admin' || user.role === 'platform_staff' ? sql`true` : sql`(${organisationScope} OR ${electionScope})`];
   if (filters.type) list.push(sql`e.type = ${filters.type}`);
   if (filters.q?.trim()) {
     const term = `%${filters.q.trim().slice(0, 100)}%`;

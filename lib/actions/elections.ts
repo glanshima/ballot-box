@@ -1,11 +1,11 @@
 'use server';
 
-import { and, count, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, count, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { AppError, getBool, getStr, run, type ActionState } from '@/lib/action-utils';
 import { logAudit } from '@/lib/audit';
-import { requireElectionAction, requireOrganisationAction, requireSuperAction } from '@/lib/authz';
+import { getOrganisationAdminRole, requireElectionAction, requireOrganisationAction, requireSuperAction } from '@/lib/authz';
 import { deleteBlobsByUrl } from '@/lib/blob';
 import { getDb, rowsOf } from '@/lib/db/client';
 import { getElection, getOptions, isUuid } from '@/lib/db/queries';
@@ -212,7 +212,8 @@ export async function createElection(_p: ActionState, fd: FormData) {
     const row = rowsOf<{ id: string }>(result)[0];
     if (!row) throw new AppError('No paid election entitlement is available, or this organisation already has an active real election. Purchase an entitlement or finish the current election first.', { code: 'ELC_ENTITLEMENT_REQUIRED' });
 
-    if (user.role === 'election_manager') {
+    const organisationRole = await getOrganisationAdminRole(user, organisationId);
+    if (organisationRole === 'election_manager') {
       await db.insert(electionAdmins).values({ electionId: row.id, adminId: user.id, assignedRole: 'election_manager', assignedBy: user.id });
     }
 
@@ -781,9 +782,9 @@ export async function setElectionAdmins(electionId: string, _p: ActionState, fd:
     const { user, election } = await requireElectionAction(electionId, 'election.personnel.manage');
     const ids = fd.getAll('adminIds').filter((x): x is string => typeof x === 'string' && isUuid(x));
     const db = getDb();
-    const valid = ids.length > 0 && election.organisationId ? await db.select({ id: admins.id, email: admins.email, name: admins.name, role: admins.role }).from(admins)
+    const valid = ids.length > 0 && election.organisationId ? await db.select({ id: admins.id, email: admins.email, name: admins.name, role: adminOrganisationAssignments.role }).from(admins)
       .innerJoin(adminOrganisationAssignments, and(eq(adminOrganisationAssignments.adminId, admins.id), eq(adminOrganisationAssignments.organisationId, election.organisationId), eq(adminOrganisationAssignments.status, 'active')))
-      .where(and(inArray(admins.id, ids), inArray(admins.role, ['election_manager', 'assistant_election_manager']), eq(admins.isActive, true), eq(admins.accountStatus, 'active'))) : [];
+       .where(and(inArray(admins.id, ids), inArray(adminOrganisationAssignments.role, ['election_manager', 'assistant_election_manager']), lte(adminOrganisationAssignments.effectiveAt, new Date()), or(isNull(adminOrganisationAssignments.expiresAt), gt(adminOrganisationAssignments.expiresAt, new Date())), eq(admins.isActive, true), eq(admins.accountStatus, 'active'))) : [];
     // Conflict of interest (4.2): a candidate cannot manage their own election.
     const candidates = await candidateEmails(election.id);
     const clash = valid.find((a) => candidates.has(a.email.toLowerCase()));

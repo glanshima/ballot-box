@@ -49,24 +49,25 @@ export default async function OrganisationsPage() {
   }
   const [allOrgs, systemAdmins, assignments, unassignedElections, allDepartments, delegatedAccounts, assignmentEvents] = await Promise.all([
     db.select().from(organisations).orderBy(asc(organisations.name)),
-    db.select({ id: admins.id, name: admins.name, status: admins.accountStatus }).from(admins).where(eq(admins.role, 'system_admin')).orderBy(asc(admins.name)),
-    db.select({ adminId: adminOrganisationAssignments.adminId, organisationId: adminOrganisationAssignments.organisationId, status: adminOrganisationAssignments.status, effectiveAt: adminOrganisationAssignments.effectiveAt, expiresAt: adminOrganisationAssignments.expiresAt })
+    db.select({ id: admins.id, name: admins.name, status: admins.accountStatus }).from(admins).where(inArray(admins.role, ['system_admin', 'election_manager', 'assistant_election_manager'])).orderBy(asc(admins.name)),
+    db.select({ adminId: adminOrganisationAssignments.adminId, organisationId: adminOrganisationAssignments.organisationId, role: adminOrganisationAssignments.role, status: adminOrganisationAssignments.status, effectiveAt: adminOrganisationAssignments.effectiveAt, expiresAt: adminOrganisationAssignments.expiresAt })
       .from(adminOrganisationAssignments),
     db.select({ id: elections.id, title: elections.title }).from(elections).where(isNull(elections.organisationId)).orderBy(asc(elections.title)),
     db.select().from(departments).orderBy(asc(departments.name)),
-    db.select({ id: admins.id, name: admins.name, email: admins.email, role: admins.role, accountStatus: admins.accountStatus, organisationId: adminOrganisationAssignments.organisationId })
-      .from(admins).innerJoin(adminOrganisationAssignments, eq(adminOrganisationAssignments.adminId, admins.id))
+    db.select({ id: admins.id, name: admins.name, email: admins.email, role: admins.role, accountStatus: admins.accountStatus })
+      .from(admins).where(inArray(admins.role, ['system_admin', 'election_manager', 'assistant_election_manager']))
       .orderBy(asc(admins.name)),
     db.select({ id: auditLog.id, organisationId: auditLog.organisationId, actor: auditLog.actor, action: auditLog.action, targetId: auditLog.targetId, meta: auditLog.meta, createdAt: auditLog.createdAt })
       .from(auditLog).where(inArray(auditLog.action, ['organisation.admin.assign', 'organisation.admin.revoke', 'organisation.delegated_account.assign', 'organisation.delegated_account.revoke']))
       .orderBy(desc(auditLog.createdAt)).limit(300),
   ]);
-  const orgs = superAdmin ? allOrgs : user.role === 'system_admin'
-    ? allOrgs.filter((org) => assignments.some((item) => item.adminId === user.id && item.organisationId === org.id && item.status === 'active'))
-    : [];
-  if (!superAdmin && user.role !== 'system_admin') redirect('/admin');
+  const orgs = superAdmin ? allOrgs : allOrgs.filter((org) => assignments.some((item) => item.adminId === user.id && item.organisationId === org.id && item.role === 'system_admin' && item.status === 'active' && item.effectiveAt <= new Date() && (!item.expiresAt || item.expiresAt > new Date())));
+  if (!superAdmin && !assignments.some((item) => item.adminId === user.id && item.role === 'system_admin' && item.status === 'active' && item.effectiveAt <= new Date() && (!item.expiresAt || item.expiresAt > new Date()))) redirect('/admin');
   const assignmentNow = new Date();
-  const assigned = new Set(assignments.filter((item) => item.status === 'active' && item.effectiveAt <= assignmentNow && (!item.expiresAt || item.expiresAt > assignmentNow)).map((item) => `${item.adminId}:${item.organisationId}`));
+  const activeAssignments = assignments.filter((item) => item.status === 'active' && item.effectiveAt <= assignmentNow && (!item.expiresAt || item.expiresAt > assignmentNow));
+  const assigned = new Set(activeAssignments.map((item) => `${item.adminId}:${item.organisationId}`));
+  const systemAdminAssigned = new Set(activeAssignments.filter((item) => item.role === 'system_admin').map((item) => `${item.adminId}:${item.organisationId}`));
+  const roleFor = (adminId: string, organisationId: string) => assignments.find((item) => item.adminId === adminId && item.organisationId === organisationId)?.role ?? null;
   const activeOrganisations = orgs.filter((org) => org.status === 'active');
 
   return (
@@ -150,7 +151,7 @@ export default async function OrganisationsPage() {
               {superAdmin && (systemAdmins.length === 0 ? <p className="text-sm text-slate-600">Create a System Admin on the Admins page first.</p> : (
                 <ul className="divide-y divide-slate-100">
                   {systemAdmins.map((account) => {
-                    const hasAccess = assigned.has(`${account.id}:${org.id}`);
+                    const hasAccess = systemAdminAssigned.has(`${account.id}:${org.id}`);
                     return <li key={account.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                       <span className="text-sm text-slate-700">{account.name}</span>
                       <ActionForm action={setSystemAdminOrganisation} submitLabel={hasAccess ? 'Revoke access' : 'Assign access'} submitClass={hasAccess ? 'btn btn-secondary btn-sm' : 'btn btn-primary btn-sm'}>
@@ -186,16 +187,23 @@ export default async function OrganisationsPage() {
               </details>
               <div className="mt-4 border-t border-slate-100 pt-3">
                 <h5 className="mb-2 text-sm font-semibold text-slate-800">Existing organisation accounts</h5>
-                {delegatedAccounts.filter((account) => account.organisationId === org.id && (account.role === 'election_manager' || account.role === 'assistant_election_manager')).length === 0
+                {delegatedAccounts.filter((account) => roleFor(account.id, org.id) !== 'system_admin').length === 0
                   ? <p className="hint">No Election Manager accounts have been created for this organisation yet.</p>
                   : <ul className="divide-y divide-slate-100">
-                    {delegatedAccounts.filter((account) => account.organisationId === org.id && (account.role === 'election_manager' || account.role === 'assistant_election_manager')).map((account) => (
+                    {delegatedAccounts.filter((account) => roleFor(account.id, org.id) !== 'system_admin').map((account) => (
                       <li key={account.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                        <div><p className="text-sm font-medium text-slate-800">{account.name}</p><p className="text-xs text-slate-500">{account.role === 'election_manager' ? 'Election Manager' : 'Assistant Election Manager'} · {account.accountStatus}</p></div>
+                        <div><p className="text-sm font-medium text-slate-800">{account.name}</p><p className="text-xs text-slate-500">{roleFor(account.id, org.id) === 'election_manager' ? 'Election Manager' : roleFor(account.id, org.id) === 'assistant_election_manager' ? 'Assistant Election Manager' : 'Not assigned'} · {account.accountStatus}</p></div>
                         <div className="flex flex-wrap items-center gap-2">
-                          <ActionForm action={setDelegatedAccountOrganisationAccess} submitLabel={assigned.has(`${account.id}:${org.id}`) ? 'Revoke organisation access' : 'Restore organisation access'} submitClass={assigned.has(`${account.id}:${org.id}`) ? 'btn btn-secondary btn-sm' : 'btn btn-primary btn-sm'}>
-                            <input type="hidden" name="adminId" value={account.id} /><input type="hidden" name="organisationId" value={org.id} /><input type="hidden" name="assigned" value={String(!assigned.has(`${account.id}:${org.id}`))} />
+                          <ActionForm action={setDelegatedAccountOrganisationAccess} submitLabel={assigned.has(`${account.id}:${org.id}`) ? 'Save organisation role' : 'Assign organisation role'} submitClass="btn btn-primary btn-sm">
+                            <input type="hidden" name="adminId" value={account.id} /><input type="hidden" name="organisationId" value={org.id} /><input type="hidden" name="assigned" value="true" />
+                            <label className="sr-only" htmlFor={`org-role-${account.id}-${org.id}`}>Organisation role</label>
+                            <select className="input mb-2 text-xs" id={`org-role-${account.id}-${org.id}`} name="role" defaultValue={roleFor(account.id, org.id) === 'assistant_election_manager' || (!roleFor(account.id, org.id) && account.role === 'assistant_election_manager') ? 'assistant_election_manager' : 'election_manager'}>
+                              <option value="election_manager">Election Manager</option><option value="assistant_election_manager">Assistant Election Manager</option>
+                            </select>
                           </ActionForm>
+                          {assigned.has(`${account.id}:${org.id}`) && <ActionForm action={setDelegatedAccountOrganisationAccess} submitLabel="Revoke access" submitClass="btn btn-secondary btn-sm">
+                            <input type="hidden" name="adminId" value={account.id} /><input type="hidden" name="organisationId" value={org.id} /><input type="hidden" name="assigned" value="false" />
+                          </ActionForm>}
                           {account.accountStatus === 'invitation_pending' && assigned.has(`${account.id}:${org.id}`) && <>
                             <details className="rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2">
                               <summary className="cursor-pointer text-xs font-semibold text-indigo-700 inline-flex items-center gap-1">Correct invitation email <HelpTip label="Correct a pending invitation">Use only before the invitee completes setup. Updating the email invalidates earlier unused setup links and sends or provides a replacement link.</HelpTip></summary>

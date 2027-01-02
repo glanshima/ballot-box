@@ -224,12 +224,12 @@ export async function setSystemAdminOrganisation(_p: ActionState, fd: FormData) 
     const db = getDb();
     const [account] = await db.select({ id: admins.id, role: admins.role, accountStatus: admins.accountStatus, isActive: admins.isActive }).from(admins).where(eq(admins.id, adminId)).limit(1);
     const [organisation] = await db.select({ id: organisations.id, status: organisations.status }).from(organisations).where(eq(organisations.id, organisationId)).limit(1);
-    if (!account || account.role !== 'system_admin' || !organisation) throw new AppError('System Admin or organisation not found.');
+    if (!account || account.role === 'super_admin' || account.role === 'platform_staff' || !organisation) throw new AppError('Organisation administrator or organisation not found.');
     if (assigned && (account.accountStatus === 'deactivated' || !account.isActive)) throw new AppError('Activate this administrator account before assigning organisation access.');
     if (assigned && organisation.status !== 'active') throw new AppError('Activate the organisation before assigning a System Admin.');
     if (assigned) {
-      await db.insert(adminOrganisationAssignments).values({ adminId, organisationId, status: 'active', assignedBy: actor.id })
-        .onConflictDoUpdate({ target: [adminOrganisationAssignments.adminId, adminOrganisationAssignments.organisationId], set: { status: 'active', assignedBy: actor.id, effectiveAt: new Date(), expiresAt: null } });
+      await db.insert(adminOrganisationAssignments).values({ adminId, organisationId, role: 'system_admin', status: 'active', assignedBy: actor.id })
+        .onConflictDoUpdate({ target: [adminOrganisationAssignments.adminId, adminOrganisationAssignments.organisationId], set: { role: 'system_admin', status: 'active', assignedBy: actor.id, effectiveAt: new Date(), expiresAt: null } });
     } else {
       await db.update(adminOrganisationAssignments).set({ status: 'revoked' }).where(and(eq(adminOrganisationAssignments.adminId, adminId), eq(adminOrganisationAssignments.organisationId, organisationId)));
     }
@@ -295,20 +295,38 @@ export async function setDelegatedAccountOrganisationAccess(_p: ActionState, fd:
     const organisationId = getStr(fd, 'organisationId') ?? '';
     const adminId = getStr(fd, 'adminId') ?? '';
     const assigned = getStr(fd, 'assigned') === 'true';
+    const requestedRole = getStr(fd, 'role') ?? '';
     if (!isUuid(organisationId) || !isUuid(adminId)) throw new AppError('Account or organisation not found.');
+    if (assigned && !['election_manager', 'assistant_election_manager'].includes(requestedRole)) {
+      throw new AppError('Choose a valid organisation role.');
+    }
     const actor = await requireOrganisationAction(organisationId, 'organisation.accounts.manage');
     const db = getDb();
-    const [target] = await db.select({ id: admins.id, role: admins.role, accountStatus: admins.accountStatus, isActive: admins.isActive }).from(admins).where(eq(admins.id, adminId)).limit(1);
-    if (!target || (target.role !== 'election_manager' && target.role !== 'assistant_election_manager')) {
-      throw new AppError('Only Election Manager and Assistant Election Manager accounts can be managed here.');
+    if (actor.id === adminId) throw new AppError('You cannot change your own organisation assignment.');
+    const [target] = await db.select({ id: admins.id, role: admins.role, accountStatus: admins.accountStatus, isActive: admins.isActive })
+      .from(admins).where(eq(admins.id, adminId)).limit(1);
+    if (!target || target.role === 'super_admin' || target.role === 'platform_staff') {
+      throw new AppError('Only customer administrator accounts can receive organisation roles.');
     }
-    if (assigned && (target.accountStatus === 'deactivated' || !target.isActive)) throw new AppError('Activate this administrator account before restoring organisation access.');
+    if (assigned && (target.accountStatus === 'deactivated' || !target.isActive)) {
+      throw new AppError('Activate this administrator account before assigning organisation access.');
+    }
+    const [existingAssignment] = await db.select({ role: adminOrganisationAssignments.role })
+      .from(adminOrganisationAssignments).where(and(
+        eq(adminOrganisationAssignments.adminId, adminId),
+        eq(adminOrganisationAssignments.organisationId, organisationId),
+      )).limit(1);
+    if (existingAssignment?.role === 'system_admin') {
+      throw new AppError('A System Admin assignment can only be changed by a Super Admin.');
+    }
     if (assigned) {
       await db.insert(adminOrganisationAssignments).values({
-        adminId, organisationId, status: 'active', assignedBy: actor.id, effectiveAt: new Date(), expiresAt: null,
+        adminId, organisationId, role: requestedRole as 'election_manager' | 'assistant_election_manager',
+        status: 'active', assignedBy: actor.id, effectiveAt: new Date(), expiresAt: null,
       }).onConflictDoUpdate({
         target: [adminOrganisationAssignments.adminId, adminOrganisationAssignments.organisationId],
-        set: { status: 'active', assignedBy: actor.id, effectiveAt: new Date(), expiresAt: null },
+        set: { role: requestedRole as 'election_manager' | 'assistant_election_manager', status: 'active',
+          assignedBy: actor.id, effectiveAt: new Date(), expiresAt: null },
       });
     } else {
       await db.update(adminOrganisationAssignments).set({ status: 'revoked' }).where(and(
@@ -319,10 +337,12 @@ export async function setDelegatedAccountOrganisationAccess(_p: ActionState, fd:
     await logAudit({
       actor: actor.email, actorId: actor.id,
       action: assigned ? 'organisation.delegated_account.assign' : 'organisation.delegated_account.revoke',
-      organisationId, targetType: 'admin', targetId: adminId, meta: { role: target.role },
+      organisationId, targetType: 'admin', targetId: adminId,
+      meta: { role: assigned ? requestedRole : 'revoked' },
     });
     revalidatePath('/admin/organisations');
     revalidatePath('/admin/admins');
-    return assigned ? 'Account access restored for this organisation.' : 'Account access revoked for this organisation.';
+    revalidatePath('/admin');
+    return assigned ? 'Organisation role assigned.' : 'Organisation access revoked.';
   });
 }

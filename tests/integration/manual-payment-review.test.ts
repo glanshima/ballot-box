@@ -196,6 +196,7 @@ d('manual payment staged review (integration)', () => {
     await db.insert(s.adminOrganisationAssignments).values({
       adminId: submitter.id,
       organisationId: fixture.organisation.id,
+      role: 'system_admin',
       status: 'active',
       assignedBy: submitter.id,
     });

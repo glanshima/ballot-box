@@ -20,10 +20,12 @@ let az: typeof import('@/lib/authz');
 let authMock: ReturnType<typeof vi.fn>;
 
 const createdAdmins: string[] = [];
+const createdOrganisations: string[] = [];
+const createdElections: string[] = [];
 /** Active super admins that existed before this file ran; parked and restored so counts are deterministic. */
 const parkedSupers: string[] = [];
 
-async function makeAdmin(opts: { role?: 'system_admin' | 'super_admin'; isActive?: boolean } = {}) {
+async function makeAdmin(opts: { role?: 'system_admin' | 'platform_staff' | 'super_admin'; isActive?: boolean } = {}) {
   const [row] = await db
     .insert(s.admins)
     .values({
@@ -65,6 +67,10 @@ d('admin auth (integration)', () => {
   });
 
   afterAll(async () => {
+    if (createdElections.length) await db.delete(s.elections).where(inArray(s.elections.id, createdElections));
+    if (createdAdmins.length) await db.delete(s.adminOrganisationAssignments).where(inArray(s.adminOrganisationAssignments.adminId, createdAdmins));
+    if (createdOrganisations.length) await db.delete(s.electionEntitlements).where(inArray(s.electionEntitlements.organisationId, createdOrganisations));
+    if (createdOrganisations.length) await db.delete(s.organisations).where(inArray(s.organisations.id, createdOrganisations));
     // Admin identities referenced by immutable billing history must remain intact.
     // Deactivate test accounts instead of deleting their audit principals.
     if (createdAdmins.length) {
@@ -75,6 +81,67 @@ d('admin auth (integration)', () => {
     if (parkedSupers.length) {
       await db.update(s.admins).set({ isActive: true }).where(inArray(s.admins.id, parkedSupers));
     }
+  });
+
+  describe('organisation-scoped administrator roles', () => {
+    it('uses the assignment role for each organisation and never grants tenant access to platform staff', async () => {
+      const admin = await makeAdmin({ role: 'system_admin' });
+      const platformStaff = await makeAdmin({ role: 'platform_staff' });
+      const [organisationA] = await db.insert(s.organisations).values({
+        name: 'Role scope A', slug: `it-role-a-${crypto.randomUUID()}`, status: 'active',
+      }).returning();
+      const [organisationB] = await db.insert(s.organisations).values({
+        name: 'Role scope B', slug: `it-role-b-${crypto.randomUUID()}`, status: 'active',
+      }).returning();
+      createdOrganisations.push(organisationA!.id, organisationB!.id);
+      await db.insert(s.adminOrganisationAssignments).values([
+        { adminId: admin.id, organisationId: organisationA!.id, role: 'system_admin', status: 'active' },
+        { adminId: admin.id, organisationId: organisationB!.id, role: 'election_manager', status: 'active' },
+        { adminId: platformStaff.id, organisationId: organisationA!.id, role: 'system_admin', status: 'active' },
+      ]);
+
+      const tenantUser = { id: admin.id, email: admin.email, name: admin.name, role: admin.role };
+      const staffUser = { id: platformStaff.id, email: platformStaff.email, name: platformStaff.name, role: platformStaff.role };
+      expect(await az.getOrganisationAdminRole(tenantUser, organisationA!.id)).toBe('system_admin');
+      expect(await az.getOrganisationAdminRole(tenantUser, organisationB!.id)).toBe('election_manager');
+      expect(await az.hasOrganisationPermission(tenantUser, organisationA!.id, 'organisation.accounts.manage')).toBe(true);
+      expect(await az.hasOrganisationPermission(tenantUser, organisationB!.id, 'organisation.accounts.manage')).toBe(false);
+      expect(await az.hasOrganisationPermission(tenantUser, organisationB!.id, 'organisation.elections.create')).toBe(true);
+      const [election] = await db.insert(s.elections).values({
+        organisationId: organisationB!.id, title: 'Organisation B election', type: 'poll',
+        opensAt: new Date(Date.now() - 60_000), closesAt: new Date(Date.now() + 60_000),
+      }).returning();
+      createdElections.push(election!.id);
+      expect(await az.electionFor(tenantUser, election!.id)).toBeNull();
+      await db.insert(s.electionAdmins).values({
+        electionId: election!.id, adminId: admin.id, assignedRole: 'assistant_election_manager',
+      });
+      expect(await az.electionFor(tenantUser, election!.id)).toBeNull();
+      await db.update(s.electionAdmins).set({ assignedRole: 'election_manager' }).where(and(
+        eq(s.electionAdmins.electionId, election!.id), eq(s.electionAdmins.adminId, admin.id),
+      ));
+      expect(await az.electionFor(tenantUser, election!.id)).not.toBeNull();
+      expect(await az.getOrganisationAdminRole(staffUser, organisationA!.id)).toBeNull();
+      expect(await az.hasOrganisationPermission(staffUser, organisationA!.id, 'organisation.accounts.manage')).toBe(false);
+    });
+
+    it('ignores future and expired organisation assignments', async () => {
+      const admin = await makeAdmin();
+      const [futureOrganisation, expiredOrganisation] = await db.insert(s.organisations).values([
+        { name: 'Future role scope', slug: `it-role-future-${crypto.randomUUID()}`, status: 'active' },
+        { name: 'Expired role scope', slug: `it-role-expired-${crypto.randomUUID()}`, status: 'active' },
+      ]).returning();
+      createdOrganisations.push(futureOrganisation!.id, expiredOrganisation!.id);
+      await db.insert(s.adminOrganisationAssignments).values([
+        { adminId: admin.id, organisationId: futureOrganisation!.id, role: 'system_admin', status: 'active',
+          effectiveAt: new Date(Date.now() + 60_000), expiresAt: new Date(Date.now() + 120_000) },
+        { adminId: admin.id, organisationId: expiredOrganisation!.id, role: 'system_admin', status: 'active',
+          effectiveAt: new Date(Date.now() - 120_000), expiresAt: new Date(Date.now() - 60_000) },
+      ]);
+      const user = { id: admin.id, email: admin.email, name: admin.name, role: admin.role };
+      expect(await az.getOrganisationAdminRole(user, futureOrganisation!.id)).toBeNull();
+      expect(await az.getOrganisationAdminRole(user, expiredOrganisation!.id)).toBeNull();
+    });
   });
 
   describe('password tokens', () => {
