@@ -190,7 +190,7 @@ export default async function OrganisationsPage() {
                 {delegatedAccounts.filter((account) => roleFor(account.id, org.id) !== 'system_admin').length === 0
                   ? <p className="hint">No Election Manager accounts have been created for this organisation yet.</p>
                   : <ul className="divide-y divide-slate-100">
-                    {delegatedAccounts.filter((account) => account.organisationId === org.id && account.role !== 'system_admin').map((account) => (
+                    {delegatedAccounts.filter((account) => roleFor(account.id, org.id) !== 'system_admin').map((account) => (
                       <li key={account.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                         <div><p className="text-sm font-medium text-slate-800">{account.name}</p><p className="text-xs text-slate-500">{roleFor(account.id, org.id) === 'election_manager' ? 'Election Manager' : roleFor(account.id, org.id) === 'assistant_election_manager' ? 'Assistant Election Manager' : 'Not assigned'} · {account.accountStatus}</p></div>
                         <div className="flex flex-wrap items-center gap-2">
