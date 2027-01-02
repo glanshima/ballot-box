@@ -532,6 +532,7 @@ d('nominations (integration)', () => {
       await x.db.insert(x.s.adminOrganisationAssignments).values({
         adminId: admin.id,
         organisationId: organisation!.id,
+        role: 'system_admin',
       });
       await x.db.insert(x.s.electionAdmins).values({ electionId: e.id, adminId: admin.id });
 
