@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { cookies } from 'next/headers';
 import { OrganisationSwitcher } from '@/components/OrganisationSwitcher';
+import { verifyOrganisationContext } from '@/lib/organisation-context-token';
 import { AdminNav } from '@/components/AdminNav';import { AccountMenu } from '@/components/AccountMenu';import { and, asc, eq, gt, isNull, lte, or } from 'drizzle-orm';
 import { hasPlatformPermission, isSuper, requireAdminPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
@@ -9,10 +10,12 @@ import { BallotBoxBrand } from '@/components/BallotBoxBrand';export default asy
   const user = await requireAdminPage(); // re-check: middleware is not the only guard
   const superAdmin = isSuper(user);
   const now = new Date();
-  const organisationAssignments = user.role === 'platform_staff' || superAdmin ? [] : await getDb().select({ role: adminOrganisationAssignments.role }).from(adminOrganisationAssignments)
+  const assignedOrganisations = user.role === 'platform_staff' || superAdmin ? [] : await getDb().select({ id: organisations.id, name: organisations.name, role: adminOrganisationAssignments.role }).from(adminOrganisationAssignments)
     .innerJoin(organisations, eq(organisations.id, adminOrganisationAssignments.organisationId))
     .where(and(eq(adminOrganisationAssignments.adminId, user.id), eq(adminOrganisationAssignments.status, 'active'), eq(organisations.status, 'active'), lte(adminOrganisationAssignments.effectiveAt, now), or(isNull(adminOrganisationAssignments.expiresAt), gt(adminOrganisationAssignments.expiresAt, now))));
-  const organisationAdmin = organisationAssignments.some((assignment) => assignment.role === 'system_admin');
+  const organisationAdmin = assignedOrganisations.some((assignment) => assignment.role === 'system_admin');
+  const savedOrganisationId = verifyOrganisationContext((await cookies()).get('ballotbox_active_organisation')?.value);
+  const activeOrganisationId = savedOrganisationId && assignedOrganisations.some((item) => item.id === savedOrganisationId) ? savedOrganisationId : assignedOrganisations.length === 1 ? assignedOrganisations[0]?.id ?? null : null;
   const platformStaff = user.role === 'platform_staff';
   const canViewBilling = platformStaff ? await hasPlatformPermission(user, 'platform.billing.view') || await hasPlatformPermission(user, 'platform.billing.finance_review') || await hasPlatformPermission(user, 'platform.billing.final_decision') : false;
   const canViewElections = platformStaff ? await hasPlatformPermission(user, 'platform.elections.view') : false;
