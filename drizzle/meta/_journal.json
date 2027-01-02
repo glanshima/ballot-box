@@ -309,6 +309,13 @@
       "when": 1798891200003,
       "tag": "0043_organisation_invitation_delivery",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1798891200004,
+      "tag": "0044_multiple_concurrent_real_elections",
+      "breakpoints": true
     }
   ]
 }

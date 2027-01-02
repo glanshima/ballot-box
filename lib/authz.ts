@@ -2,7 +2,6 @@ import { and, eq, gt, isNull, lte, or } from 'drizzle-orm';
 import { notFound, redirect } from 'next/navigation';
 import { cache } from 'react';
 import { auth } from '@/auth';
-import { cookies } from 'next/headers';
 import { AppError } from './action-utils';
 import { getDb } from './db/client';
 import { getElection, isUuid } from './db/queries';
@@ -53,29 +52,7 @@ export const isSuper = (u: AdminUser) => u.role === 'super_admin';
 /** Active authority for one organisation. Global account roles never grant tenant privileges. */
 export async function getOrganisationAdminRole(user: AdminUser, organisationId: string): Promise<'system_admin' | 'election_manager' | 'assistant_election_manager' | null> {
   if (isSuper(user) || user.role === 'platform_staff') return null;
-  // The cookie selects context only; current database assignments remain the authority.
-  let selectedOrganisationId: string | undefined;
-  try {
-    selectedOrganisationId = (await cookies()).get('ballotbox_active_organisation')?.value;
-  } catch {
-    selectedOrganisationId = undefined;
-  }
   const now = new Date();
-  const activeAssignments = await getDb().select({ organisationId: adminOrganisationAssignments.organisationId })
-    .from(adminOrganisationAssignments)
-    .innerJoin(organisations, eq(organisations.id, adminOrganisationAssignments.organisationId))
-    .where(and(
-      eq(adminOrganisationAssignments.adminId, user.id),
-      eq(adminOrganisationAssignments.status, 'active'),
-      eq(organisations.status, 'active'),
-      lte(adminOrganisationAssignments.effectiveAt, now),
-      or(isNull(adminOrganisationAssignments.expiresAt), gt(adminOrganisationAssignments.expiresAt, now)),
-    ));
-  if (selectedOrganisationId) {
-    if (!activeAssignments.some((item) => item.organisationId === selectedOrganisationId) || selectedOrganisationId !== organisationId) return null;
-  } else if (activeAssignments.length !== 1 || activeAssignments[0]?.organisationId !== organisationId) {
-    return null;
-  }
   const [assignment] = await getDb().select({ role: adminOrganisationAssignments.role })
     .from(adminOrganisationAssignments)
     .innerJoin(organisations, eq(organisations.id, adminOrganisationAssignments.organisationId))
