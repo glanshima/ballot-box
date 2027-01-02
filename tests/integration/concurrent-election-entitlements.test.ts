@@ -84,11 +84,13 @@ enabled('concurrent real-election entitlements (integration)', () => {
         )
       `)).rejects.toThrow();
     } finally {
-      if (createdElectionIds.length) {
-        await db.execute(sql`DELETE FROM election_entitlement_assignments WHERE election_id = ANY(${createdElectionIds}::uuid[])`);
-        await db.execute(sql`DELETE FROM elections WHERE id = ANY(${createdElectionIds}::uuid[])`);
+      for (const electionId of createdElectionIds) {
+        await db.execute(sql`DELETE FROM election_entitlement_assignments WHERE election_id = ${electionId}::uuid`);
+        await db.execute(sql`DELETE FROM elections WHERE id = ${electionId}::uuid`);
       }
-      if (entitlementIds.length) await db.execute(sql`DELETE FROM election_entitlements WHERE id = ANY(${entitlementIds}::uuid[])`);
+      for (const entitlementId of entitlementIds) {
+        await db.execute(sql`DELETE FROM election_entitlements WHERE id = ${entitlementId}::uuid`);
+      }
       await db.execute(sql`DELETE FROM organisations WHERE id = ${org.id}::uuid`);
     }
   });
