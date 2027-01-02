@@ -64,7 +64,9 @@ export default async function OrganisationsPage() {
   const orgs = superAdmin ? allOrgs : allOrgs.filter((org) => assignments.some((item) => item.adminId === user.id && item.organisationId === org.id && item.role === 'system_admin' && item.status === 'active' && item.effectiveAt <= new Date() && (!item.expiresAt || item.expiresAt > new Date())));
   if (!superAdmin && !assignments.some((item) => item.adminId === user.id && item.role === 'system_admin' && item.status === 'active' && item.effectiveAt <= new Date() && (!item.expiresAt || item.expiresAt > new Date()))) redirect('/admin');
   const assignmentNow = new Date();
-  const assigned = new Set(assignments.filter((item) => item.status === 'active' && item.effectiveAt <= assignmentNow && (!item.expiresAt || item.expiresAt > assignmentNow)).map((item) => `${item.adminId}:${item.organisationId}`));
+  const activeAssignments = assignments.filter((item) => item.status === 'active' && item.effectiveAt <= assignmentNow && (!item.expiresAt || item.expiresAt > assignmentNow));
+  const assigned = new Set(activeAssignments.map((item) => `${item.adminId}:${item.organisationId}`));
+  const systemAdminAssigned = new Set(activeAssignments.filter((item) => item.role === 'system_admin').map((item) => `${item.adminId}:${item.organisationId}`));
   const activeOrganisations = orgs.filter((org) => org.status === 'active');
 
   return (
@@ -148,7 +150,7 @@ export default async function OrganisationsPage() {
               {superAdmin && (systemAdmins.length === 0 ? <p className="text-sm text-slate-600">Create a System Admin on the Admins page first.</p> : (
                 <ul className="divide-y divide-slate-100">
                   {systemAdmins.map((account) => {
-                    const hasAccess = assigned.has(`${account.id}:${org.id}`);
+                    const hasAccess = systemAdminAssigned.has(`${account.id}:${org.id}`);
                     return <li key={account.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                       <span className="text-sm text-slate-700">{account.name}</span>
                       <ActionForm action={setSystemAdminOrganisation} submitLabel={hasAccess ? 'Revoke access' : 'Assign access'} submitClass={hasAccess ? 'btn btn-secondary btn-sm' : 'btn btn-primary btn-sm'}>
