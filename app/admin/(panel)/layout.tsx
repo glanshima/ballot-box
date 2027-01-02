@@ -1,4 +1,6 @@
 import Link from 'next/link';
+import { cookies } from 'next/headers';
+import { OrganisationSwitcher } from '@/components/OrganisationSwitcher';
 import { AdminNav } from '@/components/AdminNav';import { AccountMenu } from '@/components/AccountMenu';import { and, asc, eq, gt, isNull, lte, or } from 'drizzle-orm';
 import { hasPlatformPermission, isSuper, requireAdminPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
@@ -19,7 +21,8 @@ import { BallotBoxBrand } from '@/components/BallotBoxBrand';export default asy
     .innerJoin(platformRoles, eq(platformRoles.id, platformAdminRoleAssignments.roleId)).where(eq(platformAdminRoleAssignments.adminId, user.id)).orderBy(asc(platformRoles.name)) : [];
   const roleLabel = staffRoles.map((role) => `Admin - ${role.name}`).join(', ') || 'Platform Staff';
   return (
-    <div className="min-h-dvh bg-slate-50">      <header className="topbar">        <div className="mx-auto flex h-14 max-w-5xl items-center gap-2 px-4 sm:gap-4">          <Link href="/admin" aria-label="BallotBox admin home" className="flex shrink-0 items-center"><BallotBoxBrand variant="admin" /></Link>          <AdminNav superAdmin={superAdmin} organisationAdmin={organisationAdmin} platformStaff={platformStaff} canViewBilling={canViewBilling} canViewElections={canViewElections} canViewOrganisations={canViewOrganisations} />          <AccountMenu email={user.email} superAdmin={superAdmin} organisationAdmin={organisationAdmin} platformStaff={platformStaff} roleLabel={roleLabel} />        </div>        <div className="border-t border-slate-200 md:hidden">          <div className="mx-auto flex max-w-5xl px-4 py-0.5">            <AdminNav superAdmin={superAdmin} organisationAdmin={organisationAdmin} platformStaff={platformStaff} canViewBilling={canViewBilling} canViewElections={canViewElections} canViewOrganisations={canViewOrganisations} mobile />          </div>        </div>      </header>
+    <div className="min-h-dvh bg-slate-50">      <header className="topbar">        <div className="mx-auto flex h-14 max-w-5xl items-center gap-2 px-4 sm:gap-4">          <Link href="/admin" aria-label="BallotBox admin home" className="flex shrink-0 items-center"><BallotBoxBrand variant="admin" /></Link>          <AdminNav superAdmin={superAdmin} organisationAdmin={organisationAdmin} platformStaff={platformStaff} canViewBilling={canViewBilling} canViewElections={canViewElections} canViewOrganisations={canViewOrganisations} />          <OrganisationSwitcher organisations={assignedOrganisations} activeOrganisationId={activeOrganisationId} />
+          <AccountMenu email={user.email} superAdmin={superAdmin} organisationAdmin={organisationAdmin} platformStaff={platformStaff} roleLabel={roleLabel} />        </div>        <div className="border-t border-slate-200 md:hidden">          <div className="mx-auto flex max-w-5xl px-4 py-0.5">            <AdminNav superAdmin={superAdmin} organisationAdmin={organisationAdmin} platformStaff={platformStaff} canViewBilling={canViewBilling} canViewElections={canViewElections} canViewOrganisations={canViewOrganisations} mobile />          </div>        </div>      </header>
 
       <main className="mx-auto max-w-5xl px-4 py-6 sm:py-8">{children}</main>
     </div>
