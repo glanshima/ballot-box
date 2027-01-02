@@ -69,8 +69,12 @@ const ballotJoin = sql`LEFT JOIN (
 const managerJoin = sql`LEFT JOIN (
   SELECT ea.election_id, string_agg(a.name, ', ' ORDER BY a.name) AS managers
   FROM election_admins ea JOIN admins a ON a.id = ea.admin_id AND a.is_active = true AND a.account_status = 'active'
-  JOIN admin_organisation_assignments oa ON oa.admin_id = ea.admin_id AND oa.organisation_id = e.organisation_id
-  WHERE ea.status = 'active' AND oa.status = 'active' AND ea.assigned_role = oa.role AND oa.role IN ('election_manager','assistant_election_manager') AND ea.effective_at <= now() AND (ea.expires_at IS NULL OR ea.expires_at > now())
+  JOIN elections scoped_election ON scoped_election.id = ea.election_id
+  JOIN admin_organisation_assignments oa ON oa.admin_id = ea.admin_id AND oa.organisation_id = scoped_election.organisation_id
+  JOIN organisations scoped_org ON scoped_org.id = oa.organisation_id AND scoped_org.status = 'active'
+  WHERE ea.status = 'active' AND oa.status = 'active' AND ea.assigned_role = oa.role AND oa.role IN ('election_manager','assistant_election_manager')
+    AND oa.effective_at <= now() AND (oa.expires_at IS NULL OR oa.expires_at > now())
+    AND ea.effective_at <= now() AND (ea.expires_at IS NULL OR ea.expires_at > now())
   GROUP BY ea.election_id
 ) m ON m.election_id = e.id`;
 
