@@ -8,7 +8,6 @@ import { getDb } from '@/lib/db/client';
 import { admins, auditLog, billingPlans, electionEntitlements, electionOrders, organisations, paymentTransactions } from '@/lib/db/schema';
 import { startElectionEntitlementCheckout } from '@/lib/actions/billing';
 import { billingOrganisationsForSystemAdmin } from '@/lib/payments/queries';
-import { billingSurfaceForRole } from '@/lib/payments/access';
 import { getActiveBillingPlans, getBillingSettings } from '@/lib/payments/settings';
 import { billingRefunds } from '@/lib/db/schema';
 import { ManualBillingForm } from '@/components/ManualBillingForm';
