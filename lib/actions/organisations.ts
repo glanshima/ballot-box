@@ -315,7 +315,6 @@ export async function setDelegatedAccountOrganisationAccess(_p: ActionState, fd:
       .from(adminOrganisationAssignments).where(and(
         eq(adminOrganisationAssignments.adminId, adminId),
         eq(adminOrganisationAssignments.organisationId, organisationId),
-        eq(adminOrganisationAssignments.status, 'active'),
       )).limit(1);
     if (existingAssignment?.role === 'system_admin') {
       throw new AppError('A System Admin assignment can only be changed by a Super Admin.');
