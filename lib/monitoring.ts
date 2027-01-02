@@ -87,6 +87,7 @@ function validDate(value: string | undefined): Date | null {
 function predicates(user: AdminUser, filters: MonitoringFilters, includeStatus = true) {
   const organisationScope = sql`e.organisation_id IS NOT NULL AND EXISTS (
     SELECT 1 FROM admin_organisation_assignments scope_oa
+    JOIN organisations scope_org ON scope_org.id = scope_oa.organisation_id AND scope_org.status = 'active'
     WHERE scope_oa.admin_id = ${user.id} AND scope_oa.organisation_id = e.organisation_id
       AND scope_oa.status = 'active' AND scope_oa.effective_at <= now()
       AND (scope_oa.expires_at IS NULL OR scope_oa.expires_at > now())
