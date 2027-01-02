@@ -6,7 +6,16 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
+const { activeOrganisationCookie } = vi.hoisted(() => ({ activeOrganisationCookie: { value: undefined as string | undefined } }));
+
 vi.mock('@/auth', () => ({ auth: vi.fn() }));
+vi.mock('next/headers', () => ({
+  cookies: vi.fn(async () => ({
+    get: (name: string) => name === 'ballotbox_active_organisation' && activeOrganisationCookie.value
+      ? { value: activeOrganisationCookie.value }
+      : undefined,
+  })),
+}));
 
 const url = process.env.TEST_DATABASE_URL;
 const d = url ? describe : describe.skip;
@@ -18,6 +27,7 @@ let g: typeof import('@/lib/admin-guards');
 let t: typeof import('@/lib/tokens');
 let az: typeof import('@/lib/authz');
 let authMock: ReturnType<typeof vi.fn>;
+let contextTokens: typeof import('@/lib/organisation-context-token');
 
 const createdAdmins: string[] = [];
 const createdOrganisations: string[] = [];
@@ -54,6 +64,8 @@ d('admin auth (integration)', () => {
     g = await import('@/lib/admin-guards');
     t = await import('@/lib/tokens');
     az = await import('@/lib/authz');
+    contextTokens = await import('@/lib/organisation-context-token');
+    process.env.AUTH_SECRET = 'integration-test-secret-that-is-at-least-32-characters-long';
     authMock = (await import('@/auth')).auth as unknown as ReturnType<typeof vi.fn>;
 
     const existing = await db
@@ -102,9 +114,13 @@ d('admin auth (integration)', () => {
 
       const tenantUser = { id: admin.id, email: admin.email, name: admin.name, role: admin.role };
       const staffUser = { id: platformStaff.id, email: platformStaff.email, name: platformStaff.name, role: platformStaff.role };
+      activeOrganisationCookie.value = contextTokens.signOrganisationContext(admin.id, organisationA!.id);
       expect(await az.getOrganisationAdminRole(tenantUser, organisationA!.id)).toBe('system_admin');
-      expect(await az.getOrganisationAdminRole(tenantUser, organisationB!.id)).toBe('election_manager');
+      expect(await az.getOrganisationAdminRole(tenantUser, organisationB!.id)).toBeNull();
       expect(await az.hasOrganisationPermission(tenantUser, organisationA!.id, 'organisation.accounts.manage')).toBe(true);
+      activeOrganisationCookie.value = contextTokens.signOrganisationContext(admin.id, organisationB!.id);
+      expect(await az.getOrganisationAdminRole(tenantUser, organisationA!.id)).toBeNull();
+      expect(await az.getOrganisationAdminRole(tenantUser, organisationB!.id)).toBe('election_manager');
       expect(await az.hasOrganisationPermission(tenantUser, organisationB!.id, 'organisation.accounts.manage')).toBe(false);
       expect(await az.hasOrganisationPermission(tenantUser, organisationB!.id, 'organisation.elections.create')).toBe(true);
       const [election] = await db.insert(s.elections).values({
@@ -123,6 +139,7 @@ d('admin auth (integration)', () => {
       expect(await az.electionFor(tenantUser, election!.id)).not.toBeNull();
       expect(await az.getOrganisationAdminRole(staffUser, organisationA!.id)).toBeNull();
       expect(await az.hasOrganisationPermission(staffUser, organisationA!.id, 'organisation.accounts.manage')).toBe(false);
+      activeOrganisationCookie.value = undefined;
     });
 
     it('ignores future and expired organisation assignments', async () => {
