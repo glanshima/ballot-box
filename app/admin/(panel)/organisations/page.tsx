@@ -54,8 +54,8 @@ export default async function OrganisationsPage() {
       .from(adminOrganisationAssignments),
     db.select({ id: elections.id, title: elections.title }).from(elections).where(isNull(elections.organisationId)).orderBy(asc(elections.title)),
     db.select().from(departments).orderBy(asc(departments.name)),
-    db.select({ id: admins.id, name: admins.name, email: admins.email, role: adminOrganisationAssignments.role, accountStatus: admins.accountStatus, organisationId: adminOrganisationAssignments.organisationId })
-      .from(admins).innerJoin(adminOrganisationAssignments, eq(adminOrganisationAssignments.adminId, admins.id))
+    db.select({ id: admins.id, name: admins.name, email: admins.email, role: admins.role, accountStatus: admins.accountStatus })
+      .from(admins).where(inArray(admins.role, ['system_admin', 'election_manager', 'assistant_election_manager']))
       .orderBy(asc(admins.name)),
     db.select({ id: auditLog.id, organisationId: auditLog.organisationId, actor: auditLog.actor, action: auditLog.action, targetId: auditLog.targetId, meta: auditLog.meta, createdAt: auditLog.createdAt })
       .from(auditLog).where(inArray(auditLog.action, ['organisation.admin.assign', 'organisation.admin.revoke', 'organisation.delegated_account.assign', 'organisation.delegated_account.revoke']))
@@ -67,6 +67,7 @@ export default async function OrganisationsPage() {
   const activeAssignments = assignments.filter((item) => item.status === 'active' && item.effectiveAt <= assignmentNow && (!item.expiresAt || item.expiresAt > assignmentNow));
   const assigned = new Set(activeAssignments.map((item) => `${item.adminId}:${item.organisationId}`));
   const systemAdminAssigned = new Set(activeAssignments.filter((item) => item.role === 'system_admin').map((item) => `${item.adminId}:${item.organisationId}`));
+  const roleFor = (adminId: string, organisationId: string) => activeAssignments.find((item) => item.adminId === adminId && item.organisationId === organisationId)?.role ?? null;
   const activeOrganisations = orgs.filter((org) => org.status === 'active');
 
   return (
@@ -186,17 +187,17 @@ export default async function OrganisationsPage() {
               </details>
               <div className="mt-4 border-t border-slate-100 pt-3">
                 <h5 className="mb-2 text-sm font-semibold text-slate-800">Existing organisation accounts</h5>
-                {delegatedAccounts.filter((account) => account.organisationId === org.id && account.role !== 'system_admin').length === 0
+                {delegatedAccounts.filter((account) => roleFor(account.id, org.id) !== 'system_admin').length === 0
                   ? <p className="hint">No Election Manager accounts have been created for this organisation yet.</p>
                   : <ul className="divide-y divide-slate-100">
                     {delegatedAccounts.filter((account) => account.organisationId === org.id && account.role !== 'system_admin').map((account) => (
                       <li key={account.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                        <div><p className="text-sm font-medium text-slate-800">{account.name}</p><p className="text-xs text-slate-500">{account.role === 'election_manager' ? 'Election Manager' : 'Assistant Election Manager'} · {account.accountStatus}</p></div>
+                        <div><p className="text-sm font-medium text-slate-800">{account.name}</p><p className="text-xs text-slate-500">{roleFor(account.id, org.id) === 'election_manager' ? 'Election Manager' : roleFor(account.id, org.id) === 'assistant_election_manager' ? 'Assistant Election Manager' : 'Not assigned'} · {account.accountStatus}</p></div>
                         <div className="flex flex-wrap items-center gap-2">
                           <ActionForm action={setDelegatedAccountOrganisationAccess} submitLabel={assigned.has(`${account.id}:${org.id}`) ? 'Save organisation role' : 'Assign organisation role'} submitClass="btn btn-primary btn-sm">
                             <input type="hidden" name="adminId" value={account.id} /><input type="hidden" name="organisationId" value={org.id} /><input type="hidden" name="assigned" value="true" />
                             <label className="sr-only" htmlFor={`org-role-${account.id}-${org.id}`}>Organisation role</label>
-                            <select className="input mb-2 text-xs" id={`org-role-${account.id}-${org.id}`} name="role" defaultValue={account.role}>
+                            <select className="input mb-2 text-xs" id={`org-role-${account.id}-${org.id}`} name="role" defaultValue={roleFor(account.id, org.id) === 'assistant_election_manager' || (!roleFor(account.id, org.id) && account.role === 'assistant_election_manager') ? 'assistant_election_manager' : 'election_manager'}>
                               <option value="election_manager">Election Manager</option><option value="assistant_election_manager">Assistant Election Manager</option>
                             </select>
                           </ActionForm>
