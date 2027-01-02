@@ -228,8 +228,8 @@ export async function setSystemAdminOrganisation(_p: ActionState, fd: FormData) 
     if (assigned && (account.accountStatus === 'deactivated' || !account.isActive)) throw new AppError('Activate this administrator account before assigning organisation access.');
     if (assigned && organisation.status !== 'active') throw new AppError('Activate the organisation before assigning a System Admin.');
     if (assigned) {
-      await db.insert(adminOrganisationAssignments).values({ adminId, organisationId, status: 'active', assignedBy: actor.id })
-        .onConflictDoUpdate({ target: [adminOrganisationAssignments.adminId, adminOrganisationAssignments.organisationId], set: { status: 'active', assignedBy: actor.id, effectiveAt: new Date(), expiresAt: null } });
+      await db.insert(adminOrganisationAssignments).values({ adminId, organisationId, role: 'system_admin', status: 'active', assignedBy: actor.id })
+        .onConflictDoUpdate({ target: [adminOrganisationAssignments.adminId, adminOrganisationAssignments.organisationId], set: { role: 'system_admin', status: 'active', assignedBy: actor.id, effectiveAt: new Date(), expiresAt: null } });
     } else {
       await db.update(adminOrganisationAssignments).set({ status: 'revoked' }).where(and(eq(adminOrganisationAssignments.adminId, adminId), eq(adminOrganisationAssignments.organisationId, organisationId)));
     }
@@ -305,10 +305,10 @@ export async function setDelegatedAccountOrganisationAccess(_p: ActionState, fd:
     if (assigned && (target.accountStatus === 'deactivated' || !target.isActive)) throw new AppError('Activate this administrator account before restoring organisation access.');
     if (assigned) {
       await db.insert(adminOrganisationAssignments).values({
-        adminId, organisationId, status: 'active', assignedBy: actor.id, effectiveAt: new Date(), expiresAt: null,
+        adminId, organisationId, role: target.role, status: 'active', assignedBy: actor.id, effectiveAt: new Date(), expiresAt: null,
       }).onConflictDoUpdate({
         target: [adminOrganisationAssignments.adminId, adminOrganisationAssignments.organisationId],
-        set: { status: 'active', assignedBy: actor.id, effectiveAt: new Date(), expiresAt: null },
+        set: { role: target.role, status: 'active', assignedBy: actor.id, effectiveAt: new Date(), expiresAt: null },
       });
     } else {
       await db.update(adminOrganisationAssignments).set({ status: 'revoked' }).where(and(
