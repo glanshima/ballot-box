@@ -51,7 +51,7 @@ export const isSuper = (u: AdminUser) => u.role === 'super_admin';
 
 /** Active authority for one organisation. Global account roles never grant tenant privileges. */
 export async function getOrganisationAdminRole(user: AdminUser, organisationId: string): Promise<'system_admin' | 'election_manager' | 'assistant_election_manager' | null> {
-  if (isSuper(user)) return null;
+  if (isSuper(user) || user.role === 'platform_staff') return null;
   const now = new Date();
   const [assignment] = await getDb().select({ role: adminOrganisationAssignments.role })
     .from(adminOrganisationAssignments)
