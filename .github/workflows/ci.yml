@@ -283,7 +283,7 @@ jobs:
 
       - name: Provision isolated Neon test database
         run: |
-          npm run db:test:setup
+          npm run db:test:setup -- --recreate
           node <<'NODE'
           const fs = require('node:fs');
           const match = fs.readFileSync('.env.test', 'utf8').match(/^TEST_DATABASE_URL=(.*)$/m);
