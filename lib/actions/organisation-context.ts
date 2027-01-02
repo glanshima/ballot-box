@@ -34,8 +34,8 @@ export async function switchActiveOrganisation(formData: FormData): Promise<void
     )).limit(1);
   if (!destination) redirect('/admin/select-organisation?error=assignment');
   const cookieStore = await cookies();
-  const previousOrganisationId = verifyOrganisationContext(cookieStore.get(ACTIVE_ORGANISATION_COOKIE)?.value);
-  cookieStore.set(ACTIVE_ORGANISATION_COOKIE, signOrganisationContext(destination.id), {
+  const previousOrganisationId = verifyOrganisationContext(cookieStore.get(ACTIVE_ORGANISATION_COOKIE)?.value, user.id);
+  cookieStore.set(ACTIVE_ORGANISATION_COOKIE, signOrganisationContext(user.id, destination.id), {
     httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: 60 * 60 * 8,
   });
   await logAudit({

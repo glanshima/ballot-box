@@ -24,7 +24,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     const assignments = await getDb().select({ id: adminOrganisationAssignments.organisationId })
       .from(adminOrganisationAssignments).innerJoin(organisations, eq(organisations.id, adminOrganisationAssignments.organisationId))
       .where(and(eq(adminOrganisationAssignments.adminId, user.id), eq(adminOrganisationAssignments.status, 'active'), eq(organisations.status, 'active'), lte(adminOrganisationAssignments.effectiveAt, now), or(isNull(adminOrganisationAssignments.expiresAt), gt(adminOrganisationAssignments.expiresAt, now))));
-    const selected = verifyOrganisationContext((await cookies()).get('ballotbox_active_organisation')?.value);
+    const selected = verifyOrganisationContext((await cookies()).get('ballotbox_active_organisation')?.value, user.id);
     if (assignments.length > 1 && (!selected || !assignments.some((item) => item.id === selected))) redirect('/admin/select-organisation');
   }
   if (user.role === 'platform_staff') {

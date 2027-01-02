@@ -13,7 +13,7 @@ import { BallotBoxBrand } from '@/components/BallotBoxBrand';export default asy
   const assignedOrganisations = user.role === 'platform_staff' || superAdmin ? [] : await getDb().select({ id: organisations.id, name: organisations.name, role: adminOrganisationAssignments.role }).from(adminOrganisationAssignments)
     .innerJoin(organisations, eq(organisations.id, adminOrganisationAssignments.organisationId))
     .where(and(eq(adminOrganisationAssignments.adminId, user.id), eq(adminOrganisationAssignments.status, 'active'), eq(organisations.status, 'active'), lte(adminOrganisationAssignments.effectiveAt, now), or(isNull(adminOrganisationAssignments.expiresAt), gt(adminOrganisationAssignments.expiresAt, now))));
-  const savedOrganisationId = verifyOrganisationContext((await cookies()).get('ballotbox_active_organisation')?.value);
+  const savedOrganisationId = verifyOrganisationContext((await cookies()).get('ballotbox_active_organisation')?.value, user.id);
   const activeOrganisationId = savedOrganisationId && assignedOrganisations.some((item) => item.id === savedOrganisationId) ? savedOrganisationId : assignedOrganisations.length === 1 ? assignedOrganisations[0]?.id ?? null : null;
   const organisationAdmin = activeOrganisationId ? (await getOrganisationAdminRole(user, activeOrganisationId)) === 'system_admin' : false;
   const platformStaff = user.role === 'platform_staff';

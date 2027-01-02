@@ -56,7 +56,7 @@ export async function getActiveOrganisationId(user: AdminUser): Promise<string |
   if (isSuper(user) || user.role === 'platform_staff') return null;
   let selectedOrganisationId: string | null = null;
   try {
-    selectedOrganisationId = verifyOrganisationContext((await cookies()).get('ballotbox_active_organisation')?.value);
+    selectedOrganisationId = verifyOrganisationContext((await cookies()).get('ballotbox_active_organisation')?.value, user.id);
   } catch {
     selectedOrganisationId = null;
   }

@@ -8,20 +8,20 @@ function secret(): string {
   return value;
 }
 
-export function signOrganisationContext(organisationId: string): string {
+export function signOrganisationContext(adminId: string, organisationId: string): string {
   if (!UUID.test(organisationId)) throw new Error('Invalid organisation ID.');
-  const signature = createHmac('sha256', secret()).update(organisationId).digest('hex');
+  const signature = createHmac('sha256', secret()).update(`${adminId}:${organisationId}`).digest('hex');
   return `${organisationId}.${signature}`;
 }
 
-export function verifyOrganisationContext(value: string | undefined): string | null {
+export function verifyOrganisationContext(value: string | undefined, adminId: string): string | null {
   if (!value) return null;
   const separator = value.lastIndexOf('.');
   if (separator < 0) return null;
   const organisationId = value.slice(0, separator);
   const supplied = value.slice(separator + 1);
   if (!UUID.test(organisationId) || !/^[0-9a-f]{64}$/i.test(supplied)) return null;
-  const expected = createHmac('sha256', secret()).update(organisationId).digest();
+  const expected = createHmac('sha256', secret()).update(`${adminId}:${organisationId}`).digest();
   const actual = Buffer.from(supplied, 'hex');
   return actual.length === expected.length && timingSafeEqual(actual, expected) ? organisationId : null;
 }
