@@ -43,7 +43,7 @@ export async function sendAdminSetupEmail(args: { to: string; name: string; role
   const brandedName = emailBranding?.brandingMode && emailBranding.brandingMode !== 'none' && emailBranding.brandingOrgName?.trim()
     ? `${emailBranding.brandingOrgName.trim().slice(0, 70)} via Ballot Box`
     : undefined;
-  await deliverEmail({ to: args.to, fromName: brandedName, subject, text, html, templateKey: 'admin_invitation', idempotencyKey: args.idempotencyKey });
+  return deliverEmail({ to: args.to, fromName: brandedName, subject, text, html, templateKey: 'admin_invitation', idempotencyKey: args.idempotencyKey });
 }
 
 /** Throws on failure; callers record per-voter status ('sent' / 'failed'). */
