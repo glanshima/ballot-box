@@ -21,6 +21,7 @@ let authMock: ReturnType<typeof vi.fn>;
 
 const createdAdmins: string[] = [];
 const createdOrganisations: string[] = [];
+const createdElections: string[] = [];
 /** Active super admins that existed before this file ran; parked and restored so counts are deterministic. */
 const parkedSupers: string[] = [];
 
@@ -66,6 +67,7 @@ d('admin auth (integration)', () => {
   });
 
   afterAll(async () => {
+    if (createdElections.length) await db.delete(s.elections).where(inArray(s.elections.id, createdElections));
     if (createdAdmins.length) await db.delete(s.adminOrganisationAssignments).where(inArray(s.adminOrganisationAssignments.adminId, createdAdmins));
     if (createdOrganisations.length) await db.delete(s.organisations).where(inArray(s.organisations.id, createdOrganisations));
     // Admin identities referenced by immutable billing history must remain intact.
@@ -104,6 +106,20 @@ d('admin auth (integration)', () => {
       expect(await az.hasOrganisationPermission(tenantUser, organisationA!.id, 'organisation.accounts.manage')).toBe(true);
       expect(await az.hasOrganisationPermission(tenantUser, organisationB!.id, 'organisation.accounts.manage')).toBe(false);
       expect(await az.hasOrganisationPermission(tenantUser, organisationB!.id, 'organisation.elections.create')).toBe(true);
+      const [election] = await db.insert(s.elections).values({
+        organisationId: organisationB!.id, title: 'Organisation B election', type: 'poll',
+        opensAt: new Date(Date.now() - 60_000), closesAt: new Date(Date.now() + 60_000),
+      }).returning();
+      createdElections.push(election!.id);
+      expect(await az.electionFor(tenantUser, election!.id)).toBeNull();
+      await db.insert(s.electionAdmins).values({
+        electionId: election!.id, adminId: admin.id, assignedRole: 'assistant_election_manager',
+      });
+      expect(await az.electionFor(tenantUser, election!.id)).toBeNull();
+      await db.update(s.electionAdmins).set({ assignedRole: 'election_manager' }).where(and(
+        eq(s.electionAdmins.electionId, election!.id), eq(s.electionAdmins.adminId, admin.id),
+      ));
+      expect(await az.electionFor(tenantUser, election!.id)).not.toBeNull();
       expect(await az.getOrganisationAdminRole(staffUser, organisationA!.id)).toBeNull();
       expect(await az.hasOrganisationPermission(staffUser, organisationA!.id, 'organisation.accounts.manage')).toBe(false);
     });
