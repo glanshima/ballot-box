@@ -151,3 +151,14 @@ The migration is additive and nullable: existing department rows remain active b
 - System Admin and delegated EM/AEM invitations create the account and organisation assignment atomically, write invitation and initial-assignment audit events, and refresh the organisation workspace after invite/resend actions.
 - Organisation lifecycle enforcement remains in the shared server-side organisation/election authorization checks. Suspending or deactivating an organisation blocks assigned delegated users without deleting their account assignments, elections, or history.
 - No test, lint, typecheck, build, migration execution, or live email/upload validation was run as part of this implementation pass, in accordance with the decision to leave testing until last.
+
+
+## Organisation-specific administrator roles (2 January 2027)
+
+The organisation assignment is now the authority source for tenant roles. A single administrator account may be assigned different roles in different organisations. The organisation management screen lists eligible customer administrator accounts across organisations and lets an authorised System Admin assign an Election Manager or Assistant Election Manager role within the selected organisation. Only a Super Admin can create, change, or revoke a System Admin assignment.
+
+Server-side authorisation resolves the active, effective, unexpired assignment for the requested organisation and requires the election-level assignment role to match for EM/AEM election access. Platform Staff and Super Admin accounts do not receive tenant authority from organisation assignments. Billing organisation selection and monitoring scopes use the same organisation-specific role boundary.
+
+Migration `0040_organisation_assignment_roles.sql` adds and validates the assignment role column. It is additive and guarded for environments where the column already exists. Existing migration histories across Neon branches are not identical; this migration must be verified against the disposable integration branch and reviewed before any shared or production database migration.
+
+Regression coverage includes different roles across two organisations, platform-staff tenant isolation, assignment effective dates, and election-manager role matching. Deployment remains blocked until the final repair-branch CI run and the integration checklist pass.
