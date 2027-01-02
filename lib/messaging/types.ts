@@ -10,11 +10,15 @@ export type SendInput = {
   templateKey?: string;
   vars?: Record<string, string>;
   tags?: Record<string, string>;
+  /** Transactional messages use the primary provider; bulk messages may use a dedicated bulk provider. */
+  purpose?: 'transactional' | 'bulk';
+  /** Stable logical-message key reused for retries at the same provider. */
+  idempotencyKey?: string;
 };
 
 export type SendResult =
-  | { ok: true; providerId?: string }
-  | { ok: false; retryable: boolean; reason: string; quotaExceeded?: boolean };
+  | { ok: true; providerId?: string; provider?: string }
+  | { ok: false; retryable: boolean; reason: string; quotaExceeded?: boolean; /** True only when an HTTP response confirms rejection without acceptance. */ safeToFallback?: boolean; provider?: string };
 
 export interface MessageProvider {
   channel: Channel;

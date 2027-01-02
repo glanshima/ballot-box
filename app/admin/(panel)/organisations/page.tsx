@@ -10,7 +10,7 @@ import { LegacyElectionBulkAssignment } from '@/components/LegacyElectionBulkAss
 import { StatusBadge } from '@/components/StatusBadge';
 import { createElectionAccount, resendAdminInvite, updatePendingAdminEmail } from '@/lib/actions/admins';
 import { assignLegacyElectionsBulk, createDepartment, createOrganisation, renameDepartment, saveDepartmentBranding, saveOrganisationBranding, setDelegatedAccountOrganisationAccess, setOrganisationStatus, setSystemAdminOrganisation, setDepartmentArchived } from '@/lib/actions/organisations';
-import { hasPlatformPermission, isSuper, requireAdminPage } from '@/lib/authz';
+import { getActiveOrganisationId, hasPlatformPermission, isSuper, requireAdminPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
 import { adminOrganisationAssignments, admins, auditLog, departments, elections, organisations } from '@/lib/db/schema';
 
@@ -20,6 +20,7 @@ export default async function OrganisationsPage() {
   const user = await requireAdminPage();
   const superAdmin = isSuper(user);
   const db = getDb();
+  const activeOrganisationId = await getActiveOrganisationId(user);
   if (user.role === 'platform_staff') {
     if (!(await hasPlatformPermission(user, 'platform.organisations.view'))) redirect('/admin/access-denied?reason=permission');
     const directory = await db.select({
@@ -61,8 +62,11 @@ export default async function OrganisationsPage() {
       .from(auditLog).where(inArray(auditLog.action, ['organisation.admin.assign', 'organisation.admin.revoke', 'organisation.delegated_account.assign', 'organisation.delegated_account.revoke']))
       .orderBy(desc(auditLog.createdAt)).limit(300),
   ]);
-  const orgs = superAdmin ? allOrgs : allOrgs.filter((org) => assignments.some((item) => item.adminId === user.id && item.organisationId === org.id && item.role === 'system_admin' && item.status === 'active' && item.effectiveAt <= new Date() && (!item.expiresAt || item.expiresAt > new Date())));
-  if (!superAdmin && !assignments.some((item) => item.adminId === user.id && item.role === 'system_admin' && item.status === 'active' && item.effectiveAt <= new Date() && (!item.expiresAt || item.expiresAt > new Date()))) redirect('/admin');
+  const orgs = superAdmin ? allOrgs : allOrgs.filter((org) => org.id === activeOrganisationId && assignments.some((item) => item.adminId === user.id && item.organisationId === org.id && item.role === 'system_admin' && item.status === 'active' && item.effectiveAt <= new Date() && (!item.expiresAt || item.expiresAt > new Date())));
+  if (!superAdmin && orgs.length === 0) {
+    const assignedCount = assignments.filter((item) => item.adminId === user.id && item.role === 'system_admin' && item.status === 'active' && item.effectiveAt <= new Date() && (!item.expiresAt || item.expiresAt > new Date())).length;
+    redirect(assignedCount > 1 ? '/admin/select-organisation' : '/admin');
+  }
   const assignmentNow = new Date();
   const activeAssignments = assignments.filter((item) => item.status === 'active' && item.effectiveAt <= assignmentNow && (!item.expiresAt || item.expiresAt > assignmentNow));
   const assigned = new Set(activeAssignments.map((item) => `${item.adminId}:${item.organisationId}`));

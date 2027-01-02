@@ -1,16 +1,21 @@
 import Link from 'next/link';
+import { cookies } from 'next/headers';
+import { OrganisationSwitcher } from '@/components/OrganisationSwitcher';
+import { verifyOrganisationContext } from '@/lib/organisation-context-token';
 import { AdminNav } from '@/components/AdminNav';import { AccountMenu } from '@/components/AccountMenu';import { and, asc, eq, gt, isNull, lte, or } from 'drizzle-orm';
-import { hasPlatformPermission, isSuper, requireAdminPage } from '@/lib/authz';
+import { getOrganisationAdminRole, hasPlatformPermission, isSuper, requireAdminPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
 import { adminOrganisationAssignments, organisations, platformAdminRoleAssignments, platformRoles } from '@/lib/db/schema';
 import { BallotBoxBrand } from '@/components/BallotBoxBrand';export default async function PanelLayout({ children }: { children: React.ReactNode }) {
   const user = await requireAdminPage(); // re-check: middleware is not the only guard
   const superAdmin = isSuper(user);
   const now = new Date();
-  const organisationAssignments = user.role === 'platform_staff' || superAdmin ? [] : await getDb().select({ role: adminOrganisationAssignments.role }).from(adminOrganisationAssignments)
+  const assignedOrganisations = user.role === 'platform_staff' || superAdmin ? [] : await getDb().select({ id: organisations.id, name: organisations.name, role: adminOrganisationAssignments.role }).from(adminOrganisationAssignments)
     .innerJoin(organisations, eq(organisations.id, adminOrganisationAssignments.organisationId))
     .where(and(eq(adminOrganisationAssignments.adminId, user.id), eq(adminOrganisationAssignments.status, 'active'), eq(organisations.status, 'active'), lte(adminOrganisationAssignments.effectiveAt, now), or(isNull(adminOrganisationAssignments.expiresAt), gt(adminOrganisationAssignments.expiresAt, now))));
-  const organisationAdmin = organisationAssignments.some((assignment) => assignment.role === 'system_admin');
+  const savedOrganisationId = verifyOrganisationContext((await cookies()).get('ballotbox_active_organisation')?.value, user.id);
+  const activeOrganisationId = savedOrganisationId && assignedOrganisations.some((item) => item.id === savedOrganisationId) ? savedOrganisationId : assignedOrganisations.length === 1 ? assignedOrganisations[0]?.id ?? null : null;
+  const organisationAdmin = activeOrganisationId ? (await getOrganisationAdminRole(user, activeOrganisationId)) === 'system_admin' : false;
   const platformStaff = user.role === 'platform_staff';
   const canViewBilling = platformStaff ? await hasPlatformPermission(user, 'platform.billing.view') || await hasPlatformPermission(user, 'platform.billing.finance_review') || await hasPlatformPermission(user, 'platform.billing.final_decision') : false;
   const canViewElections = platformStaff ? await hasPlatformPermission(user, 'platform.elections.view') : false;
@@ -19,7 +24,8 @@ import { BallotBoxBrand } from '@/components/BallotBoxBrand';export default asy
     .innerJoin(platformRoles, eq(platformRoles.id, platformAdminRoleAssignments.roleId)).where(eq(platformAdminRoleAssignments.adminId, user.id)).orderBy(asc(platformRoles.name)) : [];
   const roleLabel = staffRoles.map((role) => `Admin - ${role.name}`).join(', ') || 'Platform Staff';
   return (
-    <div className="min-h-dvh bg-slate-50">      <header className="topbar">        <div className="mx-auto flex h-14 max-w-5xl items-center gap-2 px-4 sm:gap-4">          <Link href="/admin" aria-label="BallotBox admin home" className="flex shrink-0 items-center"><BallotBoxBrand variant="admin" /></Link>          <AdminNav superAdmin={superAdmin} organisationAdmin={organisationAdmin} platformStaff={platformStaff} canViewBilling={canViewBilling} canViewElections={canViewElections} canViewOrganisations={canViewOrganisations} />          <AccountMenu email={user.email} superAdmin={superAdmin} organisationAdmin={organisationAdmin} platformStaff={platformStaff} roleLabel={roleLabel} />        </div>        <div className="border-t border-slate-200 md:hidden">          <div className="mx-auto flex max-w-5xl px-4 py-0.5">            <AdminNav superAdmin={superAdmin} organisationAdmin={organisationAdmin} platformStaff={platformStaff} canViewBilling={canViewBilling} canViewElections={canViewElections} canViewOrganisations={canViewOrganisations} mobile />          </div>        </div>      </header>
+    <div className="min-h-dvh bg-slate-50">      <header className="topbar">        <div className="mx-auto flex h-14 max-w-5xl items-center gap-2 px-4 sm:gap-4">          <Link href="/admin" aria-label="BallotBox admin home" className="flex shrink-0 items-center"><BallotBoxBrand variant="admin" /></Link>          <AdminNav superAdmin={superAdmin} organisationAdmin={organisationAdmin} platformStaff={platformStaff} canViewBilling={canViewBilling} canViewElections={canViewElections} canViewOrganisations={canViewOrganisations} />          <OrganisationSwitcher organisations={assignedOrganisations} activeOrganisationId={activeOrganisationId} />
+          <AccountMenu email={user.email} superAdmin={superAdmin} organisationAdmin={organisationAdmin} platformStaff={platformStaff} roleLabel={roleLabel} />        </div>        <div className="border-t border-slate-200 md:hidden">          <div className="mx-auto flex max-w-5xl px-4 py-0.5">            <AdminNav superAdmin={superAdmin} organisationAdmin={organisationAdmin} platformStaff={platformStaff} canViewBilling={canViewBilling} canViewElections={canViewElections} canViewOrganisations={canViewOrganisations} mobile />          </div>        </div>      </header>
 
       <main className="mx-auto max-w-5xl px-4 py-6 sm:py-8">{children}</main>
     </div>

@@ -17,6 +17,12 @@ const PRESETS = {
   otpVerifyEmail: { n: 10, w: '15 m' as Window }, // per election + email hash
   emailSend: { n: 6, w: '10 m' as Window }, // per admin sending invitation/consent email batches
   consentSubmit: { n: 10, w: '10 m' as Window }, // per IP answering a consent link
+  organisationApplicationIp: { n: 3, w: '1 h' as Window }, // public organisation applications per IP
+  organisationApplicationEmail: { n: 2, w: '24 h' as Window }, // public applications per official email
+  organisationApplicationVerifyIp: { n: 10, w: '15 m' as Window }, // email verification confirmations per IP
+  organisationApplicationCorrectionIp: { n: 5, w: '1 h' as Window },
+  organisationApplicationCorrectionRef: { n: 3, w: '24 h' as Window },
+  organisationApplicationCorrectionConfirmIp: { n: 10, w: '15 m' as Window },
   api: { n: 60, w: '1 m' as Window }, // generic read endpoints
   passwordReset: { n: 3, w: '1 h' as Window }, // per IP
   passwordResetEmail: { n: 3, w: '1 h' as Window }, // per account

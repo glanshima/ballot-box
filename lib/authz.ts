@@ -1,6 +1,8 @@
 import { and, eq, gt, isNull, lte, or } from 'drizzle-orm';
 import { notFound, redirect } from 'next/navigation';
 import { cache } from 'react';
+import { cookies } from 'next/headers';
+import { verifyOrganisationContext } from '@/lib/organisation-context-token';
 import { auth } from '@/auth';
 import { AppError } from './action-utils';
 import { getDb } from './db/client';
@@ -50,8 +52,32 @@ export const getAdminUser = cache(async (): Promise<AdminUser | null> => {
 export const isSuper = (u: AdminUser) => u.role === 'super_admin';
 
 /** Active authority for one organisation. Global account roles never grant tenant privileges. */
+export async function getActiveOrganisationId(user: AdminUser): Promise<string | null> {
+  if (isSuper(user) || user.role === 'platform_staff') return null;
+  let selectedOrganisationId: string | null = null;
+  try {
+    selectedOrganisationId = verifyOrganisationContext((await cookies()).get('ballotbox_active_organisation')?.value, user.id);
+  } catch {
+    selectedOrganisationId = null;
+  }
+  const now = new Date();
+  const activeAssignments = await getDb().select({ organisationId: adminOrganisationAssignments.organisationId })
+    .from(adminOrganisationAssignments)
+    .innerJoin(organisations, eq(organisations.id, adminOrganisationAssignments.organisationId))
+    .where(and(
+      eq(adminOrganisationAssignments.adminId, user.id),
+      eq(adminOrganisationAssignments.status, 'active'),
+      eq(organisations.status, 'active'),
+      lte(adminOrganisationAssignments.effectiveAt, now),
+      or(isNull(adminOrganisationAssignments.expiresAt), gt(adminOrganisationAssignments.expiresAt, now)),
+    ));
+  if (selectedOrganisationId && activeAssignments.some((item) => item.organisationId === selectedOrganisationId)) return selectedOrganisationId;
+  return activeAssignments.length === 1 ? activeAssignments[0]?.organisationId ?? null : null;
+}
+
 export async function getOrganisationAdminRole(user: AdminUser, organisationId: string): Promise<'system_admin' | 'election_manager' | 'assistant_election_manager' | null> {
   if (isSuper(user) || user.role === 'platform_staff') return null;
+  if (await getActiveOrganisationId(user) !== organisationId) return null;
   const now = new Date();
   const [assignment] = await getDb().select({ role: adminOrganisationAssignments.role })
     .from(adminOrganisationAssignments)
@@ -110,6 +136,9 @@ export async function electionFor(user: AdminUser, electionId: string): Promise<
   if (isSuper(user)) return election;
   if (!election.organisationId) return null;
   const now = new Date();
+  const [organisation] = await getDb().select({ settings: organisations.settings }).from(organisations).where(eq(organisations.id, election.organisationId)).limit(1);
+  const onboarding = (organisation?.settings as Record<string, unknown> | undefined)?.onboarding as Record<string, unknown> | undefined;
+  if (onboarding?.stage === 'pre_payment' && onboarding.fullAccessEnabled === false) return null;
   const organisationRole = await getOrganisationAdminRole(user, election.organisationId);
   if (!organisationRole) return null;
   if (organisationRole === 'system_admin') return election;
@@ -230,8 +259,11 @@ export async function hasElectionPermission(user: AdminUser, election: Election,
 
 export async function hasOrganisationPermission(user: AdminUser, organisationId: string, permission: OrganisationPermission): Promise<boolean> {
   if (isSuper(user)) return true;
+  const [organisation] = await getDb().select({ settings: organisations.settings }).from(organisations).where(eq(organisations.id, organisationId)).limit(1);
   const role = await getOrganisationAdminRole(user, organisationId);
   if (!role) return false;
+  const onboarding = (organisation?.settings as Record<string, unknown> | undefined)?.onboarding as Record<string, unknown> | undefined;
+  if (onboarding?.stage === 'pre_payment' && onboarding.fullAccessEnabled === false) return permission === 'organisation.view' || permission === 'organisation.payments.manage';
   return role === 'system_admin' || (role === 'election_manager' && permission === 'organisation.elections.create');
 }
 
