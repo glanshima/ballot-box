@@ -75,8 +75,8 @@ export async function createAdmin(_p: ActionState, fd: FormData) {
         RETURNING id
       ),
       inserted_assignment AS (
-        INSERT INTO admin_organisation_assignments (admin_id, organisation_id, assigned_by, status)
-        SELECT id, ${organisationId}::uuid, ${user.id}::uuid, 'active'
+        INSERT INTO admin_organisation_assignments (admin_id, organisation_id, role, assigned_by, status)
+        SELECT id, ${organisationId}::uuid, 'system_admin', ${user.id}::uuid, 'active'
         FROM inserted_admin
         RETURNING admin_id
       )
@@ -330,8 +330,8 @@ export async function createElectionAccount(organisationId: string, role: 'elect
         RETURNING id
       ),
       inserted_assignment AS (
-        INSERT INTO admin_organisation_assignments (admin_id, organisation_id, assigned_by, status)
-        SELECT id, ${organisationId}::uuid, ${user.id}::uuid, 'active'
+        INSERT INTO admin_organisation_assignments (admin_id, organisation_id, role, assigned_by, status)
+        SELECT id, ${organisationId}::uuid, ${role}, ${user.id}::uuid, 'active'
         FROM inserted_admin
         RETURNING admin_id
       )
