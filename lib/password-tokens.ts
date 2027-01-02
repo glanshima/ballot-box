@@ -6,7 +6,6 @@ import { generateToken, hashToken, TOKEN_REGEX } from './tokens';
 export const PASSWORD_TOKEN_TTL_MS = 30 * 60 * 1000;
 
 export type PasswordTokenPurpose = 'reset' | 'invite';
-export type PasswordTokenCheck = 'usable' | 'malformed' | 'not_found' | 'already_used' | 'expired';
 
 /** Issues a token and invalidates any unused ones for that admin. Returns the raw token (shown once). */
 export async function issuePasswordToken(adminId: string, purpose: PasswordTokenPurpose): Promise<string> {
@@ -22,33 +21,6 @@ export async function issuePasswordToken(adminId: string, purpose: PasswordToken
     expiresAt: new Date(Date.now() + PASSWORD_TOKEN_TTL_MS),
   });
   return raw;
-}
-
-/**
- * Returns a non-secret reason for a presentation failure. This is diagnostic only;
- * consumePasswordToken remains the atomic authority for one-time redemption.
- */
-export async function checkPasswordToken(raw: string): Promise<PasswordTokenCheck> {
-  if (!TOKEN_REGEX.test(raw)) return 'malformed';
-
-  const [row] = await getDb()
-    .select({
-      usedAt: adminPasswordTokens.usedAt,
-      expiresAt: adminPasswordTokens.expiresAt,
-    })
-    .from(adminPasswordTokens)
-    .where(eq(adminPasswordTokens.tokenHash, hashToken(raw)))
-    .limit(1);
-
-  if (!row) return 'not_found';
-  if (row.usedAt) return 'already_used';
-  if (row.expiresAt.getTime() <= Date.now()) return 'expired';
-  return 'usable';
-}
-
-/** Backwards-compatible boolean check for callers that only need presentation eligibility. */
-export async function isPasswordTokenUsable(raw: string): Promise<boolean> {
-  return (await checkPasswordToken(raw)) === 'usable';
 }
 
 /**
@@ -78,7 +50,23 @@ export async function consumePasswordToken(raw: string): Promise<{ adminId: stri
 
   if (row) return row;
 
-  const reason = await checkPasswordToken(raw);
+  // Diagnose the rejection without exposing a credential or changing token state.
+  const [existing] = await db
+    .select({
+      usedAt: adminPasswordTokens.usedAt,
+      expiresAt: adminPasswordTokens.expiresAt,
+    })
+    .from(adminPasswordTokens)
+    .where(eq(adminPasswordTokens.tokenHash, tokenHash))
+    .limit(1);
+
+  const reason = !existing
+    ? 'not_found'
+    : existing.usedAt
+      ? 'already_used'
+      : existing.expiresAt.getTime() <= Date.now()
+        ? 'expired'
+        : 'redemption_race_or_database_condition';
   console.warn('[password-token] redemption rejected', { reason });
   return null;
 }
