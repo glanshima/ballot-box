@@ -5,7 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { AppError, getBool, getStr, run, type ActionState } from '@/lib/action-utils';
 import { logAudit } from '@/lib/audit';
-import { requireElectionAction, requireOrganisationAction, requireSuperAction } from '@/lib/authz';
+import { getOrganisationAdminRole, requireElectionAction, requireOrganisationAction, requireSuperAction } from '@/lib/authz';
 import { deleteBlobsByUrl } from '@/lib/blob';
 import { getDb, rowsOf } from '@/lib/db/client';
 import { getElection, getOptions, isUuid } from '@/lib/db/queries';
@@ -212,7 +212,8 @@ export async function createElection(_p: ActionState, fd: FormData) {
     const row = rowsOf<{ id: string }>(result)[0];
     if (!row) throw new AppError('No paid election entitlement is available, or this organisation already has an active real election. Purchase an entitlement or finish the current election first.', { code: 'ELC_ENTITLEMENT_REQUIRED' });
 
-    if (user.role === 'election_manager') {
+    const organisationRole = await getOrganisationAdminRole(user, organisationId);
+    if (organisationRole === 'election_manager') {
       await db.insert(electionAdmins).values({ electionId: row.id, adminId: user.id, assignedRole: 'election_manager', assignedBy: user.id });
     }
 
