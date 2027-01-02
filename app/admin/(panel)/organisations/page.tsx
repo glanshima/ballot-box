@@ -67,7 +67,7 @@ export default async function OrganisationsPage() {
   const activeAssignments = assignments.filter((item) => item.status === 'active' && item.effectiveAt <= assignmentNow && (!item.expiresAt || item.expiresAt > assignmentNow));
   const assigned = new Set(activeAssignments.map((item) => `${item.adminId}:${item.organisationId}`));
   const systemAdminAssigned = new Set(activeAssignments.filter((item) => item.role === 'system_admin').map((item) => `${item.adminId}:${item.organisationId}`));
-  const roleFor = (adminId: string, organisationId: string) => activeAssignments.find((item) => item.adminId === adminId && item.organisationId === organisationId)?.role ?? null;
+  const roleFor = (adminId: string, organisationId: string) => assignments.find((item) => item.adminId === adminId && item.organisationId === organisationId)?.role ?? null;
   const activeOrganisations = orgs.filter((org) => org.status === 'active');
 
   return (
