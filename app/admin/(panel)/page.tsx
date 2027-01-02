@@ -4,6 +4,9 @@ import { HelpTip } from '@/components/HelpTip';
 import { MonitoringDashboard } from '@/components/MonitoringDashboard';
 import { hasPlatformPermission, requireAdminPage, isSuper } from '@/lib/authz';
 import { getMonitoringSnapshot, type MonitoringFilters } from '@/lib/monitoring';
+import { and, eq, gt, isNull, lte, or } from 'drizzle-orm';
+import { getDb } from '@/lib/db/client';
+import { adminOrganisationAssignments, organisations } from '@/lib/db/schema';
 
 export const metadata = { title: 'Election monitoring' };
 
@@ -32,6 +35,11 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     attention: one(params, 'attention') === 'true',
     page: num(one(params, 'page')) ?? 1,
   };
+  const now = new Date();
+  const organisationRoles = user.role === 'super_admin' || user.role === 'platform_staff' ? [] : await getDb().select({ role: adminOrganisationAssignments.role }).from(adminOrganisationAssignments)
+    .innerJoin(organisations, eq(organisations.id, adminOrganisationAssignments.organisationId))
+    .where(and(eq(adminOrganisationAssignments.adminId, user.id), eq(adminOrganisationAssignments.status, 'active'), eq(organisations.status, 'active'), lte(adminOrganisationAssignments.effectiveAt, now), or(isNull(adminOrganisationAssignments.expiresAt), gt(adminOrganisationAssignments.expiresAt, now))));
+  const canCreateElection = user.role === 'super_admin' || organisationRoles.some((assignment) => assignment.role === 'system_admin' || assignment.role === 'election_manager');
   const data = await getMonitoringSnapshot(user, filters);
   const helpText = 'Summary cards cover your full authorized scope; filters affect only the list. Eligible voter entries may count the same person in multiple elections.';
 
@@ -41,7 +49,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         <div>
           <div className="flex items-center gap-2"><h1 className="text-2xl font-bold tracking-tight text-slate-950">Election monitoring</h1><HelpTip label="Monitoring scope details" ariaLabel="Monitoring scope details" openOnHover dark>{helpText}</HelpTip></div>
         </div>
-        {(isSuper(user) || user.role === 'system_admin' || user.role === 'election_manager') && <Link href="/admin/elections/new" className="btn btn-primary">+ New election</Link>}
+        {canCreateElection && <Link href="/admin/elections/new" className="btn btn-primary">+ New election</Link>}
       </div>
       <MonitoringDashboard initialData={data} readOnlyPlatformStaff={user.role === 'platform_staff'} />
     </div>
