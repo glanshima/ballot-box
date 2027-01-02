@@ -88,10 +88,16 @@ function predicates(user: AdminUser, filters: MonitoringFilters, includeStatus =
       AND (scope_oa.expires_at IS NULL OR scope_oa.expires_at > now())
       AND scope_oa.role = 'system_admin'
   )`;
-  const electionScope = sql`${organisationScope} AND EXISTS (
+  const electionScope = sql`e.organisation_id IS NOT NULL AND EXISTS (
     SELECT 1 FROM election_admins scope_ea
+    JOIN admin_organisation_assignments scope_oa
+      ON scope_oa.admin_id = scope_ea.admin_id AND scope_oa.organisation_id = e.organisation_id
+    JOIN organisations scope_org ON scope_org.id = scope_oa.organisation_id
     WHERE scope_ea.election_id = e.id AND scope_ea.admin_id = ${user.id}
-      AND scope_ea.assigned_role = scope_oa.role AND scope_oa.role IN ('election_manager','assistant_election_manager') AND scope_ea.status = 'active'
+      AND scope_oa.status = 'active' AND scope_org.status = 'active'
+      AND scope_oa.role IN ('election_manager','assistant_election_manager')
+      AND scope_ea.assigned_role = scope_oa.role AND scope_ea.status = 'active'
+      AND scope_oa.effective_at <= now() AND (scope_oa.expires_at IS NULL OR scope_oa.expires_at > now())
       AND scope_ea.effective_at <= now() AND (scope_ea.expires_at IS NULL OR scope_ea.expires_at > now())
   )`;
   const list = [user.role === 'super_admin' || user.role === 'platform_staff' ? sql`true` : sql`(${organisationScope} OR ${electionScope})`];
