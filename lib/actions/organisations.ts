@@ -302,6 +302,7 @@ export async function setDelegatedAccountOrganisationAccess(_p: ActionState, fd:
     }
     const actor = await requireOrganisationAction(organisationId, 'organisation.accounts.manage');
     const db = getDb();
+    if (actor.id === adminId) throw new AppError('You cannot change your own organisation assignment.');
     const [target] = await db.select({ id: admins.id, role: admins.role, accountStatus: admins.accountStatus, isActive: admins.isActive })
       .from(admins).where(eq(admins.id, adminId)).limit(1);
     if (!target || target.role === 'super_admin' || target.role === 'platform_staff') {
@@ -309,6 +310,15 @@ export async function setDelegatedAccountOrganisationAccess(_p: ActionState, fd:
     }
     if (assigned && (target.accountStatus === 'deactivated' || !target.isActive)) {
       throw new AppError('Activate this administrator account before assigning organisation access.');
+    }
+    const [existingAssignment] = await db.select({ role: adminOrganisationAssignments.role })
+      .from(adminOrganisationAssignments).where(and(
+        eq(adminOrganisationAssignments.adminId, adminId),
+        eq(adminOrganisationAssignments.organisationId, organisationId),
+        eq(adminOrganisationAssignments.status, 'active'),
+      )).limit(1);
+    if (existingAssignment?.role === 'system_admin') {
+      throw new AppError('A System Admin assignment can only be changed by a Super Admin.');
     }
     if (assigned) {
       await db.insert(adminOrganisationAssignments).values({
