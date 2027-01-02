@@ -24,7 +24,7 @@ const createdOrganisations: string[] = [];
 /** Active super admins that existed before this file ran; parked and restored so counts are deterministic. */
 const parkedSupers: string[] = [];
 
-async function makeAdmin(opts: { role?: 'system_admin' | 'super_admin'; isActive?: boolean } = {}) {
+async function makeAdmin(opts: { role?: 'system_admin' | 'platform_staff' | 'super_admin'; isActive?: boolean } = {}) {
   const [row] = await db
     .insert(s.admins)
     .values({
@@ -83,7 +83,7 @@ d('admin auth (integration)', () => {
   describe('organisation-scoped administrator roles', () => {
     it('uses the assignment role for each organisation and never grants tenant access to platform staff', async () => {
       const admin = await makeAdmin({ role: 'system_admin' });
-      const platformStaff = await makeAdmin({ role: 'system_admin' });
+      const platformStaff = await makeAdmin({ role: 'platform_staff' });
       const [organisationA] = await db.insert(s.organisations).values({
         name: 'Role scope A', slug: `it-role-a-${crypto.randomUUID()}`, status: 'active',
       }).returning();
@@ -98,7 +98,7 @@ d('admin auth (integration)', () => {
       ]);
 
       const tenantUser = { id: admin.id, email: admin.email, name: admin.name, role: admin.role };
-      const staffUser = { id: platformStaff.id, email: platformStaff.email, name: platformStaff.name, role: 'platform_staff' as const };
+      const staffUser = { id: platformStaff.id, email: platformStaff.email, name: platformStaff.name, role: platformStaff.role };
       expect(await az.getOrganisationAdminRole(tenantUser, organisationA!.id)).toBe('system_admin');
       expect(await az.getOrganisationAdminRole(tenantUser, organisationB!.id)).toBe('election_manager');
       expect(await az.hasOrganisationPermission(tenantUser, organisationA!.id, 'organisation.accounts.manage')).toBe(true);
@@ -108,7 +108,7 @@ d('admin auth (integration)', () => {
       expect(await az.hasOrganisationPermission(staffUser, organisationA!.id, 'organisation.accounts.manage')).toBe(false);
     });
 
-    it('ignores future and expired organisation assignments', async () => {
+    it('ignores future organisation assignments', async () => {
       const admin = await makeAdmin();
       const [organisation] = await db.insert(s.organisations).values({
         name: 'Role scope effective dates', slug: `it-role-dates-${crypto.randomUUID()}`, status: 'active',
