@@ -1,6 +1,6 @@
 'use server';
 
-import { and, count, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, count, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { AppError, getBool, getStr, run, type ActionState } from '@/lib/action-utils';
@@ -784,7 +784,7 @@ export async function setElectionAdmins(electionId: string, _p: ActionState, fd:
     const db = getDb();
     const valid = ids.length > 0 && election.organisationId ? await db.select({ id: admins.id, email: admins.email, name: admins.name, role: adminOrganisationAssignments.role }).from(admins)
       .innerJoin(adminOrganisationAssignments, and(eq(adminOrganisationAssignments.adminId, admins.id), eq(adminOrganisationAssignments.organisationId, election.organisationId), eq(adminOrganisationAssignments.status, 'active')))
-      .where(and(inArray(admins.id, ids), inArray(adminOrganisationAssignments.role, ['election_manager', 'assistant_election_manager']), eq(admins.isActive, true), eq(admins.accountStatus, 'active'))) : [];
+       .where(and(inArray(admins.id, ids), inArray(adminOrganisationAssignments.role, ['election_manager', 'assistant_election_manager']), lte(adminOrganisationAssignments.effectiveAt, new Date()), or(isNull(adminOrganisationAssignments.expiresAt), gt(adminOrganisationAssignments.expiresAt, new Date())), eq(admins.isActive, true), eq(admins.accountStatus, 'active'))) : [];
     // Conflict of interest (4.2): a candidate cannot manage their own election.
     const candidates = await candidateEmails(election.id);
     const clash = valid.find((a) => candidates.has(a.email.toLowerCase()));
