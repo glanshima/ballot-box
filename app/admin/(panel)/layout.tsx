@@ -1,12 +1,16 @@
 import Link from 'next/link';
-import { AdminNav } from '@/components/AdminNav';import { AccountMenu } from '@/components/AccountMenu';import { asc, eq } from 'drizzle-orm';
+import { AdminNav } from '@/components/AdminNav';import { AccountMenu } from '@/components/AccountMenu';import { and, asc, eq, gt, isNull, lte, or } from 'drizzle-orm';
 import { hasPlatformPermission, isSuper, requireAdminPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
-import { platformAdminRoleAssignments, platformRoles } from '@/lib/db/schema';
+import { adminOrganisationAssignments, organisations, platformAdminRoleAssignments, platformRoles } from '@/lib/db/schema';
 import { BallotBoxBrand } from '@/components/BallotBoxBrand';export default async function PanelLayout({ children }: { children: React.ReactNode }) {
   const user = await requireAdminPage(); // re-check: middleware is not the only guard
   const superAdmin = isSuper(user);
-  const organisationAdmin = user.role === 'system_admin';
+  const now = new Date();
+  const organisationAssignments = user.role === 'platform_staff' || superAdmin ? [] : await getDb().select({ role: adminOrganisationAssignments.role }).from(adminOrganisationAssignments)
+    .innerJoin(organisations, eq(organisations.id, adminOrganisationAssignments.organisationId))
+    .where(and(eq(adminOrganisationAssignments.adminId, user.id), eq(adminOrganisationAssignments.status, 'active'), eq(organisations.status, 'active'), lte(adminOrganisationAssignments.effectiveAt, now), or(isNull(adminOrganisationAssignments.expiresAt), gt(adminOrganisationAssignments.expiresAt, now))));
+  const organisationAdmin = organisationAssignments.some((assignment) => assignment.role === 'system_admin');
   const platformStaff = user.role === 'platform_staff';
   const canViewBilling = platformStaff ? await hasPlatformPermission(user, 'platform.billing.view') || await hasPlatformPermission(user, 'platform.billing.finance_review') || await hasPlatformPermission(user, 'platform.billing.final_decision') : false;
   const canViewElections = platformStaff ? await hasPlatformPermission(user, 'platform.elections.view') : false;
