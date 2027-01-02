@@ -110,16 +110,20 @@ d('admin auth (integration)', () => {
 
     it('ignores future organisation assignments', async () => {
       const admin = await makeAdmin();
-      const [organisation] = await db.insert(s.organisations).values({
-        name: 'Role scope effective dates', slug: `it-role-dates-${crypto.randomUUID()}`, status: 'active',
-      }).returning();
-      createdOrganisations.push(organisation!.id);
-      await db.insert(s.adminOrganisationAssignments).values({
-        adminId: admin.id, organisationId: organisation!.id, role: 'system_admin', status: 'active',
-        effectiveAt: new Date(Date.now() + 60_000), expiresAt: new Date(Date.now() + 120_000),
-      });
+      const [futureOrganisation, expiredOrganisation] = await db.insert(s.organisations).values([
+        { name: 'Future role scope', slug: `it-role-future-${crypto.randomUUID()}`, status: 'active' },
+        { name: 'Expired role scope', slug: `it-role-expired-${crypto.randomUUID()}`, status: 'active' },
+      ]).returning();
+      createdOrganisations.push(futureOrganisation!.id, expiredOrganisation!.id);
+      await db.insert(s.adminOrganisationAssignments).values([
+        { adminId: admin.id, organisationId: futureOrganisation!.id, role: 'system_admin', status: 'active',
+          effectiveAt: new Date(Date.now() + 60_000), expiresAt: new Date(Date.now() + 120_000) },
+        { adminId: admin.id, organisationId: expiredOrganisation!.id, role: 'system_admin', status: 'active',
+          effectiveAt: new Date(Date.now() - 120_000), expiresAt: new Date(Date.now() - 60_000) },
+      ]);
       const user = { id: admin.id, email: admin.email, name: admin.name, role: admin.role };
-      expect(await az.getOrganisationAdminRole(user, organisation!.id)).toBeNull();
+      expect(await az.getOrganisationAdminRole(user, futureOrganisation!.id)).toBeNull();
+      expect(await az.getOrganisationAdminRole(user, expiredOrganisation!.id)).toBeNull();
     });
   });
 
