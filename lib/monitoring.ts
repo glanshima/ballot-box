@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { getDb, rowsOf } from '@/lib/db/client';
-import { hasPlatformPermission, type AdminUser } from '@/lib/authz';
+import { getActiveOrganisationId, hasPlatformPermission, type AdminUser } from '@/lib/authz';
 import { AppError } from '@/lib/action-utils';
 import { CLOSING_SOON_MINUTES, MONITORING_PAGE_SIZE } from '@/lib/monitoring-config';
 
@@ -84,11 +84,11 @@ function validDate(value: string | undefined): Date | null {
   return Number.isNaN(result.getTime()) ? null : result;
 }
 
-function predicates(user: AdminUser, filters: MonitoringFilters, includeStatus = true) {
+function predicates(user: AdminUser, filters: MonitoringFilters, includeStatus = true, activeOrganisationId: string | null = null) {
   const organisationScope = sql`e.organisation_id IS NOT NULL AND EXISTS (
     SELECT 1 FROM admin_organisation_assignments scope_oa
     JOIN organisations scope_org ON scope_org.id = scope_oa.organisation_id AND scope_org.status = 'active'
-    WHERE scope_oa.admin_id = ${user.id} AND scope_oa.organisation_id = e.organisation_id
+    WHERE scope_oa.admin_id = ${user.id} AND scope_oa.organisation_id = e.organisation_id AND scope_oa.organisation_id = ${activeOrganisationId}
       AND scope_oa.status = 'active' AND scope_oa.effective_at <= now()
       AND (scope_oa.expires_at IS NULL OR scope_oa.expires_at > now())
       AND scope_oa.role = 'system_admin'
@@ -96,7 +96,7 @@ function predicates(user: AdminUser, filters: MonitoringFilters, includeStatus =
   const electionScope = sql`e.organisation_id IS NOT NULL AND EXISTS (
     SELECT 1 FROM election_admins scope_ea
     JOIN admin_organisation_assignments scope_oa
-      ON scope_oa.admin_id = scope_ea.admin_id AND scope_oa.organisation_id = e.organisation_id
+      ON scope_oa.admin_id = scope_ea.admin_id AND scope_oa.organisation_id = e.organisation_id AND scope_oa.organisation_id = ${activeOrganisationId}
     JOIN organisations scope_org ON scope_org.id = scope_oa.organisation_id
     WHERE scope_ea.election_id = e.id AND scope_ea.admin_id = ${user.id}
       AND scope_oa.status = 'active' AND scope_org.status = 'active'
@@ -136,6 +136,7 @@ export async function getMonitoringSnapshot(user: AdminUser, filters: Monitoring
   if (user.role === 'platform_staff' && !(await hasPlatformPermission(user, 'platform.elections.view'))) {
     throw new AppError('You do not have permission to view platform elections.');
   }
+  const activeOrganisationId = user.role === 'super_admin' || user.role === 'platform_staff' ? null : await getActiveOrganisationId(user);
   const db = getDb();
   const pageSize = MONITORING_PAGE_SIZE;
   const page = Math.max(1, Math.min(10_000, Math.floor(filters.page ?? 1)));
@@ -151,10 +152,10 @@ export async function getMonitoringSnapshot(user: AdminUser, filters: Monitoring
       coalesce(sum(coalesce(v.eligible,0)),0)::int AS eligible_entries,
       coalesce(sum(coalesce(v.participated,0)),0)::int AS participated_entries
     FROM elections e ${voterJoin} ${optionJoin} ${ballotJoin}
-    WHERE ${predicates(user, {}, false)}
+    WHERE ${predicates(user, {}, false, activeOrganisationId)}
   `);
   const summary = rowsOf<Record<string, unknown>>(summaryResult)[0] ?? {};
-  const where = predicates(user, filters);
+  const where = predicates(user, filters, true, activeOrganisationId);
   const offset = (page - 1) * pageSize;
   const [pageResult, managerResult, filteredCountResult] = await Promise.all([
     db.execute(sql`

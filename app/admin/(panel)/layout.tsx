@@ -3,7 +3,7 @@ import { cookies } from 'next/headers';
 import { OrganisationSwitcher } from '@/components/OrganisationSwitcher';
 import { verifyOrganisationContext } from '@/lib/organisation-context-token';
 import { AdminNav } from '@/components/AdminNav';import { AccountMenu } from '@/components/AccountMenu';import { and, asc, eq, gt, isNull, lte, or } from 'drizzle-orm';
-import { hasPlatformPermission, isSuper, requireAdminPage } from '@/lib/authz';
+import { getOrganisationAdminRole, hasPlatformPermission, isSuper, requireAdminPage } from '@/lib/authz';
 import { getDb } from '@/lib/db/client';
 import { adminOrganisationAssignments, organisations, platformAdminRoleAssignments, platformRoles } from '@/lib/db/schema';
 import { BallotBoxBrand } from '@/components/BallotBoxBrand';export default async function PanelLayout({ children }: { children: React.ReactNode }) {
@@ -13,7 +13,7 @@ import { BallotBoxBrand } from '@/components/BallotBoxBrand';export default asy
   const assignedOrganisations = user.role === 'platform_staff' || superAdmin ? [] : await getDb().select({ id: organisations.id, name: organisations.name, role: adminOrganisationAssignments.role }).from(adminOrganisationAssignments)
     .innerJoin(organisations, eq(organisations.id, adminOrganisationAssignments.organisationId))
     .where(and(eq(adminOrganisationAssignments.adminId, user.id), eq(adminOrganisationAssignments.status, 'active'), eq(organisations.status, 'active'), lte(adminOrganisationAssignments.effectiveAt, now), or(isNull(adminOrganisationAssignments.expiresAt), gt(adminOrganisationAssignments.expiresAt, now))));
-  const organisationAdmin = assignedOrganisations.some((assignment) => assignment.role === 'system_admin');
+  const organisationAdmin = activeOrganisationId ? (await getOrganisationAdminRole(user, activeOrganisationId)) === 'system_admin' : false;
   const savedOrganisationId = verifyOrganisationContext((await cookies()).get('ballotbox_active_organisation')?.value);
   const activeOrganisationId = savedOrganisationId && assignedOrganisations.some((item) => item.id === savedOrganisationId) ? savedOrganisationId : assignedOrganisations.length === 1 ? assignedOrganisations[0]?.id ?? null : null;
   const platformStaff = user.role === 'platform_staff';
