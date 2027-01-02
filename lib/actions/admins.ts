@@ -47,6 +47,20 @@ function invitationBranding(org: {
 
 const resetLink = (raw: string) => `${appUrl()}/admin/reset?token=${encodeURIComponent(raw)}`;
 
+/** Prevent administrator changes while an organisation setup invitation is unresolved. */
+async function assertNoUnresolvedOrganisationInvitation(adminId: string) {
+  const unresolved = rowsOf<{ application_id: string }>(await getDb().execute(sql`
+    SELECT a.id AS application_id
+    FROM organisation_applications a
+    INNER JOIN admins u ON lower(u.email)=lower(a.designated_admin_email)
+    INNER JOIN organisation_application_invitation_deliveries d ON d.application_id=a.id
+    WHERE u.id=${adminId}::uuid AND d.status IN ('sending','unknown')
+    LIMIT 1
+  `));
+  if (unresolved.length) throw new AppError('This administrator has an invitation delivery in progress or an unresolved delivery outcome. Reconcile it before issuing or changing setup links.');
+}
+
+
 /** Super Admin creates a System Admin; access starts only after the one-time invitation is redeemed. */
 export async function createAdmin(_p: ActionState, fd: FormData) {
   return run(async () => {
@@ -373,6 +387,7 @@ export async function setAdminActive(adminId: string, active: boolean, _p: Actio
   return run(async () => {
     const user = await requireSuperAction();
     if (!isUuid(adminId)) throw new AppError('Admin not found.');
+    if (!active) await assertNoUnresolvedOrganisationInvitation(adminId);
     if (!active && (await isLastActiveSuperAdmin(adminId))) {
       throw new AppError('You cannot deactivate the last active super admin.');
     }
@@ -470,6 +485,7 @@ export async function updatePendingAdminEmail(adminId: string, _p: ActionState, 
     }).from(admins).where(eq(admins.id, adminId)).limit(1);
     if (!target || target.role === 'super_admin') throw new AppError('Administrator account not found.');
     if (target.accountStatus !== 'invitation_pending') throw new AppError('Email can only be corrected before the invitation is accepted.');
+    await assertNoUnresolvedOrganisationInvitation(adminId);
 
     let branding: ReturnType<typeof invitationBranding> | undefined;
     let organisationId: string | undefined;
