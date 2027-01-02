@@ -17,6 +17,16 @@ const num = (value: string) => value && Number.isFinite(Number(value)) ? Number(
 export default async function Dashboard({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
   const user = await requireAdminPage();
+  if (user.role !== 'super_admin' && user.role !== 'platform_staff') {
+    const now = new Date();
+    const assignments = await getDb().select({ id: adminOrganisationAssignments.organisationId })
+      .from(adminOrganisationAssignments).innerJoin(organisations, eq(organisations.id, adminOrganisationAssignments.organisationId))
+      .where(and(eq(adminOrganisationAssignments.adminId, user.id), eq(adminOrganisationAssignments.status, 'active'), eq(organisations.status, 'active'), lte(adminOrganisationAssignments.effectiveAt, now), or(isNull(adminOrganisationAssignments.expiresAt), gt(adminOrganisationAssignments.expiresAt, now))));
+    const { cookies } = await import('next/headers');
+    const selected = (await cookies()).get('ballotbox_active_organisation')?.value;
+    const validSelection = selected && assignments.some((item) => item.id === selected);
+    if (assignments.length > 1 && !validSelection) redirect('/admin/select-organisation');
+  }
   if (user.role === 'platform_staff') {
     const canViewElections = await hasPlatformPermission(user, 'platform.elections.view');
     const canViewBilling = await hasPlatformPermission(user, 'platform.billing.view') || await hasPlatformPermission(user, 'platform.billing.finance_review') || await hasPlatformPermission(user, 'platform.billing.final_decision');

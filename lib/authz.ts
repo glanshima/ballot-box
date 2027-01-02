@@ -76,7 +76,6 @@ export async function getOrganisationAdminRole(user: AdminUser, organisationId: 
   } else if (activeAssignments.length !== 1 || activeAssignments[0]?.organisationId !== organisationId) {
     return null;
   }
-  const now = new Date();
   const [assignment] = await getDb().select({ role: adminOrganisationAssignments.role })
     .from(adminOrganisationAssignments)
     .innerJoin(organisations, eq(organisations.id, adminOrganisationAssignments.organisationId))
