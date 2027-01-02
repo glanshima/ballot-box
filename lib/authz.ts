@@ -257,7 +257,7 @@ export async function electionMembershipRoleList(user: AdminUser, electionId: st
   const election = await getElection(electionId);
   if (!election?.organisationId || !(await electionFor(user, electionId))) return [];
   const organisationRole = await getOrganisationAdminRole(user, election.organisationId);
-  if (organisationRole === 'election_manager') return allRoles;
+  if (organisationRole === 'system_admin' || organisationRole === 'election_manager') return allRoles;
   if (organisationRole !== 'assistant_election_manager') return [];
   const [rows, grants] = await Promise.all([getDb()
     .select({ role: electionMembershipRoles.role })
