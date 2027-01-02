@@ -41,8 +41,8 @@ export const ERROR_CATALOGUE = {
   },
   ELC_ENTITLEMENT_REQUIRED: {
     title: 'An election entitlement is required',
-    message: 'This organisation has no available paid election entitlement, or already has an active real election.',
-    nextStep: 'Purchase an election entitlement or complete the organisation’s active real election before creating another.',
+    message: 'This organisation has no available paid election entitlement.',
+    nextStep: 'Purchase or obtain another election entitlement before creating a real election.',
     severity: 'warning', retryable: false,
   },
   ELC_SETTINGS_LOCKED: {
