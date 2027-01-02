@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { HelpTip } from '@/components/HelpTip';
 import { MonitoringDashboard } from '@/components/MonitoringDashboard';
-import { hasPlatformPermission, requireAdminPage, isSuper } from '@/lib/authz';
+import { hasPlatformPermission, requireAdminPage } from '@/lib/authz';
 import { getMonitoringSnapshot, type MonitoringFilters } from '@/lib/monitoring';
 import { and, eq, gt, isNull, lte, or } from 'drizzle-orm';
 import { getDb } from '@/lib/db/client';
