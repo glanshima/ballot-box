@@ -110,6 +110,9 @@ export async function electionFor(user: AdminUser, electionId: string): Promise<
   if (isSuper(user)) return election;
   if (!election.organisationId) return null;
   const now = new Date();
+  const [organisation] = await getDb().select({ settings: organisations.settings }).from(organisations).where(eq(organisations.id, election.organisationId)).limit(1);
+  const onboarding = (organisation?.settings as Record<string, unknown> | undefined)?.onboarding as Record<string, unknown> | undefined;
+  if (onboarding?.stage === 'pre_payment' && onboarding.fullAccessEnabled === false) return null;
   const organisationRole = await getOrganisationAdminRole(user, election.organisationId);
   if (!organisationRole) return null;
   if (organisationRole === 'system_admin') return election;
@@ -230,8 +233,11 @@ export async function hasElectionPermission(user: AdminUser, election: Election,
 
 export async function hasOrganisationPermission(user: AdminUser, organisationId: string, permission: OrganisationPermission): Promise<boolean> {
   if (isSuper(user)) return true;
+  const [organisation] = await getDb().select({ settings: organisations.settings }).from(organisations).where(eq(organisations.id, organisationId)).limit(1);
   const role = await getOrganisationAdminRole(user, organisationId);
   if (!role) return false;
+  const onboarding = (organisation?.settings as Record<string, unknown> | undefined)?.onboarding as Record<string, unknown> | undefined;
+  if (onboarding?.stage === 'pre_payment' && onboarding.fullAccessEnabled === false) return permission === 'organisation.view' || permission === 'organisation.payments.manage';
   return role === 'system_admin' || (role === 'election_manager' && permission === 'organisation.elections.create');
 }
 
